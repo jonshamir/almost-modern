@@ -1,0 +1,68 @@
+"""Run a Computer Modern font under MetaPost (mfplain) with the almspy logger.
+
+The CM programs run unchanged. MetaPost must use its default `scaled`
+number system: under `double`, cmr10 stops with 54 errors (endpoints that
+METAFONT computes as equal no longer are, so `&` joins fail).
+
+mfplain fixes pt at 49.8 pixels whatever the mode, and makes the rounding
+macros identities, so there is no resolution to choose: geometry comes out
+in mfplain pixels and the spy log records pt and the design size.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from tools.check.make_reference import KNUTH, errors_in_log
+
+ROOT = Path(__file__).resolve().parents[2]
+OVERLAY = ROOT / "sources" / "overlay"
+
+MODE = """\
+% Almost Modern MetaPost mode: no proof marks, write a TFM, ideal shapes.
+proofing:=0; fontmaking:=1; tracingtitles:=0;
+pixels_per_inch:=72.27;
+blacker:=0; fillin:=0; o_correction:=1;
+"""
+
+
+class MetaPostError(RuntimeError):
+    pass
+
+
+@dataclass
+class MPResult:
+    font: str
+    spy: Path
+    tfm: Path
+    log: Path
+    errors: list[str]
+
+
+def run_mp(font: str, outdir: Path) -> MPResult:
+    mpost = shutil.which("mpost")
+    if mpost is None:
+        raise MetaPostError("mpost not found on PATH (install TeX Live)")
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "almmode.mp").write_text(MODE)
+    env = dict(os.environ)
+    env["MPINPUTS"] = os.pathsep.join([str(OVERLAY), str(KNUTH)]) + os.pathsep
+    cmd = [
+        mpost,
+        "-mem=mfplain",
+        f"-jobname={font}",
+        "-interaction=nonstopmode",
+        "-numbersystem=scaled",
+        f'\\relax smode="almmode.mp"; input almspy; input {font}',
+    ]
+    proc = subprocess.run(cmd, cwd=outdir, env=env, capture_output=True, text=True)
+    log = outdir / f"{font}.log"
+    errors = errors_in_log(log.read_text(encoding="latin-1")) if log.exists() else []
+    spy, tfm = outdir / f"{font}.spy", outdir / f"{font}.tfm"
+    if not spy.exists():
+        raise MetaPostError(f"{font}: no spy log\n{proc.stdout[-2000:]}")
+    return MPResult(font, spy, tfm, log, errors)
