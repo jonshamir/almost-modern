@@ -3,7 +3,8 @@
 A variable-font port of Donald Knuth's Computer Modern, generated from the
 original METAFONT programs.
 
-Status: planning. Last updated 2026-12-22.
+Status: Phase 0 done on branch `phase-0` (findings in `notes/`). Last
+updated 2026-12-22.
 
 ---
 
@@ -35,6 +36,9 @@ Status: planning. Last updated 2026-12-22.
 3. **Units per em.** 1000 vs 2000. Affects rounding error against TFM widths.
    Decide in Phase 0 by measuring. Data point: DigitalKhatt CM uses 4000;
    check what Google Fonts accepts before going that high.
+   *Phase 0 measured this and recommends **2000**, because of hairline
+   precision at large optical sizes. FontBakery fails above 4000. See
+   `notes/phase0-upm.md`.*
 4. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art); Poem
    Editions (their unrelated family is called "Almost").
 
@@ -142,8 +146,8 @@ Key engineering points:
 - **Instrumented base.** Redefine `fill`, `unfill`, `draw`, `undraw`,
   `filldraw`, `unfilldraw`, `erase`, `penstroke`, `pickup`, `cullit` and
   `beginchar`/`endchar` so each paint operation is written to a log with its
-  path, pen and sign. Start from `mfplain` (verify that the CM programs run
-  under it unchanged).
+  path, pen and sign. Start from `mfplain`. (Verified in Phase 0: all fonts
+  in scope run under it unchanged. See `notes/phase0-spike.md`.)
 - **Device rounding.** CM rounds to the pixel grid in many places (`good.x`,
   `hround`, `define_whole_pixels`, …). For ideal shapes, either run at a very
   large magnification so rounding is negligible, or redefine the rounding
@@ -208,13 +212,16 @@ Sizes are relative (S, M, L, XL), not calendar estimates.
 
 ### Phase 0: foundations (S)
 
-- [ ] Create the repo, licenses, `PROVENANCE.md`.
-- [ ] Vendor the CM sources, pristine.
-- [ ] Generate reference output for all fonts in scope: very high resolution
-      METAFONT bitmaps and TFM files.
-- [ ] Spike: run `cmr10` under MetaPost with `mfplain`; list every pen and
-      every paint operation the CM programs use.
-- [ ] Measure UPM 1000 vs 2000 against TFM widths; pick one.
+- [x] Create the repo, licenses, `PROVENANCE.md`.
+- [x] Vendor the CM sources, pristine (`sources/knuth/`, checksums in
+      `sources/knuth.sha256`).
+- [x] Generate reference output for all fonts in scope: very high resolution
+      METAFONT bitmaps and TFM files (`tools/check/make_reference.py`; 2000
+      px/em, the most cmr5 allows before METAFONT overflows).
+- [x] Spike: run `cmr10` under MetaPost with `mfplain`; list every pen and
+      every paint operation the CM programs use (`notes/phase0-spike.md`).
+- [x] Measure UPM 1000 vs 2000 against TFM widths; pick one
+      (`notes/phase0-upm.md`: 2000 recommended, awaiting sign-off).
 - [x] Read DigitalKhatt CM's repo (checked 2026-12-22, commit of 2026-10-31,
       version 0.100): it ships font binaries, a demo and docs only, with no
       generator code. License is OFL 1.1, "Copyright 2026 DigitalKhatt",
@@ -222,7 +229,9 @@ Sizes are relative (S, M, L, XL), not calendar estimates.
 - [ ] Write to its author, Amine Anane.
 
 **Done when** the reference set builds in CI and the spike report lists the
-pens, paint operations and negative-paint cases.
+pens, paint operations and negative-paint cases. (The workflow is written,
+`.github/workflows/reference.yml`, but has not run until the branch is
+pushed.)
 
 ### Phase 1: outline engine (XL)
 

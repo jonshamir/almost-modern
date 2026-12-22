@@ -52,6 +52,18 @@ Modern, and it is deliberately not a drop-in replacement for `cmr10`.
 4. fontTools compiles the masters into variable TrueType and WOFF2.
 5. Each build is checked against METAFONT's own output and TFM metrics.
 
+## Working on it
+
+Needs TeX Live (for `mf`, `mpost`, `tftopl`) and Python 3.11+.
+
+    python3 -m venv .venv
+    .venv/bin/pip install "fonttools>=4.50" "numpy>=1.26" "pytest>=8"
+    .venv/bin/pytest                                  # tests
+    .venv/bin/python -m tools.check.make_reference    # METAFONT ground truth
+    .venv/bin/python -m tools.mfrun.spike_report notes/phase0-spike-data.md
+
+Findings so far are in `notes/`.
+
 ## Credits
 
 - **Donald E. Knuth** designed Computer Modern and wrote METAFONT. The original
