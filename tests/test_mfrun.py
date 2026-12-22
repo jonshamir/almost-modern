@@ -45,31 +45,52 @@ def test_spy_geometry_matches_metafont_pixels(tmp_path):
     """Rasterize the logged items (in paint order, negatives clearing) and
     compare with METAFONT's bitmap at the same scale: they may differ only
     next to an edge (METAFONT rounds to pixels, mfplain does not)."""
-    import numpy as np
-
     from tools.check.gf import read_gf
     from tools.check.make_reference import run_mf
-    from tools.mfrun.analysis import inside
+    from tools.mfrun.raster_check import compare
 
     chars = {c.code: c for c in parse_spy(run_mp("cmr10", tmp_path / "mp").spy.read_text())}
-    ppe = chars[65].px_per_em
-    gf = read_gf(run_mf("cmr10", tmp_path / "mf", ppe=ppe).gf)
+    gf = read_gf(run_mf("cmr10", tmp_path / "mf", ppe=chars[65].px_per_em).gf)
     for code in [ord(c) for c in "AMHgo&"]:
-        g, ch = gf.chars[code], chars[code]
-        ms = np.arange(g.min_m - 2, g.max_m + 3) + 0.5
-        ns = np.arange(g.max_n + 2, g.min_n - 3, -1) + 0.5
-        mm, nn = np.meshgrid(ms, ns)
-        pts = np.column_stack([mm.ravel(), nn.ravel()])
-        img = np.zeros(len(pts), bool)
-        for it in ch.items:
-            hit = inside(it, pts)
-            img = img | hit if it.sign > 0 else img & ~hit
-        img = img.reshape(mm.shape)
-        ref = np.zeros_like(img)
-        ref[2 : 2 + g.bitmap.shape[0], 2 : 2 + g.bitmap.shape[1]] = g.bitmap
-        edge = np.zeros_like(ref)
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                edge |= np.roll(np.roll(ref, dy, 0), dx, 1) != ref
-        far = (img ^ ref) & ~edge
-        assert far.sum() <= 0.002 * ref.sum(), (chr(code), int(far.sum()), int(ref.sum()))
+        d = compare(chars[code], gf.chars[code])
+        assert d.far <= 0.002 * d.ink, (chr(code), d)
+        assert d.flipped < 0.06 * d.ink, (chr(code), d)
+
+
+def test_metapost_reads_the_vendored_sources(tmp_path):
+    """MetaPost finds .mf files through MFINPUTS, not MPINPUTS: every .mf it
+    opens must come from sources/knuth (or the overlay), never TeX Live."""
+    import re
+
+    from tools.check.make_reference import KNUTH
+    from tools.mfrun.run import OVERLAY
+
+    log = run_mp("cmti10", tmp_path).log.read_text(encoding="latin-1").replace("\n", "")
+    opened = re.findall(r"\(([^()\s]+?\.mf)", log)
+    assert opened
+    outside = [p for p in opened if not (p.startswith(str(KNUTH)) or p.startswith(str(OVERLAY)))]
+    assert outside == []
+
+
+def test_sign_detection_does_not_depend_on_the_mode(tmp_path):
+    """With no mode, mfplain's proof mode paints ink in proofcolor; ink must
+    still log as + (only the background colour means negative)."""
+    import os
+    import subprocess
+
+    from tools.check.make_reference import KNUTH
+    from tools.mfrun.run import OVERLAY
+
+    search = os.pathsep.join([str(OVERLAY), str(KNUTH)]) + os.pathsep
+    env = dict(os.environ, MPINPUTS=search, MFINPUTS=search)
+    subprocess.run(
+        ["mpost", "-mem=mfplain", "-jobname=cmr10", "-interaction=nonstopmode",
+         r"\relax input almspy; input cmr10"],
+        cwd=tmp_path, env=env, capture_output=True,
+    )  # fmt: skip
+    chars = parse_spy((tmp_path / "cmr10.spy").read_text())
+    # proof mode adds rules and labels (strokes, text); the filled ink and
+    # the negatives must be exactly those of the normal run
+    items = [it for c in chars for it in c.items]
+    assert sum(it.sign < 0 for it in items) == 119
+    assert sum(it.sign > 0 and it.kind == "fill" for it in items) == 381 + 251

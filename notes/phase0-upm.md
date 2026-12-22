@@ -9,11 +9,13 @@ scope (6528 advance widths, 7417 kerns).
 
 ## What the measurement shows
 
-- **No UPM makes Computer Modern's metrics exact.** Widths are sums of
-  terms in different units (`u#`, `letter_fit#`, serif fits, `hround`
-  inside `adjust_fit`), so they fall off any simple grid. Even 3600 (1/36 pt
-  at 10 pt, Knuth's own unit) hits only 5% of widths exactly. It does hit
-  36% of kerns, but costs a FontBakery warning and is not on Google's list.
+- **No UPM makes Computer Modern's metrics exact.** TFM widths come from
+  the sharp (unrounded) values: sums of `u#` multiples and sidebar fits,
+  whose sizes relative to the em change from one design size to the next.
+  So across the family they fall off any simple grid. Even 3600, where
+  Knuth's 1/36 pt unit is exactly 10 font units at 10 pt, hits only 5% of
+  widths exactly. It does hit 36% of kerns, but costs a FontBakery warning
+  and is not on Google's list.
 - **Rounding error is always at most half a unit.** What the UPM changes
   is the size of that unit: 0.0005 em at 1000, 0.00025 em at 2000. At
   10 pt that is 0.005 pt against 0.0025 pt. Neither is visible in one
@@ -23,7 +25,9 @@ scope (6528 advance widths, 7417 kerns).
   2000 (0.004 em in both cases). Signs vary with the text, so errors
   partly cancel.
 
-So advance widths alone do not decide it. Stroke precision does:
+So advance widths alone do not decide it. Stroke precision does. The table
+below is computed from `hair#`, `vair#` and `fine#` in each driver file,
+divided by the design size:
 
 | Font | Thinnest strokes (`hair#`, `vair#`, `fine#`) | ±1 unit at 1000 | ±1 unit at 2000 |
 |---|---|---|---|

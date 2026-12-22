@@ -14,7 +14,7 @@
 %                                    pt = pixels per point, ds = design size)
 %   NAME text                        the cmchar string, if any
 %   ITEM kind sign cyclic length     kind: fill | stroke | other
-%                                    sign: + (ink) | - (background colour)
+%                                    sign: + (ink) | - (exactly the background colour)
 %   PEN n                            n knots of makepath of the pen follow
 %   K x y inx iny outx outy          one knot (point, precontrol, postcontrol)
 %   CULL                             a cullit or cull call (no-op in mfplain)
@@ -39,6 +39,14 @@ def alm_knots_(expr p) =
   endfor
 enddef;
 
+% Negative paint is exactly the background colour (unfill, undraw, erase in
+% mfplain). Ink is black, or proofcolor in proof modes; never test a single
+% channel against a threshold.
+vardef alm_is_background_(expr it) =
+  (redpart it = redpart background) and (greenpart it = greenpart background)
+    and (bluepart it = bluepart background)
+enddef;
+
 def alm_log_char_ =
   alm_w_ "CHAR " & alm_n_(charcode) & " " & alm_n_(charwd) & " "
     & alm_n_(charht) & " " & alm_n_(chardp) & " " & alm_n_(charic) & " " & alm_n_(w)
@@ -49,7 +57,7 @@ def alm_log_char_ =
   for item within (currentpicture shifted (xoffset, yoffset)):
     alm_w_ "ITEM "
       & (if filled item: "fill" elseif stroked item: "stroke" else: "other" fi)
-      & (if redpart item > .5: " -" else: " +" fi)
+      & (if alm_is_background_(item): " -" else: " +" fi)
       & (if filled item or stroked item:
            (if cycle pathpart item: " 1 " else: " 0 " fi)
            & alm_n_(length pathpart item)

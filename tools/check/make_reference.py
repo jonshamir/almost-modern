@@ -27,8 +27,8 @@ ROOT = Path(__file__).resolve().parents[2]
 KNUTH = ROOT / "sources" / "knuth"
 REFERENCE = ROOT / "reference"
 
-# pixels per em. METAFONT keeps pixel coordinates below 4096, so leave room
-# for glyphs wider or taller than one em.
+# pixels per em. METAFONT keeps numbers below 4096; cmr5 overflows at 3000
+# px/em, 2000 works for every font in scope (2000-3000 not tried).
 DEFAULT_PPE = 2000
 
 ROMAN = (

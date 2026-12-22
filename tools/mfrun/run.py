@@ -50,7 +50,11 @@ def run_mp(font: str, outdir: Path) -> MPResult:
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "almmode.mp").write_text(MODE)
     env = dict(os.environ)
-    env["MPINPUTS"] = os.pathsep.join([str(OVERLAY), str(KNUTH)]) + os.pathsep
+    # MetaPost looks up .mp files on MPINPUTS but .mf files on MFINPUTS; the
+    # trailing separator keeps TeX Live's path last (for mfplain.mp).
+    search = os.pathsep.join([str(OVERLAY), str(KNUTH)]) + os.pathsep
+    env["MPINPUTS"] = search
+    env["MFINPUTS"] = search
     cmd = [
         mpost,
         "-mem=mfplain",

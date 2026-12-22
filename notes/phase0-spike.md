@@ -27,26 +27,28 @@ Conditions found along the way:
 **2. The logged geometry reproduces METAFONT's bitmaps.** The logger walks
 each finished picture and writes every component with its path, pen and
 sign. Rasterising those components in paint order (negatives clearing) and
-comparing pixel by pixel with METAFONT at the same scale:
+comparing pixel by pixel with METAFONT at the same scale
+(`python -m tools.mfrun.raster_check`, output in `phase0-raster-data.md`):
 
-| Font | Glyphs with differences away from edges | Ink flipped (mostly at edges) |
-|---|---|---|
-| cmr5 | 3/128 | 3.1% |
-| cmr10 | 11/128 (max 8 px in a glyph) | 2.1% |
-| cmbx12 | 14/128 | 1.2% |
-| cmsl10 | 9/128 | 2.3% |
-| cmti10 | 40/128 (max 132 px, 0.4% of that glyph) | 3.6% |
-| cmss10 | 9/128 | 1.5% |
-| cmtt10 | 11/128 | 1.8% |
-| cmcsc10 | 18/128 | 2.2% |
-| cmssq8 | 2/128 | 1.8% |
+| Font | Glyphs with differences away from edges | Worst glyph (px away from edges / its ink) | Ink flipped (mostly at edges) |
+|---|---|---|---|
+| cmr5 | 3/128 | s: 2 / 4442 | 3.1% |
+| cmr10 | 11/128 | œ: 8 / 25203 | 2.1% |
+| cmbx12 | 14/128 | Θ: 99 / 77808 | 1.2% |
+| cmsl10 | 9/128 | h: 56 / 23716 | 2.3% |
+| cmti10 | 40/128 | Θ: 132 / 34568 | 3.6% |
+| cmss10 | 9/128 | ß: 31 / 31191 | 1.5% |
+| cmtt10 | 11/128 | Θ: 11 / 32800 | 1.8% |
+| cmcsc10 | 18/128 | J: 226 / 12220 (1.8%) | 2.2% |
+| cmssq8 | 2/128 | r: 1 / 8814 | 1.8% |
 
 Differences at edges are expected: METAFONT rounds to its pixel grid and
 `mfplain` does not. cmti10's larger differences are thin slivers along long
 slanted curves (Θ, Œ, @, parentheses). This fits rounding before a 0.25
-slant, but that is **not yet proven**. Phase 1's anchor check should
+slant, but that is **not yet proven**, and cmcsc10's J (1.8% of its ink
+away from edges) has not been looked at. Phase 1's anchor check should
 compare at two resolutions: rounding effects shrink relative to the em as
-resolution grows, real errors do not. `tests/test_mfrun.py` holds the
+resolution grows, real errors do not. `tests/test_mfrun.py` runs the
 comparison for six cmr10 glyphs.
 
 **3. Resolution is not a parameter in MetaPost.** `mfplain` fixes `pt` at
@@ -67,6 +69,13 @@ Two more things the logger must account for:
 - Character names: cmbase binds `cmchar` to a no-op and declares it
   `outer`. The logger loads cmbase first, rebinds `cmchar` to record the
   name, and re-declares it `outer`. The drivers then skip cmbase.
+- Search paths: MetaPost finds `.mp` files on `MPINPUTS` but `.mf` files
+  on `MFINPUTS`. Both must name `sources/knuth`, or TeX Live's own copy of
+  the CM sources is used instead (byte-identical in this TeX Live; a test
+  now checks that every `.mf` opened comes from the repository).
+- Sign: negative items are those painted in exactly the background
+  colour. In proof modes `mfplain` paints ink in `proofcolor` (grey), so a
+  threshold test on one channel would misread ink as negative.
 
 **4. Pens: every painting pen is a circle.** 15,722 painted items carry a
 pen, and every one is `pencircle scaled d`, with no rotation and no
@@ -87,8 +96,12 @@ no handling.
 | stroke with pen | `draw` (in cmr10: # + = % /) | 10 |
 | fill, negative | `erase fill`, `unfill` | 119 |
 
-No negative strokes and no negative filldraws occur. `cullit` and `cull`
-are never called in the fonts in scope. `addto ... also` appears only in
+No negative strokes and no negative filldraws occur. Under `mfplain`,
+`cullit` and `cull` are never called directly by the programs in scope.
+Under METAFONT, though, every `erase` culls before and after it, while
+`unfill` (only Δ in scope) subtracts without culling. `mfplain` turns
+both into background-colour paint, and the logger cannot tell them apart.
+Phase 1 should keep the distinction. `addto ... also` appears only in
 `cscspu.mf` (cmcsc10).
 
 So the outline engine needs: circular-pen envelopes of closed paths
@@ -109,10 +122,21 @@ Where they come from:
 
 - **Dish serifs: all the "multi" cases in the serif fonts.** cmbase's serif
   macro runs `if dish>0: erase fill ...`, a three-knot lens that hollows
-  the underside (or top) of a serif across the stem. `dish#` is 1/36 pt in
-  every serif font in scope, which is **2.8 units/1000 em at 10 pt and 1.6
-  at 17.28 pt**: at or below the 3-unit anchor tolerance. Sans and mono
-  have `dish# = 0`, so the branch never runs there.
+  the underside (or top) of a serif across the stem, to a depth of exactly
+  `dish`. Relative to the em it is deepest at small sizes:
+
+  | Fonts | `dish#` | Depth, units/1000 em |
+  |---|---|---|
+  | cmr5, cmbx5 | 0.7/36 pt | 3.9 |
+  | cmr6, cmbx6 | 0.8/36 pt | 3.7 |
+  | cmr7, cmbx7, cmti7 | 0.9/36 pt | 3.6 |
+  | cmr8, cmr9 | 1/36 pt | 3.5, 3.1 |
+  | 10 pt fonts | 1/36 pt | 2.8 |
+  | cmr12, cmbx12, cmti12 | 1/36 pt | 2.3 |
+  | cmr17 | 1/36 pt | 1.6 |
+
+  So it exceeds the 3-unit anchor tolerance at every size below 10 pt.
+  Sans and mono have `dish# = 0`, so the branch never runs there.
 - **"Erase excess" cuts: the "trim" cases.** Four-knot fills in cmbase's
   sloped serifs and in the digit programs (`romand.mf`) that trim one
   piece where it overshoots.
@@ -127,10 +151,11 @@ Choices for Phase 1, cheapest first:
 2. Trims are booleans on a single piece, with a fixed result structure
    across the designspace (check per glyph).
 3. Dish serifs. Either a real boolean on the stem and serif union per
-   serif, or, since the dish is under 3 units deep, model it by editing
-   the serif's bottom curve, or drop it and measure the error. Decide
-   with Phase 1 numbers. This is the single biggest negative-paint cost:
-   92 instances per roman font.
+   serif, or model the dish by editing the serif's bottom curve. Dropping
+   it is only an option at 10 pt and above, where it is under 3 units
+   deep; below 10 pt it is 3.1–3.9 units and would break the anchor
+   tolerance. Decide with Phase 1 numbers. This is the single biggest
+   negative-paint cost: 92 instances per roman font.
 
 **7. Branch flips (structure changes within a family).** Glyphs matched by
 `cmchar` name, so code slots that hold different glyphs are not compared:

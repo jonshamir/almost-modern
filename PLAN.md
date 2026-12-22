@@ -217,7 +217,7 @@ Sizes are relative (S, M, L, XL), not calendar estimates.
       `sources/knuth.sha256`).
 - [x] Generate reference output for all fonts in scope: very high resolution
       METAFONT bitmaps and TFM files (`tools/check/make_reference.py`; 2000
-      px/em, the most cmr5 allows before METAFONT overflows).
+      px/em; cmr5 overflows METAFONT at 3000).
 - [x] Spike: run `cmr10` under MetaPost with `mfplain`; list every pen and
       every paint operation the CM programs use (`notes/phase0-spike.md`).
 - [x] Measure UPM 1000 vs 2000 against TFM widths; pick one
