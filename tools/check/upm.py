@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Mapping
 
-EXACT_UNITS = 1e-3  # an error below this many font units counts as exact
+TFM_PRECISION_EM = 2**-20  # TFM fix_word resolution, relative to the design size
 
 
 @dataclass
@@ -39,7 +39,7 @@ def rounding_stats(values: Iterable[float], upm: int) -> RoundingStats:
         count=len(errs),
         max_err_units=max(errs),
         mean_err_units=sum(errs) / len(errs),
-        exact_fraction=sum(e < EXACT_UNITS for e in errs) / len(errs),
+        exact_fraction=sum(e <= TFM_PRECISION_EM * upm for e in errs) / len(errs),
     )
 
 

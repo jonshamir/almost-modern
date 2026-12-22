@@ -32,3 +32,10 @@ def test_line_drift_accumulates_signed_errors():
     assert line_drift("aaab", widths, upm=1000) == pytest.approx(0.9)
     # unknown characters are skipped
     assert line_drift("a?", widths, upm=1000) == pytest.approx(0.3)
+
+
+def test_exact_allows_tfm_fix_word_precision():
+    # TFM stores widths in units of 2**-20 em; a value on the 1/18 em grid
+    # arrives rounded to that precision and still counts as exact at 3600
+    tfm_value = round(2 / 18 * 2**20) / 2**20  # off by 0.0015 units at 3600
+    assert rounding_stats([tfm_value], upm=3600).exact_fraction == 1.0
