@@ -1,0 +1,20 @@
+[project]
+name = "almost-modern-tools"
+version = "0.0.0"
+description = "Build tools for the Almost Modern fonts"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "fonttools>=4.50",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "tex: needs TeX Live (mf, mpost) on PATH",
+]
