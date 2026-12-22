@@ -7,7 +7,7 @@ venv/
 
 # Build output
 sources/designspace/
-build/
+/build/
 *.log
 *.mpx
 *.tfm
