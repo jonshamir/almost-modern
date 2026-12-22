@@ -1,0 +1,43 @@
+name: reference
+
+# Phase 0: run the tests and build METAFONT's reference output (GF bitmaps
+# and TFM files) for every font in scope from the pristine sources.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install TeX Live (METAFONT, MetaPost, tftopl)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-binaries texlive-base texlive-metapost
+          mf --version | head -1
+          mpost --version | head -1
+          kpsewhich mfplain.mp plain.mf
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install "fonttools>=4.50" "numpy>=1.26" "pytest>=8"
+
+      - name: Tests
+        run: pytest -q
+
+      - name: Build reference set
+        run: python -m tools.check.make_reference
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference
+          path: reference/
+          retention-days: 30
