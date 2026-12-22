@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Build output
+sources/designspace/
+build/
+*.log
+*.mpx
+*.tfm
+*.*gf
+*.*pk
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

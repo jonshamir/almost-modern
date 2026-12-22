@@ -1,0 +1,372 @@
+# Almost Modern: implementation plan
+
+A variable-font port of Donald Knuth's Computer Modern, generated from the
+original METAFONT programs.
+
+Status: planning. Last updated 2026-12-22.
+
+---
+
+## 1. Decisions
+
+### Locked
+
+| Topic | Decision |
+|---|---|
+| Name | **Almost Modern** (companions: Almost Modern Sans, Almost Modern Mono) |
+| Pipeline | Own pipeline from Knuth's public-domain METAFONT sources |
+| Fidelity | **Faithful default.** The default instance reproduces cmr10. Tuning for screens comes later, through axes and presets, not by redrawing the default. |
+| Scope for 1.0 | Roman (weight, width, slant, optical size), grade and contrast axes, true italic, sans and mono companions |
+| Release | GitHub with web fonts first; Google Fonts as a goal |
+| Licenses | Fonts: SIL OFL 1.1, no Reserved Font Name. Build code: MIT |
+| Copyright notice | "Copyright 2026 The Almost Modern Project Authors (https://github.com/jonshamir/almost-modern)", with Jon Shamir listed in `AUTHORS.txt`. This is the form Google Fonts asks for (verify against their license-file guide). |
+| Repository | Public from day one |
+| Reference grade | `GRAD = 0` is METAFONT's ideal shape (`blacker = 0`) |
+| Optical-size scale | Honest point sizes; revisit under "later tuning" |
+| First public pre-release | When the roman has all six axes (end of Phase 4) |
+
+### Open
+
+1. **Axis ranges beyond Knuth's anchors.** How far to extrapolate weight and
+   width before the shapes turn ugly. Decide by eye after Phase 2.
+2. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
+   separate true italic is unusual; ask the Google Fonts team before
+   submitting.
+3. **Units per em.** 1000 vs 2000. Affects rounding error against TFM widths.
+   Decide in Phase 0 by measuring. Data point: DigitalKhatt CM uses 4000;
+   check what Google Fonts accepts before going that high.
+4. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art); Poem
+   Editions (their unrelated family is called "Almost").
+
+### Later tuning (deliberately deferred)
+
+- A darker "Book" or "Screen" named instance built from grade and contrast.
+- Remapping `opsz` for screen use.
+- Any change to the default instance itself.
+
+---
+
+## 2. What "faithful" means here
+
+- **Default instance** (`wght 400, wdth 100, opsz 10, slnt 0, GRAD 0`,
+  default contrast) is cmr10: same shapes, same advance widths, same kerns and
+  ligatures.
+- **Every Knuth font in scope is a named instance** at an exact axis location
+  (cmr5–cmr17, cmb10, cmbx5–cmbx12, cmsl8–cmsl12, cmbxsl10, and the italic,
+  sans and typewriter sets in their own files).
+- **Tolerances (targets, to be confirmed in Phase 1):**
+  - Outline distance at Knuth anchors: 3 units per 1000 em or better.
+  - Outline distance elsewhere in the designspace: 10 units or better against
+    direct generation with the same parameters.
+  - Advance widths, kerns: exact after rounding to the chosen UPM.
+- **Not promised:** identical line breaks in TeX. This is a new family with a
+  new name, not a drop-in replacement for `cmr10`.
+
+---
+
+## 3. Licensing and provenance
+
+- **Knuth's sources** (CTAN `fonts/cm/mf`): public domain. CTAN's summary of
+  the Knuth license allows unlimited redistribution of unmodified files and
+  requires modified files to be renamed.
+  - Keep the originals untouched in `sources/knuth/`.
+  - Put every change in new files with new names in `sources/overlay/`.
+  - Never reuse `cm*` font names. Also avoid the `am*` pattern, which belongs
+    to Knuth's obsolete predecessor fonts.
+- **Font name:** keep "TeX" and "METAFONT" out of it. No "Knuth" either
+  (Google Fonts bars copyright holders' names in family names).
+- **Outputs:** OFL 1.1 without a Reserved Font Name (a Google Fonts
+  requirement). An open license still needs a copyright holder to grant it, so
+  the notice names "The Almost Modern Project Authors" and `AUTHORS.txt` lists
+  Jon Shamir. Build code is MIT.
+- **Optical-size note for users:** browsers map CSS px to `opsz` units
+  one-to-one (verify), so 16–18px body text lands near the delicate cmr17
+  design. Document how to pin `opsz` by hand.
+- **Do not import glyphs** from Computer Modern Unicode (OFL with a reserved
+  name), Latin Modern (GUST Font License) or New Computer Modern (mixed, partly
+  GPL3 with font exceptions). Check the EC/TC font license before borrowing any
+  of their METAFONT code; writing new programs is the safe default.
+- **New glyphs** are written as new METAFONT programs in the CM idiom, so they
+  respond to every axis automatically.
+- Keep a `PROVENANCE.md` listing, per glyph, which Knuth program or new program
+  produced it.
+- This is a plan, not legal advice.
+
+---
+
+## 4. Repository layout
+
+```
+sources/
+  knuth/            pristine CM sources, original names, never edited
+  overlay/          instrumented base, new glyph programs, parameter files
+  designspace/      generated .designspace and UFO masters (build output)
+tools/
+  mfrun/            drives MetaPost, collects logged geometry
+  geom/             stroke expansion, piece handling, curve fitting
+  space/            axis -> parameter mapping, master placement
+  build/            UFO writing, features, variable font compile
+  check/            reference renders, diffs, metric checks
+reference/          METAFONT bitmaps and TFM files (ground truth, generated)
+fonts/              released TTF / WOFF2
+docs/               specimen and demo site
+PLAN.md  README.md  PROVENANCE.md  AUTHORS.txt  OFL.txt  LICENSE (MIT, code)
+```
+
+Tooling: MetaPost and METAFONT (TeX Live), Python with fontTools, ufoLib2,
+ufo2ft or fontmake, skia-pathops or booleanOperations, numpy/scipy, uharfbuzz,
+FontBakery, gftools, diffenator2.
+
+---
+
+## 5. Pipeline
+
+```
+CM programs + parameter set
+        |
+  [1] run under MetaPost with an instrumented base
+        |      (logs paths, pens, paint operations; draws nothing)
+  [2] geometry: expand pen strokes, order pieces, fit curves
+        |      (fixed segment counts -> identical structure at every setting)
+  [3] one master = one parameter set -> UFO
+        |
+  [4] master placement loop (add masters where interpolation error is high)
+        |
+  [5] designspace -> variable TTF (joint cubic-to-quadratic), WOFF2
+        |
+  [6] validation against METAFONT reference and TFM
+```
+
+Key engineering points:
+
+- **Instrumented base.** Redefine `fill`, `unfill`, `draw`, `undraw`,
+  `filldraw`, `unfilldraw`, `erase`, `penstroke`, `pickup`, `cullit` and
+  `beginchar`/`endchar` so each paint operation is written to a log with its
+  path, pen and sign. Start from `mfplain` (verify that the CM programs run
+  under it unchanged).
+- **Device rounding.** CM rounds to the pixel grid in many places (`good.x`,
+  `hround`, `define_whole_pixels`, …). For ideal shapes, either run at a very
+  large magnification so rounding is negligible, or redefine the rounding
+  macros as identities. Verify against TFM values either way.
+- **Pen strokes.** `filldraw` with a circular nib is the filled outline offset
+  by the nib radius with round joins. Offsets of cubics are not cubics, so fit
+  them with a fixed number of segments per source segment.
+- **Compatibility by construction.** Do not merge overlapping pieces. The same
+  program yields the same pieces with the same segment counts at every
+  parameter setting, as long as no `if` branch flips. Variable TrueType allows
+  overlapping contours.
+- **Negative paint.** An `unfill` that sits inside a single positive piece
+  becomes a reversed contour. One that crosses several pieces needs a real
+  boolean and a per-glyph strategy. Enumerate these cases early.
+- **Branch flips.** Record a structure signature (piece count, segment counts)
+  per glyph per master. Where it changes across the designspace, either limit
+  the axis range or swap glyphs with feature variations.
+
+---
+
+## 6. Axes
+
+### Almost Modern (roman)
+
+| Axis | Tag | Faithful anchors | CM parameters driven | Notes |
+|---|---|---|---|---|
+| Weight | `wght` | 400 = cmr, 700 = cmb | `stem#`, `curve#`, `hair#`, `cap_stem#`, … along the cmr→cmb slopes | Range beyond 400–700 is extrapolation; open item 1 |
+| Width | `wdth` | 100 = normal, about 115 = cmbx | `u#`, `width_adj#`, `cap_serif_fit#`, `cap_jut#` | Ratios from cmb10 vs cmbx10, as DigitalKhatt CM does |
+| Optical size | `opsz` | 5, 6, 7, 8, 9, 10, 12, 17 (cmr17 is 17.28pt) | Whole parameter files | Piecewise linear through Knuth's sizes; no smoothing |
+| Slant | `slnt` | 0; −9.46° = cmsl (slant 1/6) | `slant` | Could extend to −14.04° (slant 1/4) |
+| Grade | `GRAD` | 0 = `blacker 0` | `blacker` | Changes stroke weight, not advance widths |
+| Contrast | `YOPQ` | default = cmr values | `hair#`, `vair#`, `cap_hair#` (and related thin strokes) | Registered parametric "thin stroke" axis |
+
+Bold at sizes other than 10pt: cmbx5–cmbx12 exist only as bold extended.
+Derive the non-extended bold by removing the width component with the
+cmb10:cmbx10 ratios.
+
+### Almost Modern Italic (separate file)
+
+- Programs: the text-italic driver and italic lowercase.
+- Anchors: cmti7–cmti12, cmbxti10; cmu10 (unslanted italic) as the upright end
+  of its slant axis.
+- Linked to the roman through `ital` in the STAT table.
+
+### Almost Modern Sans
+
+- Anchors: cmss8–cmss17, cmssi (slant), cmssbx10 (bold extended), cmssdc10
+  (demibold condensed), cmssq8 (quotation).
+
+### Almost Modern Mono
+
+- Anchors: cmtt8–cmtt12, cmsltt10, cmitt10, cmvtt10 (variable-width
+  typewriter, a ready midpoint for a proportional axis), cmtcsc10.
+- Knuth made no bold typewriter. A weight axis here is original design work;
+  ship without one first.
+
+---
+
+## 7. Phases
+
+Sizes are relative (S, M, L, XL), not calendar estimates.
+
+### Phase 0: foundations (S)
+
+- [ ] Create the repo, licenses, `PROVENANCE.md`.
+- [ ] Vendor the CM sources, pristine.
+- [ ] Generate reference output for all fonts in scope: very high resolution
+      METAFONT bitmaps and TFM files.
+- [ ] Spike: run `cmr10` under MetaPost with `mfplain`; list every pen and
+      every paint operation the CM programs use.
+- [ ] Measure UPM 1000 vs 2000 against TFM widths; pick one.
+- [x] Read DigitalKhatt CM's repo (checked 2026-12-22, commit of 2026-10-31,
+      version 0.100): it ships font binaries, a demo and docs only, with no
+      generator code. License is OFL 1.1, "Copyright 2026 DigitalKhatt",
+      with an AMS portion carrying the reserved name CMBSY7.
+- [ ] Write to its author, Amine Anane.
+
+**Done when** the reference set builds in CI and the spike report lists the
+pens, paint operations and negative-paint cases.
+
+### Phase 1: outline engine (XL)
+
+- [ ] Instrumented base; log format; Python reader.
+- [ ] Stroke expansion and curve fitting with fixed segment counts.
+- [ ] Negative-paint handling.
+- [ ] Static check: one master at cmr10, compared with the reference.
+- [ ] Extend to all of cmr10's glyphs, then to cmb10 and cmr5/cmr17.
+
+**Done when** a–z, A–Z, digits and punctuation at cmr10, cmb10, cmr5 and cmr17
+meet the anchor tolerance, with identical structure across the four.
+
+### Phase 2: designspace (L)
+
+- [ ] Axis-to-parameter mapping for `wght`, `wdth`, `opsz`, `slnt`.
+- [ ] Master placement loop: generate, interpolate, compare with direct
+      generation at test points, add masters where error exceeds tolerance,
+      prune masters that add nothing.
+- [ ] Structure-signature scan for branch flips; decide per case.
+- [ ] First variable TTF (four axes), unhinted.
+- [ ] Decide extrapolation ranges by eye.
+
+**Done when** the four-axis roman meets both tolerances and stays inside a
+WOFF2 size budget you set here.
+
+### Phase 3: a real font (L)
+
+- [ ] Metrics, kerns and ligatures from the `ligtable` data → `kern`, `liga`.
+- [ ] Precomposed accented Latin with mark anchors placed by TeX's accent rule.
+- [ ] Missing glyphs as new CM-idiom programs. cmr10 has no
+      `< > | \ { } _`, straight quotes, `€ ð þ Ð Þ`, guillemets, ogonek
+      letters and more; some shapes exist in the symbol, math-italic and
+      typewriter programs and can be run with roman parameters.
+- [ ] Reach the Google Fonts Latin Core glyph set.
+- [ ] Features: `onum` (old-style digits), `smcp`/`c2sc` (cmcsc10 parameters),
+      stylistic sets for `variant_g` and square dots.
+- [ ] `STAT`, named instances for every Knuth font, vertical metrics, naming.
+
+**Done when** FontBakery's universal profile passes and LuaLaTeX side-by-sides
+with real CM look right.
+
+### Phase 4: grade and contrast (M)
+
+- [ ] `GRAD` from `blacker`; confirm advance widths do not move.
+- [ ] `YOPQ` from the thin-stroke parameters, with limits.
+- [ ] Add these as sparse masters; re-check file size.
+
+**Done when** both axes work across the whole designspace within budget.
+**First public pre-release (0.x) fits here.**
+
+### Phase 5: italic (L)
+
+- [ ] Italic programs through the same engine; own designspace.
+- [ ] Family linking with the roman; shared vertical metrics.
+
+### Phase 6: sans and mono (L)
+
+- [ ] Sans: serif-less branch of the roman programs; own anchors.
+- [ ] Mono: fixed-pitch metrics, `isFixedPitch`, typewriter ligature policy.
+
+### Phase 7: release (M)
+
+- [ ] Reproducible CI build from the `.mf` sources to fonts.
+- [ ] Specimen site with live axis sliders and a "Knuth instances" picker.
+- [ ] GitHub release 1.0; npm or Fontsource.
+- [ ] Google Fonts: checklist in section 9.
+
+### After 1.0
+
+- avar2, so `wght` and `opsz` drive hidden parametric axes with fewer masters
+  (shipped in Firefox and Safari; Chrome's intent to ship dates from March
+  2026).
+- Math companion with a MATH table (cmmi, cmsy, cmex).
+- Greek and Cyrillic (not in Knuth's sources).
+- CFF2 build and a CTAN package.
+
+---
+
+## 8. Validation
+
+| Check | Against | When |
+|---|---|---|
+| Outline distance at anchors | METAFONT high-resolution reference | Every build |
+| Outline distance off-anchor | Direct generation with the same parameters | Master placement, nightly |
+| Advance widths, kerns, ligatures | TFM files | Every build |
+| Structure signatures | Previous build | Every build |
+| Kinks and reversals along axes | Sampled instances | Nightly |
+| Text layout | LuaLaTeX with real CM vs HarfBuzz with the TTF | Before releases |
+| FontBakery (universal, then googlefonts) | — | Before releases |
+| WOFF2 size | Budget from Phase 2 | Every build |
+| Visual regressions | diffenator2 against the last release | Before releases |
+
+---
+
+## 9. Google Fonts checklist
+
+Requirements to design for from the start:
+
+- [ ] OFL 1.1, no Reserved Font Name.
+- [ ] TTF binaries; variable font unhinted with the standard fixes.
+- [ ] Google Fonts Latin Core glyph set at minimum.
+- [ ] Upstream repo in their preferred structure, with complete sources.
+- [ ] FontBakery `googlefonts` profile passing.
+- [ ] Family name unique on namecheck.fontdata.com ("Almost Modern": no exact
+      match as of 2026-12-22; re-check before submitting).
+- [ ] Only axes from their axis registry in the submitted build; file names in
+      their axis-ordering convention.
+- [ ] Contributor License Agreement signed.
+
+Approach:
+
+- Submit **roman and italic first**, with a restrained axis set.
+- Open the "Add font" issue, using their template, once a working prototype
+  exists, to get a signal before doing Google-specific polish.
+- Expect a queue. Acceptance of outside submissions is at their discretion,
+  and some requests wait a long time.
+
+---
+
+## 10. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Negative paint and branch flips break compatibility | Enumerate in Phase 0; per-glyph strategies; feature variations |
+| File size with six axes | Sparse masters, pruning, budget in CI; avar2 later. Data point: DigitalKhatt CM, with three axes and 534 glyphs, is 1.3 MB as TTF and 544 KB as WOFF2. Consider a lean web build (fewer axes) next to a full build. |
+| Ugly shapes where Knuth never drew | Clamp ranges; mark extrapolated regions as experimental |
+| Thin default disappoints on screens | Faithful by decision; presets in "later tuning" |
+| Rounding error against TFM | UPM decision in Phase 0 |
+| Google Fonts never answers | GitHub and npm release do not depend on it |
+| New glyphs look foreign | Write them in the CM idiom; review against Latin Modern by eye, without copying |
+
+---
+
+## 11. Prior art to study
+
+| Project | What to take from it |
+|---|---|
+| DigitalKhatt CM Text (github.com/DigitalKhatt/digitalkhatt-cm) | Same goal with three axes; README documents envelopes, compatible pieces, joint quadratic conversion and validation numbers. Fonts only, no build code published; OFL 1.1 |
+| mf2ff (github.com/mf2vec-dev/mf2ff) | Redirecting METAFONT's geometry to a font tool without bitmap tracing |
+| mf2pt1 | Redefining plain METAFONT commands; why arbitrary programs need adapting |
+| MetaType1 / Latin Modern | Pen-free, outline-only reformulation of CM |
+| mftrace, CM-Super | Bitmap tracing; what to avoid |
+| S. Thottingal, "Parametric type design in the era of variable and color fonts" (arXiv 2502.07386) | MetaPost → SVG → UFO → fontmake build chain |
+| Roboto Flex, Amstelvar | User axes over parametric axes; avar2 (googlefonts.github.io/how2avar2) |
+| New Computer Modern Book, MLModern | Precedents for a darker CM, for the later-tuning stage |
+| Knuth, *Computer Modern Typefaces* (Computers & Typesetting, vol. E) | The annotated source of every program and parameter |
+| Google Fonts Guide (googlefonts.github.io/gf-guide) | Submission and production requirements |
