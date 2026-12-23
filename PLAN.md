@@ -25,6 +25,7 @@ updated 2026-12-22.
 | Reference grade | `GRAD = 0` is METAFONT's ideal shape (`blacker = 0`) |
 | Optical-size scale | Honest point sizes; revisit under "later tuning" |
 | First public pre-release | When the roman has all six axes (end of Phase 4) |
+| Units per em | 2000 (decided 2026-12-23 from the Phase 0 measurement, `notes/phase0-upm.md`). Phase 2 measures the file-size cost against 1000 and reports. |
 
 ### Open
 
@@ -33,13 +34,7 @@ updated 2026-12-22.
 2. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
    separate true italic is unusual; ask the Google Fonts team before
    submitting.
-3. **Units per em.** 1000 vs 2000. Affects rounding error against TFM widths.
-   Decide in Phase 0 by measuring. Data point: DigitalKhatt CM uses 4000;
-   check what Google Fonts accepts before going that high.
-   *Phase 0 measured this and recommends **2000**, because of hairline
-   precision at large optical sizes. FontBakery fails above 4000. See
-   `notes/phase0-upm.md`.*
-4. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art); Poem
+3. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art); Poem
    Editions (their unrelated family is called "Almost").
 
 ### Later tuning (deliberately deferred)
@@ -221,7 +216,7 @@ Sizes are relative (S, M, L, XL), not calendar estimates.
 - [x] Spike: run `cmr10` under MetaPost with `mfplain`; list every pen and
       every paint operation the CM programs use (`notes/phase0-spike.md`).
 - [x] Measure UPM 1000 vs 2000 against TFM widths; pick one
-      (`notes/phase0-upm.md`: 2000 recommended, awaiting sign-off).
+      (`notes/phase0-upm.md`: 2000 chosen).
 - [x] Read DigitalKhatt CM's repo (checked 2026-12-22, commit of 2026-10-31,
       version 0.100): it ships font binaries, a demo and docs only, with no
       generator code. License is OFL 1.1, "Copyright 2026 DigitalKhatt",
@@ -252,6 +247,9 @@ meet the anchor tolerance, with identical structure across the four.
       prune masters that add nothing.
 - [ ] Structure-signature scan for branch flips; decide per case.
 - [ ] First variable TTF (four axes), unhinted.
+- [ ] UPM check: build the same font at 2000 and 1000 and report the glyf,
+      gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
+      build could use 1000.
 - [ ] Decide extrapolation ranges by eye.
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
