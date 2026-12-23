@@ -34,7 +34,8 @@ updated 2026-12-22.
 2. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
    separate true italic is unusual; ask the Google Fonts team before
    submitting.
-3. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art); Poem
+3. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
+   once Almost Modern is complete (decided 2026-12-23; see Phase 7). Poem
    Editions (their unrelated family is called "Almost").
 
 ### Later tuning (deliberately deferred)
@@ -221,7 +222,8 @@ Sizes are relative (S, M, L, XL), not calendar estimates.
       version 0.100): it ships font binaries, a demo and docs only, with no
       generator code. License is OFL 1.1, "Copyright 2026 DigitalKhatt",
       with an AMS portion carrying the reserved name CMBSY7.
-- [ ] Write to its author, Amine Anane.
+- Writing to its author, Amine Anane, moved to Phase 7: tell him once the
+  project is complete.
 
 **Done when** the reference set builds in CI and the spike report lists the
 pens, paint operations and negative-paint cases. (The workflow is written,
@@ -295,6 +297,7 @@ with real CM look right.
 - [ ] Reproducible CI build from the `.mf` sources to fonts.
 - [ ] Specimen site with live axis sliders and a "Knuth instances" picker.
 - [ ] GitHub release 1.0; npm or Fontsource.
+- [ ] Write to Amine Anane (DigitalKhatt CM) about the finished project.
 - [ ] Google Fonts: checklist in section 9.
 
 ### After 1.0
