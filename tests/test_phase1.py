@@ -270,3 +270,55 @@ def test_cmr10_scope_passes(tmp_path):
     rep = check_font("cmr10", EngineConfig(), tmp_path, tmp_path / "ufo")
     bad = {n: c for n, c in rep.checks.items() if not c.ok}
     assert bad == {}
+
+
+def _all_ok(font, cfg, tmp, out_dir, pool=None):
+    return fake_report(font, {}, {n: _check(n) for n in sorted(PHASE1_SCOPE)})
+
+
+def _fake_table(fonts, ks, ms, tmp, pool=None):
+    # (k, m) -> (font, name) -> (tight, points); only k = 3, m = 1 meets 2.0
+    return {
+        (2, 1): {("cmr10", "The letter b"): (2.5, 100)},
+        (3, 1): {("cmr10", "The letter b"): (1.5, 130)},
+        (3, 2): {("cmr10", "The letter b"): (1.5, 160)},
+    }
+
+
+def test_sweep_run_writes_the_sweep_record(tmp_path, monkeypatch):
+    monkeypatch.setattr(phase1, "check_font", _all_ok)
+    monkeypatch.setattr(phase1, "sweep_table", _fake_table)
+    record, out = tmp_path / "sweep.md", tmp_path / "data.md"
+    args = ["--sweep", "--fonts", "cmr10", "--out", str(out), "--sweep-file", str(record)]
+    assert phase1.main(args) == 0
+    assert "| 3 | 1 **(chosen)** | 1.50 | 130 | – |" in record.read_text()
+    assert record.read_text() in out.read_text()
+
+
+def test_plain_run_keeps_the_last_sweep(tmp_path, monkeypatch):
+    monkeypatch.setattr(phase1, "check_font", _all_ok)
+    monkeypatch.setattr(phase1, "sweep_table", _fake_table)
+    record, out = tmp_path / "sweep.md", tmp_path / "data.md"
+    common = ["--fonts", "cmr10", "--out", str(out), "--sweep-file", str(record)]
+    assert phase1.main(["--sweep", *common]) == 0
+    monkeypatch.setattr(phase1, "sweep_table", None)  # a plain run never sweeps
+    assert phase1.main(common) == 0
+    text = out.read_text()
+    assert record.read_text() in text
+    assert "Chosen: k = 3, m = 1" in text
+
+
+def test_plain_run_fails_on_a_sweep_record_for_other_defaults(tmp_path, monkeypatch):
+    monkeypatch.setattr(phase1, "check_font", _all_ok)
+    record, out = tmp_path / "sweep.md", tmp_path / "data.md"
+    record.write_text("## Segment-count sweep\n\nChosen: k = 2, m = 2, the fewest points.\n")
+    args = ["--fonts", "cmr10", "--out", str(out), "--sweep-file", str(record)]
+    assert phase1.main(args) == 1
+    assert "does not match the engine's defaults" in out.read_text()
+
+
+def test_committed_report_carries_the_sweep_and_chosen_defaults():
+    text = DATA.read_text()
+    assert "## Segment-count sweep" in text
+    cfg = EngineConfig()
+    assert f"Chosen: k = {cfg.k}, m = {cfg.m}" in text

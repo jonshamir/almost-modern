@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import statistics
 import sys
 import tempfile
@@ -374,13 +375,60 @@ def _worst(checks: dict[str, GlyphCheck], attr: str) -> str:
     return f"{v:.2f} ({n})"
 
 
+def sweep_markdown(
+    rows: list[tuple[int, int, float, int]],
+    chosen: tuple[int, int] | None,
+    failures: dict[tuple[int, int], list[tuple[str, str, float]]] | None = None,
+) -> str:
+    """The sweep section: the table, and the chosen (k, m) or why none."""
+    lines = [
+        "## Segment-count sweep",
+        "",
+        "Tight distance only, over the scope of "
+        + ", ".join(SWEEP_FONTS)
+        + "; points are the on- and off-curve points of their scope glyphs, all "
+        "fonts together. Written by `--sweep` to notes/phase1-sweep.md; a run "
+        "without it repeats that record.",
+        "",
+        "| k | m | worst tight | points | over tight |",
+        "|---|---|---|---|---|",
+    ]
+    for k, m, worst, points in rows:
+        over = (failures or {}).get((k, m), [])
+        over_text = ", ".join(f"{f} {n} {d:.2f}" for f, n, d in over) or "–"
+        mark = " **(chosen)**" if chosen == (k, m) else ""
+        lines.append(f"| {k} | {m}{mark} | {worst:.2f} | {points} | {over_text} |")
+    lines.append("")
+    if chosen is None:
+        lines.append(
+            f"No (k, m) meets the tight tolerance ({TIGHT_UNITS} units) for "
+            "every glyph in scope; the defaults are unchanged and the "
+            "tolerance is the maintainer's call (spec §4)."
+        )
+    else:
+        lines.append(
+            f"Chosen: k = {chosen[0]}, m = {chosen[1]}, the fewest points that "
+            f"meet {TIGHT_UNITS} units."
+        )
+    return "\n".join(lines) + "\n"
+
+
+def sweep_chosen(text: str) -> tuple[int, int] | None:
+    """The (k, m) a sweep section chose, None if it chose none."""
+    found = re.search(r"^Chosen: k = (\d+), m = (\d+)", text, re.M)
+    return (int(found[1]), int(found[2])) if found else None
+
+
 def report_markdown(
     reports: list[FontReport],
     sweep_rows: list[tuple[int, int, float, int]] | None = None,
     chosen: tuple[int, int] | None = None,
     sweep_failures: dict[tuple[int, int], list[tuple[str, str, float]]] | None = None,
     cfg: EngineConfig | None = None,
+    sweep_text: str | None = None,
 ) -> str:
+    """The report. The sweep comes from `sweep_rows` (and `chosen`,
+    `sweep_failures`), else from `sweep_text`, a recorded sweep section."""
     cfg = cfg or EngineConfig()
     kinds = flip_kinds(reports) if reports else {}
     lines = [
@@ -395,33 +443,21 @@ def report_markdown(
         "",
     ]
     if sweep_rows is not None:
+        sweep_text = sweep_markdown(sweep_rows, chosen, sweep_failures)
+    if sweep_text is None:
         lines += [
             "## Segment-count sweep",
             "",
-            "Tight distance only, over the scope of "
-            + ", ".join(SWEEP_FONTS)
-            + "; points are the on- and off-curve points of their scope glyphs, all fonts together.",
+            "No sweep record: run `python -m tools.check.phase1 --sweep`.",
             "",
-            "| k | m | worst tight | points | over tight |",
-            "|---|---|---|---|---|",
         ]
-        for k, m, worst, points in sweep_rows:
-            over = (sweep_failures or {}).get((k, m), [])
-            over_text = ", ".join(f"{f} {n} {d:.2f}" for f, n, d in over) or "–"
-            mark = " **(chosen)**" if chosen == (k, m) else ""
-            lines.append(f"| {k} | {m}{mark} | {worst:.2f} | {points} | {over_text} |")
-        lines.append("")
-        if chosen is None:
+    else:
+        lines += [sweep_text.rstrip("\n"), ""]
+        recorded = sweep_chosen(sweep_text)
+        if recorded != (cfg.k, cfg.m):
             lines += [
-                f"No (k, m) meets the tight tolerance ({TIGHT_UNITS} units) for "
-                "every glyph in scope; the defaults are unchanged and the "
-                "tolerance is the maintainer's call (spec §4).",
-                "",
-            ]
-        else:
-            lines += [
-                f"Chosen: k = {chosen[0]}, m = {chosen[1]}, the fewest points that "
-                f"meet {TIGHT_UNITS} units.",
+                f"**The sweep record's choice {recorded} does not match the "
+                f"engine's defaults (k = {cfg.k}, m = {cfg.m}).** Rerun with --sweep.",
                 "",
             ]
     if reports:
@@ -567,9 +603,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "notes" / "phase1-data.md")
     ap.add_argument("--ufo-dir", type=Path, default=ROOT / "build" / "phase1")
     ap.add_argument("--fonts", nargs="*", default=FONTS)
+    ap.add_argument(
+        "--sweep-file",
+        type=Path,
+        default=ROOT / "notes" / "phase1-sweep.md",
+        help="the sweep record: written by --sweep, repeated otherwise",
+    )
     args = ap.parse_args(argv)
     status = 0
-    rows = chosen = failures = None
+    sweep_text = None
     cfg = EngineConfig()
     with tempfile.TemporaryDirectory(prefix="phase1-") as tmp, ProcessPoolExecutor(
         _workers()
@@ -579,6 +621,9 @@ def main(argv: list[str] | None = None) -> int:
             table = sweep_table(SWEEP_FONTS, SWEEP_KS, SWEEP_MS, tmp, pool)
             rows, failures = sweep_rows(table), _failures(table)
             chosen = choose_defaults(rows)
+            sweep_text = sweep_markdown(rows, chosen, failures)
+            args.sweep_file.parent.mkdir(parents=True, exist_ok=True)
+            args.sweep_file.write_text(sweep_text)
             for k, m, worst, points in rows:
                 print(f"sweep k={k} m={m}: worst tight {worst:.2f}, {points} points")
             if chosen is None:
@@ -588,6 +633,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"chosen k={chosen[0]} m={chosen[1]} differs from the "
                     f"defaults k={cfg.k} m={cfg.m}",
+                    file=sys.stderr,
+                )
+                status = 1
+        elif args.sweep_file.exists():
+            sweep_text = args.sweep_file.read_text()
+            if sweep_chosen(sweep_text) != (cfg.k, cfg.m):
+                print(
+                    f"{args.sweep_file}: its choice {sweep_chosen(sweep_text)} is not "
+                    f"the defaults k={cfg.k} m={cfg.m}",
                     file=sys.stderr,
                 )
                 status = 1
@@ -610,7 +664,7 @@ def main(argv: list[str] | None = None) -> int:
     if flips:
         status = 1
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(report_markdown(reports, rows, chosen, failures, cfg))
+    args.out.write_text(report_markdown(reports, cfg=cfg, sweep_text=sweep_text))
     print(f"report: {args.out}; flips: {len(flips)}; exit {status}")
     return status
 
