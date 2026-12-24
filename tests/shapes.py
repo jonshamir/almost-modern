@@ -56,10 +56,15 @@ def polygon_segs(corners: list[tuple[float, float]]) -> np.ndarray:
     return np.array([line(*p, *q) for p, q in zip(corners, ends)])
 
 
-def square_segs(size: float, with_zero_length_at: int | None = None) -> np.ndarray:
-    """A counter-clockwise square from (0, 0); optionally a zero-length segment
-    inserted at knot `with_zero_length_at`."""
-    corners = [(0, 0), (size, 0), (size, size), (0, size)]
+def square_segs(
+    size: float,
+    with_zero_length_at: int | None = None,
+    at: tuple[float, float] = (0, 0),
+) -> np.ndarray:
+    """A counter-clockwise square with its lower left corner `at`; optionally a
+    zero-length segment inserted at knot `with_zero_length_at`."""
+    x, y = at
+    corners = [(x, y), (x + size, y), (x + size, y + size), (x, y + size)]
     if with_zero_length_at is not None:
         corners.insert(with_zero_length_at, corners[with_zero_length_at])
     return polygon_segs(corners)

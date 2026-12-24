@@ -194,9 +194,8 @@ def test_draw_takes_the_logged_cyclic_flag_not_coincident_ends():
     assert len(build_outline(synthetic(item)).pieces) == 1
 
 
-@pytest.mark.parametrize("op", ["erase", "unfill"])
-def test_negative_paint_is_not_implemented_yet(op):
-    item = square(0, 100, False, 0)
-    item.sign, item.op = -1, op
-    with pytest.raises(NotImplementedError):
-        build_outline(synthetic(item))
+def test_negative_stroke_is_not_implemented():
+    bend = line_knots([(0, 0), (100, 0), (100, 100)], cyclic=False)
+    item = Item("stroke", -1, False, bend, round_pen(10), "undraw", 1)
+    with pytest.raises(NotImplementedError, match="negative stroke"):
+        build_outline(synthetic(square(0, 100, False, 0), item))

@@ -6,7 +6,7 @@ signature() reports; font masters must agree on it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -33,6 +33,18 @@ class Contour:
         x, y = flatten(self.segs()).T
         return float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
 
+    def turned(self) -> Contour:
+        """The same closed curve travelled the other way, from the same element.
+
+        Element 0 stays first and the rest run backwards, so position i is no
+        longer source element i; `reversed` flips.
+        """
+        order = self.elements[:1] + self.elements[:0:-1]
+        return Contour(
+            [Element(e.kind, e.src, e.segs[::-1, ::-1].copy()) for e in order],
+            reversed=not self.reversed,
+        )
+
 
 @dataclass
 class Piece:
@@ -47,6 +59,8 @@ class Outline:
     name: str
     advance: float  # font units
     pieces: list[Piece]
+    # negative paint left unapplied: (negative ordinal, piece ordinal, reason)
+    unresolved: list[tuple[int, int, str]] = field(default_factory=list)
 
     def signature(self) -> tuple:
         return tuple(

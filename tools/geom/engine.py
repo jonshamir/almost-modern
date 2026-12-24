@@ -1,9 +1,17 @@
 """Outline assembly: from a logged character to pieces in font units.
 
-One piece per logged paint item, in paint order, its origin at the reference
-point. Positive pieces are counter-clockwise, so that overlapping pieces add
-under non-zero winding. Turning a contour round leaves its first element first,
-so signature() does not depend on the direction of the source path.
+One piece per logged positive paint item, in paint order, its origin at the
+reference point. Positive pieces are counter-clockwise, so that overlapping
+pieces add under non-zero winding. Turning a contour round leaves its first
+element first, so signature() does not depend on the direction of the source
+path.
+
+Each negative item is then applied, in paint order, to every earlier piece it
+overlaps: as a hole if it lies inside one piece and overlaps no other, else as
+a cut on each such piece. (A ∪ B) − N = (A − N) ∪ (B − N) for pieces painted
+before N; pieces painted after it are left alone. Cuts that fail are listed in
+Outline.unresolved and leave their piece uncut. Dish serifs are not yet
+applied.
 """
 
 from __future__ import annotations
@@ -12,7 +20,8 @@ from dataclasses import dataclass
 
 from tools.check.raster import NEG_OPS, units_per_px
 from tools.geom.bezier import knots_to_segs
-from tools.geom.outline import Contour, Element, Outline, Piece
+from tools.geom.negative import CutError, add_hole, cut_piece, looks_like_dish, overlap
+from tools.geom.outline import Outline, Piece
 from tools.geom.stroke import draw_piece, fill_piece, filldraw_piece
 from tools.mfrun.spy import Char, Item
 
@@ -25,15 +34,6 @@ class EngineConfig:
     m: int = 2  # arc cubics per join or cap
     n_cut: int = 2
     n_dish: int = 4
-
-
-def _reversed(c: Contour) -> Contour:
-    """The same closed curve travelled the other way, from the same element."""
-    order = c.elements[:1] + c.elements[:0:-1]
-    return Contour(
-        [Element(e.kind, e.src, e.segs[::-1, ::-1].copy()) for e in order],
-        reversed=True,
-    )
 
 
 def _piece(item: Item, scale: float, cfg: EngineConfig) -> Piece:
@@ -54,18 +54,46 @@ def _piece(item: Item, scale: float, cfg: EngineConfig) -> Piece:
     raise NotImplementedError(f"paint op {item.op!r}")
 
 
+def _apply_negative(
+    item: Item,
+    pieces: list[Piece],
+    scale: float,
+    cfg: EngineConfig,
+    unresolved: list[tuple[int, int, str]],
+) -> None:
+    if item.kind != "fill" or not item.cyclic or item.pen_shape()[0] != "null":
+        raise NotImplementedError(f"negative stroke: {item.op!r}")
+    segs = knots_to_segs(item.knots, True, scale)
+    if looks_like_dish(segs):
+        return  # Task 8
+    earlier = [p for p in pieces if item.ordinal < 0 or p.ordinal < item.ordinal]
+    touched = []
+    for p in earlier:
+        overlaps, contained = overlap(p, segs)
+        if overlaps:
+            touched.append((p, contained))
+    for p, contained in touched:
+        if contained and len(touched) == 1:
+            add_hole(p, segs)
+            continue
+        try:
+            p.contours = cut_piece(p, segs, cfg.n_cut)
+        except CutError as e:
+            unresolved.append((item.ordinal, p.ordinal, str(e)))
+
+
 def build_outline(ch: Char, cfg: EngineConfig = EngineConfig()) -> Outline:
     scale = units_per_px(ch)
-    pieces = []
+    pieces: list[Piece] = []
+    unresolved: list[tuple[int, int, str]] = []
     for item in ch.items:
         if item.sign < 0 or item.op in NEG_OPS:
-            raise NotImplementedError(f"negative paint: {item.op!r}")
+            _apply_negative(item, pieces, scale, cfg, unresolved)
+            continue
         piece = _piece(item, scale, cfg)
         # draw_piece's contour is counter-clockwise by construction (its area is
         # 2rL + pi r^2); at r = 0 the sign of its area is only noise
         if item.op != "draw":
-            piece.contours = [
-                _reversed(c) if c.area() < 0 else c for c in piece.contours
-            ]
+            piece.contours = [c.turned() if c.area() < 0 else c for c in piece.contours]
         pieces.append(piece)
-    return Outline(ch.code, ch.name, ch.w * scale, pieces)
+    return Outline(ch.code, ch.name, ch.w * scale, pieces, unresolved)
