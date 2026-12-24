@@ -15,6 +15,9 @@ from tools.mfrun.analysis import _dist_to_polyline, flatten, pen_radius
 from tools.mfrun.spy import Char, Item
 
 UPM = 2000
+# chords per cubic when a logged path is rasterised. At 16 the sagitta on CM's
+# long curves reached ~2 units, the whole tight tolerance (Ruling 20)
+FLATTEN_STEPS = 64
 
 Box = tuple[int, int, int, int]
 
@@ -30,8 +33,8 @@ def units_per_px(ch: Char) -> float:
 
 
 def item_polyline(it: Item, ch: Char) -> np.ndarray:
-    """The item's flattened path, in units."""
-    return flatten(it.knots, it.cyclic) * units_per_px(ch)
+    """The item's flattened path, FLATTEN_STEPS chords per cubic, in units."""
+    return flatten(it.knots, it.cyclic, FLATTEN_STEPS) * units_per_px(ch)
 
 
 def winding(polys: list[np.ndarray], res: float, box: Box) -> np.ndarray:

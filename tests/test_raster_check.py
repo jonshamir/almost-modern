@@ -2,9 +2,10 @@
 
 import shutil
 
+import numpy as np
 import pytest
 
-from tools.mfrun.raster_check import classify_persistence, compare
+from tools.mfrun.raster_check import classify_persistence, compare, rasterize
 
 tex = pytest.mark.tex
 needs_mp = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
@@ -47,8 +48,13 @@ def test_shrink_fit_is_one_pixel_of_the_run(cmr10, cmr10_gf, cmr10_gf_mp_fit):
     plain = cmr10_gf.chars[ord("o")].ink_box()
     fit = cmr10_gf_mp_fit.chars[ord("o")].ink_box()
     assert (plain[0], plain[1]) == (55, 943) and (fit[0], fit[1]) == (56, 943), (plain, fit)
-    # MetaPost's o is the matched one, not the plain one
+    # MetaPost's o is the matched one, not the plain one: its ink columns are
+    # the matched run's. (This compared flipped-pixel totals until Ruling 20;
+    # they differed by 4 of 259k pixels at 16 chords per cubic and swapped
+    # order at 64, so the columns themselves are the evidence.)
     o = cmr10[ord("o")]
-    d_plain = compare(o, cmr10_gf.chars[ord("o")], res=1.0)
-    d_fit = compare(o, cmr10_gf_mp_fit.chars[ord("o")], res=1.0)
-    assert d_fit.far == 0 and d_fit.flipped < d_plain.flipped, (d_fit, d_plain)
+    g = cmr10_gf_mp_fit.chars[ord("o")]
+    img, _ = rasterize(o, g, res=1.0)
+    cols = np.nonzero(img.any(axis=0))[0] + g.min_m - 2  # rasterize's margin
+    assert (cols[0], cols[-1]) == (fit[0], fit[1]) != (plain[0], plain[1]), cols
+    assert compare(o, g, res=1.0).far == 0

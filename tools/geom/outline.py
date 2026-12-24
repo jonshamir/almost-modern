@@ -73,6 +73,7 @@ class Outline:
             for p in self.pieces
         )
 
-    def polygons(self, steps: int = 16) -> list[np.ndarray]:
-        """One closed polyline per contour."""
+    def polygons(self, steps: int = 64) -> list[np.ndarray]:
+        """One closed polyline per contour, `steps` chords per cubic (as the
+        rasterised reference: tools.check.raster.FLATTEN_STEPS)."""
         return [flatten(c.segs(), steps) for p in self.pieces for c in p.contours]
