@@ -25,6 +25,18 @@ LOOSE_UNITS = 6.0
 TIGHT_RES = 2.0
 LOOSE_RES = 1.0
 
+# Glyphs allowed to be further than LOOSE_UNITS from METAFONT's bitmap, each
+# looked at by hand: font -> code -> (allowed units, reason).
+# An entry is the glyph's measured ref_loose + TIGHT_UNITS.
+LOOSE_EXCEPTIONS: dict[str, dict[int, tuple[float, str]]] = {
+    "cmr10": {
+        26: (9.62, "MetaPost paint vs GF 7.62 at (227.5, 573.5); see Task 12 audit"),
+        66: (11.0, "MetaPost paint vs GF 9.00 at (908.5, 714.5); see Task 12 audit"),
+        97: (9.62, "MetaPost paint vs GF 7.62 at (227.5, 573.5); see Task 12 audit"),
+        99: (9.62, "MetaPost paint vs GF 7.62 at (722.5, 767.5); see Task 12 audit"),
+    },
+}
+
 
 def _boundary(a: np.ndarray) -> np.ndarray:
     """Set pixels with a 4-neighbour that is not set (or is off the image)."""
@@ -167,16 +179,19 @@ class GlyphCheck:
     ok: bool
 
 
-def check_glyph(ch: Char, out: Outline, gf: GFChar | None) -> GlyphCheck:
+def check_glyph(
+    ch: Char, out: Outline, gf: GFChar | None, font: str | None = None
+) -> GlyphCheck:
     """Every check on one glyph.
 
     The outline's topology must equal the logged paint's (both at TIGHT_RES)
     and METAFONT's (both at LOOSE_RES).
 
-    The loose distance may be LOOSE_UNITS, or TIGHT_UNITS more than
-    `ref_loose` where METAFONT and the logged paint already differ by more:
-    the outline's job is to match the paint. Without `gf` both loose distances
-    are nan, only the tight topology is compared, and the glyph is not ok.
+    The loose distance may be LOOSE_UNITS, and `ref_loose` (the logged paint
+    against the GF) may be no more either: a gap between the two references is
+    a failure until someone lists it. A glyph in LOOSE_EXCEPTIONS[font] is
+    instead allowed its entry's distance. Without `gf` both loose distances are
+    nan, only the tight topology is compared, and the glyph is not ok.
     """
     ref, img = _tight_images(ch, out, TIGHT_RES)
     tight = boundary_distance(ref, img, TIGHT_RES)
@@ -188,10 +203,12 @@ def check_glyph(ch: Char, out: Outline, gf: GFChar | None) -> GlyphCheck:
         ref_loose = boundary_distance(mf, logged, LOOSE_RES)
         topo_ok = topo_ok and topology(img, LOOSE_RES) == topology(mf, LOOSE_RES)
     gone = vanished(ch, out)
-    # nan (no GF) and inf (one side blank) are never within the loose limit
-    loose_ok = bool(
-        np.isfinite(loose) and loose <= max(LOOSE_UNITS, ref_loose + TIGHT_UNITS)
-    )
+    entry = LOOSE_EXCEPTIONS.get(font, {}).get(ch.code)
+    # nan (no GF) fails these comparisons
+    if entry is None:
+        loose_ok = bool(loose <= LOOSE_UNITS and ref_loose <= LOOSE_UNITS)
+    else:
+        loose_ok = bool(loose <= entry[0])
     ok = bool(
         tight <= TIGHT_UNITS
         and loose_ok

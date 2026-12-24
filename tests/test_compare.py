@@ -9,6 +9,7 @@ from shapes import char_of, outline_without_negatives, square_item
 
 from tools.check import compare
 from tools.check.compare import (
+    LOOSE_EXCEPTIONS,
     LOOSE_RES,
     LOOSE_UNITS,
     TIGHT_RES,
@@ -70,7 +71,7 @@ def test_loose_is_measured_in_the_gf_pixel_frame():
     same = check_glyph(ch, out, gf_rect(10, 20, 50, 90))
     assert (same.tight, same.loose, same.topo_ok, same.ok) == (0.0, 0.0, True, True)
     moved = check_glyph(ch, out, gf_rect(10, 30, 50, 100))  # 10 units up
-    assert moved.loose == moved.ref_loose == pytest.approx(10.0)
+    assert moved.loose == moved.ref_loose == pytest.approx(10.0) and not moved.ok
 
 
 def test_no_gf_skips_loose_and_is_not_ok():
@@ -117,11 +118,36 @@ def test_an_outline_off_by_10_units_still_fails_loose():
     assert not g.loose_ok and not g.ok
 
 
-def test_loose_allows_the_gap_the_reference_already_has():
+def test_a_reference_gap_on_an_unlisted_glyph_fails_loose():
     ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
     # METAFONT's glyph reaches 9 units higher than the logged paint
-    g = check_glyph(ch, build_outline(ch), gf_rect(10, 20, 50, 99))
-    assert (g.ref_loose, g.loose) == (9.0, 9.0) and g.loose_ok and g.ok
+    g = check_glyph(ch, build_outline(ch), gf_rect(10, 20, 50, 99), font="cmr10")
+    assert (g.ref_loose, g.loose) == (9.0, 9.0) and not g.loose_ok and not g.ok
+
+
+def test_an_unlisted_reference_gap_fails_even_if_the_outline_is_near_the_gf():
+    ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
+    out = build_outline(char_of([square_item(10, 20, 50, "fill", y1=94)]))
+    g = check_glyph(ch, out, gf_rect(10, 20, 50, 97))
+    assert (g.ref_loose, g.loose) == (7.0, 3.0) and not g.loose_ok
+
+
+def test_a_listed_glyph_may_be_as_far_as_its_entry_says(monkeypatch):
+    ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
+    monkeypatch.setitem(LOOSE_EXCEPTIONS, "test", {ch.code: (9.0, "test")})
+    out = build_outline(ch)
+    assert check_glyph(ch, out, gf_rect(10, 20, 50, 99), font="test").ok
+    assert not check_glyph(ch, out, gf_rect(10, 20, 50, 100), font="test").loose_ok
+    assert not check_glyph(ch, out, gf_rect(10, 20, 50, 99), font="other").loose_ok
+
+
+def test_a_vanished_feature_alone_is_not_ok(monkeypatch):
+    ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
+    out = build_outline(ch)
+    assert check_glyph(ch, out, gf_rect(10, 20, 50, 90)).ok
+    monkeypatch.setattr(compare, "vanished", lambda *args: [1])
+    g = check_glyph(ch, out, gf_rect(10, 20, 50, 90))
+    assert g.vanished == [1] and not g.ok
 
 
 def test_an_empty_gf_character_is_not_excused_by_its_infinite_gap():
@@ -132,11 +158,14 @@ def test_an_empty_gf_character_is_not_excused_by_its_infinite_gap():
 
 
 @tex
-def test_check_glyph_cmr10_B_passes_on_the_reference_gap(cmr10, cmr10_gf):
+def test_check_glyph_cmr10_B_passes_only_by_its_exception(cmr10, cmr10_gf):
     ch = cmr10[ord("B")]
-    g = check_glyph(ch, build_outline(ch), cmr10_gf.chars[ord("B")])
+    out, gf = build_outline(ch), cmr10_gf.chars[ord("B")]
+    g = check_glyph(ch, out, gf, font="cmr10")
     assert g.ref_loose > LOOSE_UNITS and g.loose > LOOSE_UNITS
     assert g.loose_ok and g.ok
+    unlisted = check_glyph(ch, out, gf)
+    assert not unlisted.loose_ok and not unlisted.ok
 
 
 @tex
