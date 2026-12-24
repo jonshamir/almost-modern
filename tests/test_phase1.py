@@ -173,6 +173,20 @@ def test_report_lists_failures_flips_and_unresolved():
     assert "No (k, m) meets" in text
 
 
+def test_report_lists_loose_only_failures_and_crossing_strokes():
+    b = _check("The letter B", ok=False, tight=0.5, loose=24.02)
+    b.ref_loose = 24.02
+    rep = fake_report("cmr5", {}, {"The letter B": b})
+    rep.gap_spots = {"The letter B": (24.02, (1200.5, 714.5), "GF edge far from paint")}
+    rep.crossing = {"The letter Q": [(1, [2, 6])]}
+    text = report_markdown([rep])
+    loose = text.split("loose only (awaiting Task 12 audit)")[1].split("###")[0]
+    assert "| cmr5 | The letter B | 24.02 | 24.02 | = ref_loose | (1200.5, 714.5)" in loose
+    other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
+    assert "The letter B" not in other
+    assert "cmr5 The letter Q: filldraw 1, segments [2, 6]" in text
+
+
 @tex
 def test_sweep_rows_are_k_m_worst_points(tmp_path):
     rows = sweep(["cmr5"], [1, 2], [1], tmp_path)

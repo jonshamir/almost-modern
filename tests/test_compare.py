@@ -209,3 +209,13 @@ def test_reference_gf_uses_the_stored_font_only_at_2000_ppe(tmp_path, monkeypatc
     again = reference_gf("cmr10", tmp_path / "unused")
     assert again.comment == read_gf(stored).comment
     assert not (tmp_path / "unused").exists()
+
+
+@tex
+def test_reference_gap_spot_is_cmr10_Bs_known_gap(cmr10, cmr10_gf):
+    b = cmr10[ord("B")]
+    out = build_outline(b)
+    gap, (x, y), side = compare.reference_gap_spot(b, out, cmr10_gf.chars[ord("B")])
+    g = check_glyph(b, out, cmr10_gf.chars[ord("B")])
+    assert gap == pytest.approx(g.ref_loose)
+    assert (x, y) == (908.5, 714.5) and side == "GF edge far from paint"

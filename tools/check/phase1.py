@@ -34,6 +34,7 @@ from tools.check.compare import (
     TIGHT_UNITS,
     GlyphCheck,
     check_glyph,
+    reference_gap_spot,
     reference_gf,
     tight_distance,
 )
@@ -52,7 +53,7 @@ FONTS = ["cmr10", "cmb10", "cmr5", "cmr17"]
 ALLOWED_FLIPS = {("cmb10", "The letter a")}
 BASE_FONT = "cmr10"
 
-SWEEP_FONTS = ["cmr5", "cmr10"]
+SWEEP_FONTS = FONTS  # Ruling 21
 SWEEP_KS = [1, 2, 3, 4]
 SWEEP_MS = [1, 2, 3]
 
@@ -83,6 +84,10 @@ class FontReport:
     glyphs: int = 0  # written to the UFO
     points_all: int = 0  # every glyph in the UFO
     errors: dict[str, str] = field(default_factory=dict)  # build failures, by name
+    # in scope, by name: Outline.crossing_strokes where there are any
+    crossing: dict[str, list] = field(default_factory=dict)
+    # in scope, by name, where ref_loose > LOOSE_UNITS: reference_gap_spot()
+    gap_spots: dict[str, tuple] = field(default_factory=dict)
 
 
 def outline_stats(out: Outline) -> OutlineStats:
@@ -161,7 +166,7 @@ def _workers() -> int:
 
 def _glyph_job(
     args: tuple[str, Char, GFChar | None, bool, EngineConfig],
-) -> tuple[Outline | None, GlyphCheck | None, OutlineStats | None, str]:
+) -> tuple[Outline | None, GlyphCheck | None, OutlineStats | None, str, tuple | None]:
     font, ch, gf, in_scope, cfg = args
     try:
         out = build_outline(ch, cfg)
@@ -173,10 +178,14 @@ def _glyph_job(
             check = GlyphCheck(
                 ch.name, float("inf"), nan, nan, False, False, [], [], False
             )
-        return None, check, None, error
+        return None, check, None, error, None
     if not in_scope:
-        return out, None, None, ""
-    return out, check_glyph(ch, out, gf, font=font), outline_stats(out), ""
+        return out, None, None, "", None
+    check = check_glyph(ch, out, gf, font=font)
+    spot = None
+    if gf is not None and not check.ref_loose <= LOOSE_UNITS:
+        spot = reference_gap_spot(ch, out, gf)
+    return out, check, outline_stats(out), "", spot
 
 
 def check_font(
@@ -200,13 +209,18 @@ def check_font(
         results = list(pool.map(_glyph_job, jobs))
     outlines, checks, signatures, errors = [], {}, {}, {}
     zero = overlapping = points = 0
-    for ch, (out, check, stats, error) in zip(chars, results):
+    crossing, spots = {}, {}
+    for ch, (out, check, stats, error, spot) in zip(chars, results):
         if error:
             errors[ch.name] = error
+        if spot is not None:
+            spots[ch.name] = spot
         if out is not None:
             outlines.append(out)
             if ch.name in PHASE1_SCOPE:
                 signatures[ch.name] = _signature(out)
+                if out.crossing_strokes:
+                    crossing[ch.name] = out.crossing_strokes
         if check is not None:
             checks[ch.name] = check
         if stats is not None:
@@ -230,6 +244,8 @@ def check_font(
         glyphs=len(outlines),
         points_all=points_all,
         errors=errors,
+        crossing=crossing,
+        gap_spots=spots,
     )
 
 
@@ -321,6 +337,18 @@ def _why(c: GlyphCheck) -> str:
     return "; ".join(reasons) or "build failed"
 
 
+def _loose_only(c: GlyphCheck) -> bool:
+    """Failing on the loose distance alone."""
+    return (
+        not c.ok
+        and not c.loose_ok
+        and c.tight <= TIGHT_UNITS
+        and c.topo_ok
+        and not c.vanished
+        and not c.unresolved
+    )
+
+
 def _stat(values: list[float], f) -> str:
     finite = [v for v in values if np.isfinite(v)]
     return f"{f(finite):.2f}" if finite else "–"
@@ -361,7 +389,7 @@ def report_markdown(
             "",
             "Tight distance only, over the scope of "
             + ", ".join(SWEEP_FONTS)
-            + "; points are on- and off-curve points of both fonts' scope glyphs.",
+            + "; points are the on- and off-curve points of their scope glyphs, all fonts together.",
             "",
             "| k | m | worst tight | points | over tight |",
             "|---|---|---|---|---|",
@@ -405,10 +433,45 @@ def report_markdown(
                 f"| {r.overlapping_contours} | {CONCAVE_REMEDIES} | {r.points} "
                 f"| {r.glyphs} / {r.points_all} |"
             )
-        lines += ["", "### Failing glyphs", ""]
-        failing = [(r.font, n, c) for r in reports for n, c in sorted(r.checks.items())]
-        failing = [(f, n, c) for f, n, c in failing if not c.ok]
-        lines += [f"- {f} {n}: {_why(c)}" for f, n, c in failing] or ["None."]
+        failing = [
+            (r, n, c) for r in reports for n, c in sorted(r.checks.items()) if not c.ok
+        ]
+        loose_only = [(r, n, c) for r, n, c in failing if _loose_only(c)]
+        lines += ["", "### Failing glyphs: tight, topology, vanished, unresolved", ""]
+        lines += [
+            f"- {r.font} {n}: {_why(c)}" for r, n, c in failing if not _loose_only(c)
+        ] or ["None."]
+        lines += [
+            "",
+            "### Failing glyphs: loose only (awaiting Task 12 audit)",
+            "",
+            "Every other check passes. `engine = ref_loose` means the outline is as "
+            "far from METAFONT's bitmap as the logged MetaPost paint it follows; "
+            "the spot is where paint and GF disagree most (glyph coordinates, units).",
+            "",
+        ]
+        if loose_only:
+            lines += [
+                "| font | glyph | loose | ref_loose | engine | worst spot | side |",
+                "|---|---|---|---|---|---|---|",
+            ]
+            for r, n, c in loose_only:
+                same = "= ref_loose" if abs(c.loose - c.ref_loose) < 1e-9 else "differs"
+                d, (x, y), side = r.gap_spots.get(n, (float("nan"), (0, 0), "–"))
+                lines.append(
+                    f"| {r.font} | {n} | {c.loose:.2f} | {c.ref_loose:.2f} | {same} "
+                    f"| ({x}, {y}) | {side} |"
+                )
+        else:
+            lines.append("None.")
+        lines += ["", "### Crossing strokes (filldraw paths that cross themselves)", ""]
+        lines += [
+            f"- {r.font} {n}: " + "; ".join(
+                f"filldraw {o}, segments {segs}" for o, segs in strokes
+            )
+            for r in reports
+            for n, strokes in sorted(r.crossing.items())
+        ] or ["None."]
         lines += ["", "### Unresolved negative paint (scope)", ""]
         for r in reports:
             reasons = Counter(
@@ -488,8 +551,12 @@ def main(argv: list[str] | None = None) -> int:
         reports = []
         for font in args.fonts:
             rep = check_font(font, cfg, tmp, args.ufo_dir, pool)
-            bad = [n for n, c in rep.checks.items() if not c.ok]
-            print(f"{font}: {len(rep.checks) - len(bad)}/{len(rep.checks)} ok")
+            bad = [c for c in rep.checks.values() if not c.ok]
+            loose = sum(_loose_only(c) for c in bad)
+            print(
+                f"{font}: {len(rep.checks) - len(bad)}/{len(rep.checks)} ok; "
+                f"{len(bad) - loose} other failures, {loose} loose only"
+            )
             reports.append(rep)
             if bad:
                 status = 1

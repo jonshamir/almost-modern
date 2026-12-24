@@ -78,17 +78,9 @@ def _tight_images(ch: Char, out: Outline, res: float) -> tuple[np.ndarray, np.nd
     return paint(ch, res, box).ink, winding(polys, res, box) != 0
 
 
-def _loose_images(
-    ch: Char, out: Outline, gf: GFChar
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(METAFONT bitmap, logged paint, outline) at LOOSE_RES, on one box that
-    holds all three.
-
-    GF pixel (m, n) is the unit square with lower-left corner (m, n) from the
-    reference point, which is also the outline's origin, so a raster `Box` at
-    1 px per unit is in the GF's own pixel coordinates.
-    """
-    polys = out.polygons()
+def _loose_box(ch: Char, polys: list[np.ndarray], gf: GFChar) -> Box:
+    """The box at LOOSE_RES that holds the GF bitmap, the logged paint and
+    the outline."""
     margin = 2
     gf_box = (
         gf.min_m - margin,
@@ -103,13 +95,59 @@ def _loose_images(
         max(gf_box[2], logged[2]),
         max(gf_box[3], logged[3]),
     )
-    box = _cover_box(both, polys, LOOSE_RES)
+    return _cover_box(both, polys, LOOSE_RES)
+
+
+def _loose_images(
+    ch: Char, out: Outline, gf: GFChar
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(METAFONT bitmap, logged paint, outline) at LOOSE_RES, on one box that
+    holds all three.
+
+    GF pixel (m, n) is the unit square with lower-left corner (m, n) from the
+    reference point, which is also the outline's origin, so a raster `Box` at
+    1 px per unit is in the GF's own pixel coordinates.
+    """
+    polys = out.polygons()
+    box = _loose_box(ch, polys, gf)
+    return _loose_raster(ch, polys, gf, box)
+
+
+def _loose_raster(
+    ch: Char, polys: list[np.ndarray], gf: GFChar, box: Box
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     ref = np.zeros((box[3] - box[1], box[2] - box[0]), dtype=bool)
     rows, cols = gf.bitmap.shape
     top, left = box[3] - (gf.max_n + 1), gf.min_m - box[0]
     ref[top : top + rows, left : left + cols] = gf.bitmap
     img = winding(polys, LOOSE_RES, box) != 0
     return ref, paint(ch, LOOSE_RES, box).ink, img
+
+
+def reference_gap_spot(
+    ch: Char, out: Outline, gf: GFChar
+) -> tuple[float, tuple[float, float], str]:
+    """Where the logged paint and METAFONT's bitmap disagree most, at LOOSE_RES:
+    (ref_loose in units, (x, y) of that pixel's centre in glyph coordinates,
+    "GF edge far from paint" or "paint edge far from GF")."""
+    polys = out.polygons()
+    box = _loose_box(ch, polys, gf)
+    mf, logged, _ = _loose_raster(ch, polys, gf, box)
+    em, el = _boundary(mf), _boundary(logged)
+    worst = (0.0, (0.0, 0.0), "")
+    for side, edge, other in (
+        ("GF edge far from paint", em, el),
+        ("paint edge far from GF", el, em),
+    ):
+        if not edge.any() or not other.any():
+            continue
+        d = np.where(edge, distance_transform_edt(~other), 0)
+        j, i = np.unravel_index(int(d.argmax()), d.shape)
+        if d[j, i] / LOOSE_RES > worst[0]:
+            x = (box[0] + i + 0.5) / LOOSE_RES
+            y = (box[3] - j - 0.5) / LOOSE_RES
+            worst = (float(d[j, i]) / LOOSE_RES, (x, y), side)
+    return worst
 
 
 def tight_distance(ch: Char, out: Outline, res: float = TIGHT_RES) -> float:
