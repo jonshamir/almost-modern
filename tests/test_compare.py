@@ -97,12 +97,41 @@ def test_unresolved_is_not_ok():
     assert g.unresolved == [(1, 0, "test")] and not g.ok
 
 
-def test_vanished_skips_removals_too_thin_to_judge():
-    # a 6 unit slot: no core is left after eroding 2 units from each side
+@pytest.mark.parametrize("height", [1, 2, 4, 6])
+def test_vanished_flags_thin_removals(height):
+    # a slot thinner than 2 * TIGHT_UNITS: all of it lies within TIGHT_UNITS
+    # of the remaining ink, so only the share of it that is inked can tell
     thin = char_of(
-        [square_item(0, 0, 40, "fill", y1=40), square_item(10, 10, 30, "unfill", y1=14)]
+        [
+            square_item(0, 0, 40, "fill", y1=40),
+            square_item(10, 10, 30, "unfill", y1=10 + height),
+        ]
     )
-    assert vanished(thin, outline_without_negatives(thin)) == []
+    assert vanished(thin, outline_without_negatives(thin)) == [1]
+    assert vanished(thin, build_outline(thin)) == []
+
+
+def test_vanished_flags_a_thick_removal_filled_on_its_far_side():
+    # an erase that trims 10 units off the top of a square: ink left on the
+    # far side of the removal, more than TIGHT_UNITS from the remaining ink,
+    # flags it even though most of the removal is clear
+    ch = char_of(
+        [square_item(0, 0, 40, "fill", y1=40), square_item(-5, 30, 45, "erase", y1=45)]
+    )
+    assert vanished(ch, build_outline(ch)) == []
+    assert vanished(ch, outline_without_negatives(ch)) == [1]
+    lip = build_outline(
+        char_of(
+            [
+                square_item(0, 0, 40, "fill", y1=30),
+                square_item(0, 37, 40, "fill", y1=40),
+            ]
+        )
+    )
+    assert vanished(ch, lip) == [1]
+
+
+def test_vanished_flags_a_missing_hole():
     wide = char_of(
         [square_item(0, 0, 40, "fill", y1=40), square_item(10, 10, 30, "unfill", y1=30)]
     )
@@ -173,6 +202,18 @@ def test_vanished_flags_missing_dish(cmr10):
     ch = cmr10[ord("I")]
     out = build_outline(ch)
     assert vanished(ch, out) == []
+    assert vanished(ch, outline_without_negatives(ch)) == [
+        i.ordinal for i in ch.items if i.sign < 0
+    ]
+
+
+@tex
+@pytest.mark.parametrize("c", list("IHn"))
+def test_vanished_flags_missing_dishes_at_cmr17(cmr17, c):
+    # cmr17's dishes are about 3 units deep: thinner than the 2 * TIGHT_UNITS
+    # an erosion from both sides would need
+    ch = cmr17[ord(c)]
+    assert vanished(ch, build_outline(ch)) == []
     assert vanished(ch, outline_without_negatives(ch)) == [
         i.ordinal for i in ch.items if i.sign < 0
     ]

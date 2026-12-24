@@ -28,6 +28,11 @@ def cmr5(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
+def cmr17(tmp_path_factory):
+    return _mp_chars("cmr17", tmp_path_factory)
+
+
+@pytest.fixture(scope="session")
 def cmr10_gf(tmp_path_factory):
     if shutil.which("mf") is None:
         pytest.skip("needs METAFONT")

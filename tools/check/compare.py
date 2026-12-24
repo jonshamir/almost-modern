@@ -216,21 +216,39 @@ def topology(
 def vanished(ch: Char, out: Outline, res: float = TIGHT_RES) -> list[int]:
     """Ordinals of the negative items whose removal is missing from `out`.
 
-    Each negative's removed ink is eroded by TIGHT_UNITS, so that tolerated
-    edge differences do not count; any outline ink in what is left flags the
-    item. A removal thinner than twice TIGHT_UNITS erodes to nothing and is
-    not checked.
+    Each negative's removed ink (paint().removed) is judged two ways, so that
+    a removal of any thickness is checked:
+
+    - its far part, the pixels more than TIGHT_UNITS from the reference's
+      final ink: outline ink there is past any tolerated edge difference, so
+      any of it flags the item. The removal is not eroded from its other side
+      (the original edge of the piece it cut): a missing removal inks the
+      whole of it, right up to that edge.
+    - all of it, for a removal too thin to have a far part (a dish of under
+      TIGHT_UNITS): the item is flagged if the outline inks more than half of
+      it. Removals smaller than topology()'s speck, a square TIGHT_UNITS on a
+      side, are left to the far-part rule.
+
+    Measured on the Phase 1 scope at four fonts (k = 3, m = 1): the engine's
+    outlines ink none of any far part and at most 0.08% of any removal; with
+    the negative paint dropped they ink 99.9% or more of every removal.
     """
     polys = out.polygons()
     box = _cover_box(glyph_box(ch, res), polys, res)
     img = winding(polys, res, box) != 0
-    iterations = int(np.ceil(TIGHT_UNITS * res))
-    removed = paint(ch, res, box).removed
-    return [
-        key
-        for key, mask in removed.items()
-        if (binary_erosion(mask, iterations=iterations) & img).any()
-    ]
+    painted = paint(ch, res, box)
+    if painted.ink.any():
+        far = distance_transform_edt(~painted.ink) > TIGHT_UNITS * res
+    else:
+        far = np.ones_like(painted.ink)
+    speck = int(np.ceil(TIGHT_UNITS * res)) ** 2
+    gone = []
+    for key, mask in painted.removed.items():
+        inked = mask & img
+        area = int(mask.sum())
+        if (inked & far).any() or (area >= speck and 2 * int(inked.sum()) > area):
+            gone.append(key)
+    return gone
 
 
 @dataclass
