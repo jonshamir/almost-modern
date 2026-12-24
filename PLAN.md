@@ -285,7 +285,7 @@ Design: `docs/superpowers/specs/2026-12-24-phase1-outline-engine-design.md`.
       as zero-radius circles; a concave-corner test.
 - [ ] Negative paint: holes, single-piece trims, and dish serifs as per-piece
       trims along the base edge (section 5).
-- [ ] Audit the `floor`/`ceiling` sites in the programs in scope.
+- [x] Audit the `floor`/`ceiling` sites in the programs in scope.
 - [ ] Static check: one master at cmr10, against both references (section 8).
 - [ ] Extend to all of cmr10's glyphs, then to cmb10 and cmr5/cmr17.
 
