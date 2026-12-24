@@ -104,12 +104,15 @@ def errors_in_log(log_text: str) -> list[str]:
 def run_mf(
     font: str,
     outdir: Path,
-    ppe: int = DEFAULT_PPE,
+    ppe: float = DEFAULT_PPE,
     search: list[Path] | None = None,
+    prelude: str = "",
 ) -> RunResult:
     """Run METAFONT on one font; return the GF, TFM and log paths.
 
     `search` lists extra input directories, searched before sources/knuth.
+    `prelude` is METAFONT code run after the mode and `mag` are set and
+    before the font's driver file is input.
     """
     mf = shutil.which("mf")
     if mf is None:
@@ -124,7 +127,8 @@ def run_mf(
         mf,
         "-interaction=batchmode",
         f"-output-directory={outdir}",
-        f'\\smode="{mode}"; mag:={mag:.6f}; input {font}',
+        f"-jobname={font}",  # a prelude may input a file first
+        f'\\smode="{mode}"; mag:={mag:.6f}; {prelude} input {font}',
     ]
     proc = subprocess.run(
         cmd, cwd=outdir, env=mf_env(search), capture_output=True, text=True
