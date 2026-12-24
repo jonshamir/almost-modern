@@ -4,6 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tools.build.glyphs import PHASE1_SCOPE
+from tools.check import phase1
 from tools.check.compare import GlyphCheck
 from tools.check.phase1 import (
     ALLOWED_FLIPS,
@@ -12,6 +14,7 @@ from tools.check.phase1 import (
     check_font,
     choose_defaults,
     flip_kinds,
+    missing_scope,
     outline_stats,
     report_markdown,
     signature_flips,
@@ -185,6 +188,42 @@ def test_report_lists_loose_only_failures_and_crossing_strokes():
     other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
     assert "The letter B" not in other
     assert "cmr5 The letter Q: filldraw 1, segments [2, 6]" in text
+
+
+def test_loose_only_requires_engine_loose_equal_to_ref_loose():
+    same = _check("The letter B", ok=False, loose=24.02)
+    same.ref_loose = 24.02
+    differs = _check("The letter c", ok=False, loose=8.0)
+    differs.ref_loose = 7.0
+    no_gf = _check("The letter e", ok=False, loose=float("nan"))
+    no_gf.ref_loose = float("nan")
+    checks = {c.name: c for c in (same, differs, no_gf)}
+    text = report_markdown([fake_report("cmr5", {}, checks)])
+    loose = text.split("loose only (awaiting Task 12 audit)")[1].split("###")[0]
+    other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
+    assert "The letter B" in loose and "The letter B" not in other
+    for name in ("The letter c", "The letter e"):
+        assert name in other and name not in loose
+
+
+def test_missing_scope_glyphs_are_listed():
+    checks = {n: _check(n) for n in sorted(PHASE1_SCOPE) if n != "The letter Q"}
+    rep = fake_report("cmr17", {}, checks)
+    assert missing_scope(rep) == ["The letter Q"]
+    text = report_markdown([rep])
+    assert "Missing from the font: The letter Q" in text
+
+
+def test_main_fails_on_a_missing_scope_glyph(tmp_path, monkeypatch):
+    checks = {n: _check(n) for n in sorted(PHASE1_SCOPE) if n != "The letter Q"}
+
+    def fake_check_font(font, cfg, tmp, out_dir, pool=None):
+        return fake_report(font, {}, checks)
+
+    monkeypatch.setattr(phase1, "check_font", fake_check_font)
+    out = tmp_path / "data.md"
+    assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 1
+    assert "Missing from the font: The letter Q" in out.read_text()
 
 
 @tex

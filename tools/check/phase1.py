@@ -338,15 +338,23 @@ def _why(c: GlyphCheck) -> str:
 
 
 def _loose_only(c: GlyphCheck) -> bool:
-    """Failing on the loose distance alone."""
+    """Failing on the loose distance alone, the outline exactly as far from
+    METAFONT's bitmap as the logged paint (Ruling 23: awaiting Task 12)."""
     return (
         not c.ok
         and not c.loose_ok
+        and bool(np.isfinite(c.loose))
+        and c.loose == c.ref_loose
         and c.tight <= TIGHT_UNITS
         and c.topo_ok
         and not c.vanished
         and not c.unresolved
     )
+
+
+def missing_scope(rep: FontReport) -> list[str]:
+    """Names in PHASE1_SCOPE that the font has no checked glyph for."""
+    return sorted(PHASE1_SCOPE - rep.checks.keys())
 
 
 def _stat(values: list[float], f) -> str:
@@ -439,6 +447,10 @@ def report_markdown(
         loose_only = [(r, n, c) for r, n, c in failing if _loose_only(c)]
         lines += ["", "### Failing glyphs: tight, topology, vanished, unresolved", ""]
         lines += [
+            f"- {r.font}: Missing from the font: {', '.join(missing_scope(r))}"
+            for r in reports
+            if missing_scope(r)
+        ] + [
             f"- {r.font} {n}: {_why(c)}" for r, n, c in failing if not _loose_only(c)
         ] or ["None."]
         lines += [
@@ -559,6 +571,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             reports.append(rep)
             if bad:
+                status = 1
+            if missing_scope(rep):
+                print(f"{font}: missing {missing_scope(rep)}", file=sys.stderr)
                 status = 1
     flips = signature_flips(reports)
     if flips:
