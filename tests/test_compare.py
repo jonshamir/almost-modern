@@ -40,8 +40,22 @@ def test_topology_joins_ink_diagonally_but_not_holes():
     img = np.zeros((8, 8), bool)
     # a diamond: its four pixels touch only at corners, and close a hole
     img[2, 3] = img[3, 2] = img[3, 4] = img[4, 3] = True
-    assert topology(img) == (1, 1)
+    assert topology(img, min_area=1) == (1, 1)
     assert topology(np.zeros((5, 5), bool)) == (0, 0)
+
+
+def test_topology_ignores_sub_tolerance_specks():
+    img = np.zeros((40, 40), bool)
+    img[2:30, 2:30] = True
+    img[5, 5] = False  # a 1 px hole
+    img[35, 35] = True  # a 1 px component
+    assert topology(img, res=2.0) == (1, 0)
+    img[10:14, 10:15] = False  # 20 px
+    assert topology(img, res=2.0) == (1, 1)
+    # the threshold is ceil(TIGHT_UNITS * res) ** 2: 16 px at res 2, 4 at res 1
+    img[20:23, 20:25] = False  # 15 px
+    assert topology(img, res=2.0) == (1, 1)
+    assert topology(img, res=1.0) == (1, 2)
 
 
 def gf_rect(x0, y0, x1, y1) -> GFChar:
@@ -56,13 +70,13 @@ def test_loose_is_measured_in_the_gf_pixel_frame():
     same = check_glyph(ch, out, gf_rect(10, 20, 50, 90))
     assert (same.tight, same.loose, same.topo_ok, same.ok) == (0.0, 0.0, True, True)
     moved = check_glyph(ch, out, gf_rect(10, 30, 50, 100))  # 10 units up
-    assert moved.loose == pytest.approx(10.0) and not moved.ok
+    assert moved.loose == moved.ref_loose == pytest.approx(10.0)
 
 
 def test_no_gf_skips_loose_and_is_not_ok():
     ch = char_of([square_item(10, 0, 50, "fill")])
     g = check_glyph(ch, build_outline(ch), None)
-    assert math.isnan(g.loose) and g.tight == 0.0 and g.topo_ok and not g.ok
+    assert math.isnan(g.loose) and math.isnan(g.ref_loose) and g.tight == 0.0 and g.topo_ok and not g.ok
 
 
 def test_topology_must_match_both_references():
@@ -93,6 +107,36 @@ def test_vanished_skips_removals_too_thin_to_judge():
     )
     assert vanished(wide, outline_without_negatives(wide)) == [1]
     assert vanished(wide, build_outline(wide)) == []
+
+
+def test_an_outline_off_by_10_units_still_fails_loose():
+    ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
+    off = build_outline(char_of([square_item(20, 20, 60, "fill", y1=90)]))
+    g = check_glyph(ch, off, gf_rect(10, 20, 50, 90))
+    assert (g.ref_loose, g.loose) == (0.0, 10.0)
+    assert not g.loose_ok and not g.ok
+
+
+def test_loose_allows_the_gap_the_reference_already_has():
+    ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
+    # METAFONT's glyph reaches 9 units higher than the logged paint
+    g = check_glyph(ch, build_outline(ch), gf_rect(10, 20, 50, 99))
+    assert (g.ref_loose, g.loose) == (9.0, 9.0) and g.loose_ok and g.ok
+
+
+def test_an_empty_gf_character_is_not_excused_by_its_infinite_gap():
+    ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
+    blank = GFChar(0, 10, 49, 20, 89, np.zeros((70, 40), bool))
+    g = check_glyph(ch, build_outline(ch), blank)
+    assert g.loose == np.inf and not g.loose_ok and not g.ok
+
+
+@tex
+def test_check_glyph_cmr10_B_passes_on_the_reference_gap(cmr10, cmr10_gf):
+    ch = cmr10[ord("B")]
+    g = check_glyph(ch, build_outline(ch), cmr10_gf.chars[ord("B")])
+    assert g.ref_loose > LOOSE_UNITS and g.loose > LOOSE_UNITS
+    assert g.loose_ok and g.ok
 
 
 @tex

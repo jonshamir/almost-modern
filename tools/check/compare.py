@@ -66,8 +66,11 @@ def _tight_images(ch: Char, out: Outline, res: float) -> tuple[np.ndarray, np.nd
     return paint(ch, res, box).ink, winding(polys, res, box) != 0
 
 
-def _loose_images(out: Outline, gf: GFChar) -> tuple[np.ndarray, np.ndarray]:
-    """(METAFONT bitmap, outline) at LOOSE_RES, on one box that holds both.
+def _loose_images(
+    ch: Char, out: Outline, gf: GFChar
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(METAFONT bitmap, logged paint, outline) at LOOSE_RES, on one box that
+    holds all three.
 
     GF pixel (m, n) is the unit square with lower-left corner (m, n) from the
     reference point, which is also the outline's origin, so a raster `Box` at
@@ -81,12 +84,20 @@ def _loose_images(out: Outline, gf: GFChar) -> tuple[np.ndarray, np.ndarray]:
         gf.max_m + 1 + margin,
         gf.max_n + 1 + margin,
     )
-    box = _cover_box(gf_box, polys, LOOSE_RES)
+    logged = glyph_box(ch, LOOSE_RES)
+    both = (
+        min(gf_box[0], logged[0]),
+        min(gf_box[1], logged[1]),
+        max(gf_box[2], logged[2]),
+        max(gf_box[3], logged[3]),
+    )
+    box = _cover_box(both, polys, LOOSE_RES)
     ref = np.zeros((box[3] - box[1], box[2] - box[0]), dtype=bool)
     rows, cols = gf.bitmap.shape
     top, left = box[3] - (gf.max_n + 1), gf.min_m - box[0]
     ref[top : top + rows, left : left + cols] = gf.bitmap
-    return ref, winding(polys, LOOSE_RES, box) != 0
+    img = winding(polys, LOOSE_RES, box) != 0
+    return ref, paint(ch, LOOSE_RES, box).ink, img
 
 
 def tight_distance(ch: Char, out: Outline, res: float = TIGHT_RES) -> float:
@@ -95,19 +106,32 @@ def tight_distance(ch: Char, out: Outline, res: float = TIGHT_RES) -> float:
     return boundary_distance(ref, img, res)
 
 
-def topology(img: np.ndarray) -> tuple[int, int]:
-    """(components, holes) of a bitmap.
+def topology(
+    img: np.ndarray, res: float = TIGHT_RES, min_area: int | None = None
+) -> tuple[int, int]:
+    """(components, holes) of a bitmap at `res` pixels per unit.
 
     Ink components are 8-connected; holes are the 4-connected background
-    components that do not touch the image border.
+    components that do not touch the image border. Either is ignored if it
+    has fewer than `min_area` pixels, by default a square TIGHT_UNITS on a
+    side: ceil(TIGHT_UNITS * res) ** 2, so specks within tolerance do not
+    count.
     """
-    _, components = label(img, structure=np.ones((3, 3)))
-    background, count = label(~img)
+    if min_area is None:
+        min_area = int(np.ceil(TIGHT_UNITS * res)) ** 2
+    ink, _ = label(img, structure=np.ones((3, 3)))
+    components = np.bincount(ink.ravel())[1:]
+    background, _ = label(~img)
+    areas = np.bincount(background.ravel())
+    areas[0] = 0  # the ink
     border = np.concatenate(
         [background[0], background[-1], background[:, 0], background[:, -1]]
     )
-    outside = len(np.unique(border[border > 0]))
-    return int(components), int(count - outside)
+    areas[border] = 0
+    return (
+        int((components >= min_area).sum()),
+        int(((areas >= min_area) & (areas > 0)).sum()),
+    )
 
 
 def vanished(ch: Char, out: Outline, res: float = TIGHT_RES) -> list[int]:
@@ -135,6 +159,8 @@ class GlyphCheck:
     name: str
     tight: float  # units
     loose: float  # units; nan without a GF character
+    ref_loose: float  # the logged paint's own distance from the GF; likewise
+    loose_ok: bool
     topo_ok: bool
     vanished: list[int]
     unresolved: list
@@ -145,27 +171,45 @@ def check_glyph(ch: Char, out: Outline, gf: GFChar | None) -> GlyphCheck:
     """Every check on one glyph.
 
     The outline's topology must equal the logged paint's (both at TIGHT_RES)
-    and METAFONT's (both at LOOSE_RES). Without `gf` the loose distance is nan,
-    only the tight topology is compared, and the glyph is not ok.
+    and METAFONT's (both at LOOSE_RES).
+
+    The loose distance may be LOOSE_UNITS, or TIGHT_UNITS more than
+    `ref_loose` where METAFONT and the logged paint already differ by more:
+    the outline's job is to match the paint. Without `gf` both loose distances
+    are nan, only the tight topology is compared, and the glyph is not ok.
     """
     ref, img = _tight_images(ch, out, TIGHT_RES)
     tight = boundary_distance(ref, img, TIGHT_RES)
-    topo_ok = topology(img) == topology(ref)
-    loose = float("nan")
+    topo_ok = topology(img, TIGHT_RES) == topology(ref, TIGHT_RES)
+    loose = ref_loose = float("nan")
     if gf is not None:
-        mf, img = _loose_images(out, gf)
+        mf, logged, img = _loose_images(ch, out, gf)
         loose = boundary_distance(mf, img, LOOSE_RES)
-        topo_ok = topo_ok and topology(img) == topology(mf)
+        ref_loose = boundary_distance(mf, logged, LOOSE_RES)
+        topo_ok = topo_ok and topology(img, LOOSE_RES) == topology(mf, LOOSE_RES)
     gone = vanished(ch, out)
-    # a nan loose distance fails its comparison, so gf=None is never ok
+    # nan (no GF) and inf (one side blank) are never within the loose limit
+    loose_ok = bool(
+        np.isfinite(loose) and loose <= max(LOOSE_UNITS, ref_loose + TIGHT_UNITS)
+    )
     ok = bool(
         tight <= TIGHT_UNITS
-        and loose <= LOOSE_UNITS
+        and loose_ok
         and topo_ok
         and not gone
         and not out.unresolved
     )
-    return GlyphCheck(ch.name, tight, loose, topo_ok, gone, list(out.unresolved), ok)
+    return GlyphCheck(
+        name=ch.name,
+        tight=tight,
+        loose=loose,
+        ref_loose=ref_loose,
+        loose_ok=loose_ok,
+        topo_ok=topo_ok,
+        vanished=gone,
+        unresolved=list(out.unresolved),
+        ok=ok,
+    )
 
 
 def reference_gf(font: str, tmp: Path) -> GFFont:
