@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 
 from tools.check.raster import NEG_OPS
+from tools.geom.engine import build_outline
+from tools.geom.outline import Outline
 from tools.mfrun.spy import Char, Item
 
 
@@ -120,3 +124,10 @@ def lens_area_between(lens, x0: float, x1: float, samples: int = 20001) -> float
     xs = np.linspace(x0, x1, samples)
     ys = np.interp(xs, pts[order, 0], pts[order, 1])
     return float(np.trapezoid(np.abs(ys - lens.chord_y), xs))
+
+
+def outline_without_negatives(ch: Char) -> Outline:
+    """The engine's outline of `ch` with its negative paint dropped: the
+    anti-goal case, small distances and the feature gone."""
+    keep = [i for i in ch.items if i.sign > 0 and i.op not in NEG_OPS]
+    return build_outline(dataclasses.replace(ch, items=keep))

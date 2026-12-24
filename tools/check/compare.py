@@ -1,13 +1,29 @@
-"""How far an engine outline is from the logged paint it was built from."""
+"""The verdict on an engine outline, against two references.
+
+The tight reference is the logged MetaPost paint it was built from; the loose
+one is METAFONT's own bitmap (GF) at 2000 px/em, one pixel per font unit.
+"""
 
 from __future__ import annotations
 
-import numpy as np
-from scipy.ndimage import binary_erosion, distance_transform_edt
+from dataclasses import dataclass
+from pathlib import Path
 
-from tools.check.raster import Box, glyph_box, paint, winding
+import numpy as np
+from scipy.ndimage import binary_erosion, distance_transform_edt, label
+
+from tools.check.gf import GFChar, GFFont, read_gf
+from tools.check.make_reference import REFERENCE, run_mf
+from tools.check.raster import UPM, Box, glyph_box, paint, winding
 from tools.geom.outline import Outline
 from tools.mfrun.spy import Char
+
+# tolerances in font units: 1 and 3 units per 1000 em (spec §4)
+TIGHT_UNITS = 2.0
+LOOSE_UNITS = 6.0
+# pixels per font unit; at LOOSE_RES a pixel is a METAFONT pixel at 2000 px/em
+TIGHT_RES = 2.0
+LOOSE_RES = 1.0
 
 
 def _boundary(a: np.ndarray) -> np.ndarray:
@@ -43,8 +59,125 @@ def _cover_box(box: Box, polys: list[np.ndarray], res: float) -> Box:
     )
 
 
-def tight_distance(ch: Char, out: Outline, res: float = 2.0) -> float:
-    """Boundary distance, in units, between the logged paint and the outline."""
+def _tight_images(ch: Char, out: Outline, res: float) -> tuple[np.ndarray, np.ndarray]:
+    """(logged paint, outline) on one box that holds both."""
     polys = out.polygons()
     box = _cover_box(glyph_box(ch, res), polys, res)
-    return boundary_distance(paint(ch, res, box).ink, winding(polys, res, box) != 0, res)
+    return paint(ch, res, box).ink, winding(polys, res, box) != 0
+
+
+def _loose_images(out: Outline, gf: GFChar) -> tuple[np.ndarray, np.ndarray]:
+    """(METAFONT bitmap, outline) at LOOSE_RES, on one box that holds both.
+
+    GF pixel (m, n) is the unit square with lower-left corner (m, n) from the
+    reference point, which is also the outline's origin, so a raster `Box` at
+    1 px per unit is in the GF's own pixel coordinates.
+    """
+    polys = out.polygons()
+    margin = 2
+    gf_box = (
+        gf.min_m - margin,
+        gf.min_n - margin,
+        gf.max_m + 1 + margin,
+        gf.max_n + 1 + margin,
+    )
+    box = _cover_box(gf_box, polys, LOOSE_RES)
+    ref = np.zeros((box[3] - box[1], box[2] - box[0]), dtype=bool)
+    rows, cols = gf.bitmap.shape
+    top, left = box[3] - (gf.max_n + 1), gf.min_m - box[0]
+    ref[top : top + rows, left : left + cols] = gf.bitmap
+    return ref, winding(polys, LOOSE_RES, box) != 0
+
+
+def tight_distance(ch: Char, out: Outline, res: float = TIGHT_RES) -> float:
+    """Boundary distance, in units, between the logged paint and the outline."""
+    ref, img = _tight_images(ch, out, res)
+    return boundary_distance(ref, img, res)
+
+
+def topology(img: np.ndarray) -> tuple[int, int]:
+    """(components, holes) of a bitmap.
+
+    Ink components are 8-connected; holes are the 4-connected background
+    components that do not touch the image border.
+    """
+    _, components = label(img, structure=np.ones((3, 3)))
+    background, count = label(~img)
+    border = np.concatenate(
+        [background[0], background[-1], background[:, 0], background[:, -1]]
+    )
+    outside = len(np.unique(border[border > 0]))
+    return int(components), int(count - outside)
+
+
+def vanished(ch: Char, out: Outline, res: float = TIGHT_RES) -> list[int]:
+    """Ordinals of the negative items whose removal is missing from `out`.
+
+    Each negative's removed ink is eroded by TIGHT_UNITS, so that tolerated
+    edge differences do not count; any outline ink in what is left flags the
+    item. A removal thinner than twice TIGHT_UNITS erodes to nothing and is
+    not checked.
+    """
+    polys = out.polygons()
+    box = _cover_box(glyph_box(ch, res), polys, res)
+    img = winding(polys, res, box) != 0
+    iterations = int(np.ceil(TIGHT_UNITS * res))
+    removed = paint(ch, res, box).removed
+    return [
+        key
+        for key, mask in removed.items()
+        if (binary_erosion(mask, iterations=iterations) & img).any()
+    ]
+
+
+@dataclass
+class GlyphCheck:
+    name: str
+    tight: float  # units
+    loose: float  # units; nan without a GF character
+    topo_ok: bool
+    vanished: list[int]
+    unresolved: list
+    ok: bool
+
+
+def check_glyph(ch: Char, out: Outline, gf: GFChar | None) -> GlyphCheck:
+    """Every check on one glyph.
+
+    The outline's topology must equal the logged paint's (both at TIGHT_RES)
+    and METAFONT's (both at LOOSE_RES). Without `gf` the loose distance is nan,
+    only the tight topology is compared, and the glyph is not ok.
+    """
+    ref, img = _tight_images(ch, out, TIGHT_RES)
+    tight = boundary_distance(ref, img, TIGHT_RES)
+    topo_ok = topology(img) == topology(ref)
+    loose = float("nan")
+    if gf is not None:
+        mf, img = _loose_images(out, gf)
+        loose = boundary_distance(mf, img, LOOSE_RES)
+        topo_ok = topo_ok and topology(img) == topology(mf)
+    gone = vanished(ch, out)
+    # a nan loose distance fails its comparison, so gf=None is never ok
+    ok = bool(
+        tight <= TIGHT_UNITS
+        and loose <= LOOSE_UNITS
+        and topo_ok
+        and not gone
+        and not out.unresolved
+    )
+    return GlyphCheck(ch.name, tight, loose, topo_ok, gone, list(out.unresolved), ok)
+
+
+def reference_gf(font: str, tmp: Path) -> GFFont:
+    """METAFONT's bitmaps of `font` at 2000 px/em.
+
+    `reference/<font>/<font>.gf` if it has that resolution, else a METAFONT
+    run in `tmp`.
+    """
+    stored = REFERENCE / font / f"{font}.gf"
+    if stored.exists():
+        gf = read_gf(stored)
+        # hppp: pixels per point * 2**16; design_size: points * 2**20
+        if abs(gf.hppp / 2**16 * gf.design_size / 2**20 - UPM) < 0.5:
+            return gf
+    return read_gf(run_mf(font, tmp, ppe=UPM).gf)
