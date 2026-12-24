@@ -43,3 +43,35 @@ def quarter_circle(r: float) -> np.ndarray:
     """The standard cubic for a quarter circle, clockwise from (0, r) to (r, 0)."""
     k = 4 / 3 * np.tan(np.pi / 8) * r
     return np.array([(0, r), (k, r), (r, k), (r, 0)], float)
+
+
+def line_segs(x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
+    """One open straight segment, (1, 4, 2)."""
+    return line(x0, y0, x1, y1)[None]
+
+
+def polygon_segs(corners: list[tuple[float, float]]) -> np.ndarray:
+    """A closed path of straight cubics through the corners."""
+    ends = corners[1:] + corners[:1]
+    return np.array([line(*p, *q) for p, q in zip(corners, ends)])
+
+
+def square_segs(size: float, with_zero_length_at: int | None = None) -> np.ndarray:
+    """A counter-clockwise square from (0, 0); optionally a zero-length segment
+    inserted at knot `with_zero_length_at`."""
+    corners = [(0, 0), (size, 0), (size, size), (0, size)]
+    if with_zero_length_at is not None:
+        corners.insert(with_zero_length_at, corners[with_zero_length_at])
+    return polygon_segs(corners)
+
+
+def l_shape_segs() -> np.ndarray:
+    """A counter-clockwise L inside 0..100; its only concave knot is index 3."""
+    return polygon_segs(
+        [(0, 0), (100, 0), (100, 40), (40, 40), (40, 100), (0, 100)]
+    )
+
+
+def sig(piece) -> list[tuple[tuple[str, int], ...]]:
+    """(kind, cubic count) of every element, one tuple per contour."""
+    return [tuple((e.kind, len(e.segs)) for e in c.elements) for c in piece.contours]
