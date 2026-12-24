@@ -15,6 +15,7 @@ Segs = np.ndarray
 
 TINY = 1e-3  # units; a shorter derivative or control vector has no direction
 FIT_SAMPLES = 16
+OFFSET_SOLVES = 5  # least squares solves per piece in fit_offset()
 FIT_PASSES = 100  # reparameterisations in fit_points()
 FLAT = 0.1  # units; intersect() subdivides until a piece is this close to its chord
 MERGE = 0.05  # units; intersect() hits this close along the same path are one
@@ -111,6 +112,18 @@ def _bernstein(u: np.ndarray) -> np.ndarray:
     return np.stack([v**3, 3 * v**2 * u, 3 * v * u**2, u**3])
 
 
+def _nearer_params(s: np.ndarray, q: np.ndarray, u: np.ndarray) -> np.ndarray:
+    """One Newton step of each u toward the point of `s` nearest its sample q."""
+    d = 3 * np.diff(s, axis=0)
+    diff, first = point(s, u) - q, deriv(s, u)
+    second = 2 * ((1 - u)[:, None] * (d[1] - d[0]) + u[:, None] * (d[2] - d[1]))
+    slope = (first**2).sum(1) + (diff * second).sum(1)
+    move = np.divide(
+        (diff * first).sum(1), slope, out=np.zeros_like(u), where=slope > 0
+    )
+    return np.clip(u - move, 0, 1)
+
+
 def fit_offset(
     s: np.ndarray, r: float, k: int, fallback: np.ndarray | None = None
 ) -> Segs:
@@ -118,8 +131,9 @@ def fit_offset(
 
     `s` is split at equal t. Each piece keeps the exact offset end points and
     the source's end tangent directions; the two handle lengths are a linear
-    least squares fit to exact offset samples at chord-length parameters. A
-    length comes out negative where r exceeds the radius of curvature, as the
+    least squares fit to exact offset samples, at chord-length parameters first
+    and then re-solved as the parameters move toward the samples' nearest points
+    on the fitted cubic (OFFSET_SOLVES solves in all). A length comes out negative where r exceeds the radius of curvature, as the
     exact offset runs backwards there. `fallback` is the direction of travel
     to assume if `s` is a single point.
     """
@@ -135,14 +149,18 @@ def fit_offset(
         q0, q3 = offset(0.0, d0), offset(1.0, d1)
         inner = np.linspace(0, 1, FIT_SAMPLES + 2)[1:-1]
         q = np.array([offset(t, unit_tangent(part, t, d0)) for t in inner])
-        b = _bernstein(_chord_params(np.vstack([q0, q, q3]))[1:-1])
-        # q = (b0 + b1) q0 + (b2 + b3) q3 + (b1 d0) a0 - (b2 d1) a1
-        matrix = np.column_stack(
-            [np.outer(b[1], d0).ravel(), np.outer(-b[2], d1).ravel()]
-        )
-        rest = q - np.outer(b[0] + b[1], q0) - np.outer(b[2] + b[3], q3)
-        a0, a1 = np.linalg.lstsq(matrix, rest.ravel(), rcond=None)[0]
-        out[i] = q0, q0 + a0 * d0, q3 - a1 * d1, q3
+        u = _chord_params(np.vstack([q0, q, q3]))[1:-1]
+        for solve in range(OFFSET_SOLVES):
+            if solve:
+                u = _nearer_params(out[i], q, u)
+            b = _bernstein(u)
+            # q = (b0 + b1) q0 + (b2 + b3) q3 + (b1 d0) a0 - (b2 d1) a1
+            matrix = np.column_stack(
+                [np.outer(b[1], d0).ravel(), np.outer(-b[2], d1).ravel()]
+            )
+            rest = q - np.outer(b[0] + b[1], q0) - np.outer(b[2] + b[3], q3)
+            a0, a1 = np.linalg.lstsq(matrix, rest.ravel(), rcond=None)[0]
+            out[i] = q0, q0 + a0 * d0, q3 - a1 * d1, q3
     return out
 
 
@@ -171,18 +189,10 @@ def _fit_controls(q0: np.ndarray, q3: np.ndarray, q: np.ndarray) -> np.ndarray:
         b = _bernstein(u)
         e = np.linalg.lstsq(b[1:3].T, q - b.T @ line, rcond=None)[0]
         s = line + np.vstack([(0, 0), e, (0, 0)])
-        diff = point(s, u) - q
-        error = (diff**2).sum()
+        error = ((point(s, u) - q) ** 2).sum()
         if error < best_error:
             best, best_error = s, error
-        d = 3 * np.diff(s, axis=0)
-        first = deriv(s, u)
-        second = 2 * ((1 - u)[:, None] * (d[1] - d[0]) + u[:, None] * (d[2] - d[1]))
-        slope = (first**2).sum(1) + (diff * second).sum(1)
-        move = np.divide(
-            (diff * first).sum(1), slope, out=np.zeros_like(u), where=slope > 0
-        )
-        u = np.clip(u - move, 0, 1)
+        u = _nearer_params(s, q, u)
     return best
 
 

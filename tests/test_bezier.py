@@ -69,6 +69,15 @@ def test_offset_of_quarter_circle_within_1e3_r():
     assert np.abs(np.hypot(*p.T) - 90.0).max() < 0.05  # inner side, radius 90
 
 
+def test_offset_fit_is_close_to_the_exact_offset_with_one_cubic():
+    s = quarter_circle(100.0)
+    t = np.linspace(0, 1, 20001)
+    d = deriv(s, t) / np.linalg.norm(deriv(s, t), axis=1)[:, None]
+    exact = point(s, t) + 10.0 * np.column_stack([d[:, 1], -d[:, 0]])
+    p = flatten(fit_offset(s, 10.0, 1), 256)
+    assert np.linalg.norm(p[:, None] - exact, axis=2).min(axis=1).max() <= 0.05
+
+
 @pytest.mark.parametrize("k", [1, 2, 3])
 def test_offset_has_k_cubics_and_exact_ends(k):
     o = fit_offset(S, 7.0, k)
