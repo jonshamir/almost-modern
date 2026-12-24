@@ -315,15 +315,19 @@ construction arrives in Phase 2.
 - [ ] Decide extrapolation ranges by eye.
 - [ ] Rulings 26–27 pass: zero or scale the pixel constants and floors in the
       overlay (keep/zero/scale per `notes/phase1-floor-ceiling.md` §1–§2),
-      restore w = charwd, then drop `LOOSE_EXCEPTIONS`.
+      restore w = charwd, then drop `LOOSE_EXCEPTIONS`. The same pass must
+      clear seven out-of-scope cmr5 gaps of the same kind: Θ 8.06, dotless j
+      9.00, ß 8.00, æ 6.32, œ 6.32, dot accent 8.00, umlaut 8.00
+      (`notes/phase1-carryover.md` §1).
 - [ ] Structure scan of the three flagged sites: `cmbase.mf:502`
       (`change_width` parity), `romanu.mf:612`, `romanl.mf:683`
       (`notes/phase1-floor-ceiling.md` §1).
 - [ ] Choose each piece's direction across masters: `Contour.reversed` can
-      differ between fonts (cmr against cmss/cmtt; `notes/phase1-data.md`).
+      differ between fonts (cmr10 against cmss10 in S, s and $, against
+      cmtt10 in L and T; `notes/phase1-carryover.md` §2).
 - [ ] Crossing strokes: take the union of crossing segments over all
-      masters; the NEAR = 1 unit rule clears Q's near-knot hit by only 1.2
-      units (Task 11 report, Rulings 19–23).
+      masters; the NEAR = 1 unit rule keeps Q's segment set by only 0.77
+      units in cmb10 (`notes/phase1-carryover.md` §3).
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
 WOFF2 size budget you set here.
