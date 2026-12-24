@@ -302,3 +302,102 @@ def test_dish_cut_elements_in_cmr10_I(cmr10):
             if e.kind == "cut"]  # fmt: skip
     # the stem is dished at both ends, each of the four serif halves once
     assert cuts == [4] * 6
+
+
+# --- fix round 1: tips beside corners, element ends by one rule ---------------
+
+
+def kinds(contour):
+    return [(e.kind, e.src, len(e.segs)) for e in contour.elements]
+
+
+@pytest.mark.parametrize("base", [-0.002, 0.0, 0.002])
+@pytest.mark.parametrize("dx", [-5e-4, 0.0, 5e-4])
+@pytest.mark.parametrize("which", ["a", "b"])
+def test_tip_near_a_corner_gives_one_element_list(which, dx, base):
+    """A tip within 1e-3 of the outer edge, the base on, below or above the
+    chord by cmr10's 0.002: always the same elements removed and truncated."""
+    if which == "a":
+        c = fill_piece(rect_segs(0, base, 60, 30), 0, "fill").contours[0]
+        lens = flat_lens(dx, 120, 2.0)
+        expected = [("seg", 1, 1), ("seg", 2, 1), ("seg", 3, 1), ("cut", -1, 4)]
+        span = (max(dx, 0), 60)
+    else:
+        c = fill_piece(rect_segs(60, base, 120, 30), 0, "fill").contours[0]
+        lens = flat_lens(0, 120 + dx, 2.0)
+        expected = [("seg", 1, 1), ("seg", 2, 1), ("seg", 3, 1), ("cut", -1, 4)]
+        span = (60, min(120 + dx, 120))
+    out = chained(dish_cut(c, lens, 4))
+    assert kinds(out) == expected
+    under = lens_area_between(lens, *span) - base * (span[1] - span[0])
+    assert out.area() == pytest.approx(abs(c.area()) - under, abs=0.2)
+
+
+def test_tip_beside_a_corner_is_within_tolerance():
+    # the base 0.002 past the chord: the tip is 3e-4 from the outer edge but
+    # 0.002 from the base, and the nearer edge decides
+    c = fill_piece(rect_segs(0, -0.002, 60, 30), 0, "fill").contours[0]
+    out = chained(dish_cut(c, flat_lens(3e-4, 120, 2.0), 4))
+    assert kinds(out) == [("seg", 1, 1), ("seg", 2, 1), ("seg", 3, 1), ("cut", -1, 4)]
+
+
+def test_tip_crossings_on_null_pen_joins_take_them_with_the_cut():
+    # a serif half as cmr10 builds it: a null pen's zero-length joins at the
+    # corners; the joint at the dished corner goes, whichever side the
+    # crossing falls
+    from tools.geom.stroke import filldraw_piece
+
+    for base in (-0.002, 0.0, 0.002):
+        p = filldraw_piece(rect_segs(0, base, 60, 30), 0.0, 2, 2, 0, "filldraw")
+        c = p.contours[0] if p.contours[0].area() > 0 else p.contours[0].turned()
+        out = chained(dish_cut(c, flat_lens(0, 120, 2.0), 4))
+        assert [(e.kind, e.src) for e in out.elements] == [
+            ("seg", 1), ("join", 2), ("seg", 2), ("join", 3), ("seg", 3), ("cut", -1)
+        ], base
+
+
+def test_merge_counts_a_hit_and_a_tip_crossing_at_one_point_once():
+    from tools.geom.dish import _merge
+
+    pts = {0.0: np.array([0.0, 0.0]), 0.001: np.array([2e-4, 0.0]), 5.0: np.array([9, 9])}
+    found = [
+        (0.0, 0.0, 0.0, True, "a"),
+        (0.001, 0.001, 0.0, False, "b"),  # the same physical point
+        (0.002, 0.001, 0.0, True, "b"),
+        (5.0, 5.0, 1.0, False, "a"),
+    ]
+    gap = lambda s0, s1: abs(s1 - s0)  # noqa: E731
+    merged = _merge(found, gap, lambda g: pts[g])
+    assert [(f[1], f[3]) for f in merged] == [(0.0, True), (5.0, False)]
+
+
+def shifted(monkeypatch, dy):
+    import tools.geom.engine as engine
+
+    real = engine.as_dish
+
+    def moved(segs):
+        lens = real(segs)
+        if lens is None:
+            return None
+        c = lens.curve + np.array([0.0, dy])
+        return Lens(c[0, 0].copy(), c[-1, 3].copy(), c, lens.chord_y + dy, lens.below)
+
+    monkeypatch.setattr(engine, "as_dish", moved)
+
+
+def full_sig(out):
+    return [[kinds(c) for c in p.contours] for p in out.pieces]
+
+
+@tex
+@pytest.mark.parametrize("dy", [-0.004, 0.004])
+@pytest.mark.parametrize("c", list("In"))
+def test_lenses_moved_a_hair_keep_the_element_lists(cmr10, monkeypatch, c, dy):
+    ch = cmr10[ord(c)]
+    base = full_sig(build_outline(ch))
+    shifted(monkeypatch, dy)
+    out = build_outline(ch)
+    assert not out.unresolved
+    assert full_sig(out) == base
+    assert tight_distance(ch, out) <= 2.0

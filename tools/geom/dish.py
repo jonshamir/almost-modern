@@ -20,6 +20,7 @@ import numpy as np
 
 from tools.geom.bezier import TINY, Segs, _nearer_params, fit_points, intersect
 from tools.geom.negative import (
+    SIDE,
     SNAP,
     SPACING,
     CutError,
@@ -34,7 +35,9 @@ from tools.geom.outline import Contour
 SAME_Y = 1e-6  # units; knots this close in y share a chord
 STRAIGHT = 1e-3  # units; controls this close to a cubic's chord leave it straight
 TIP = 1e-3  # units; a lens tip this near the contour is a crossing there
-TIP_REACH = 0.5  # units of arc length; how far from a tip its crossing may be found
+TIP_REACH = 0.5  # units of arc length; how far from a tip its crossing may be found,
+# and how far a crossing near a tip moves onto an element boundary
+ON_CURVE = 1.5e-3  # units; a change of side this near the curve (in y) is on it (~1.5 SIDE)
 BAND = 0.05  # units; how far past the chord the stretch cut away may reach
 GRAPH_STEPS = 512  # samples per cubic of the curve, as a function of x
 FIT_SAMPLES = 64  # samples of the curve's stretch that fit_points() fits
@@ -113,13 +116,17 @@ def _curve_param(lens: Lens, graph: tuple, q: np.ndarray) -> float:
     return j + float(t[0])
 
 
-def _crossings(contour: Contour, lens: Lens) -> list[tuple[float, float, bool]]:
+def _classified(contour: Contour, lens: Lens) -> list[tuple]:
     """Where the contour passes under the curve (to its chord side) and back,
-    as (contour parameter g, curve parameter h, enters), sorted by g.
+    as (arc length s, contour parameter g, curve parameter h, enters, rule),
+    sorted by s; rule is which of the rules below placed it.
 
-    "Under" is beside the curve on its chord side, between the tips' x. A
-    change that is not on the curve lies under a tip: it is that tip's
-    crossing if the tip is within TIP of the contour, else CutError.
+    "Under" is beside the curve on its chord side, between the tips' x. Each
+    change of side is (a) an intersect() hit within SNAP, else (b) a tip's
+    crossing: the contour point nearest a tip within TIP of the contour, if
+    the change is within TIP_REACH of it, else (c) a point on the curve
+    itself (within ON_CURVE of it, between the tips' x give or take SIDE),
+    else (d) it lies under a tip, past the chord: CutError.
     """
     segs = contour.segs()
     path = _Path(segs)
@@ -146,38 +153,92 @@ def _crossings(contour: Contour, lens: Lens) -> list[tuple[float, float, bool]]:
     def gap(s0: float, s1: float) -> float:
         return abs((s1 - s0 + path.length / 2) % path.length - path.length / 2)
 
-    found: list[tuple[float, float, float, bool]] = []  # (s, g, h, enters)
+    found = []
     for at, before in flips:
         q = path.points(at)[0]
         near_hit = [k for k in range(len(hits)) if gap(at, hit_s[k]) <= SNAP]
         near_tip = [t for t in tips if gap(at, t[0]) <= TIP_REACH]
         if near_hit:
             k = min(near_hit, key=lambda k: gap(at, hit_s[k]))
-            found.append((hit_s[k], *hits[k], not before))
+            found.append((hit_s[k], *hits[k], not before, "a"))
         elif near_tip:
             s, g, h = min(near_tip, key=lambda t: gap(at, t[0]))
-            found.append((s, g, h, not before))
-        elif xa <= q[0] <= xb and abs(np.interp(q[0], xs, ys) - q[1]) <= SNAP:
+            found.append((s, g, h, not before, "b"))
+        elif (
+            xa - SIDE <= q[0] <= xb + SIDE
+            and abs(np.interp(q[0], xs, ys) - q[1]) <= ON_CURVE
+        ):
             g = float(path.param(at))
-            found.append((at, g, _curve_param(lens, graph, q), not before))
+            found.append((at, g, _curve_param(lens, graph, q), not before, "c"))
         else:
             raise CutError("the contour passes under a dish tip, past its chord")
-    return [(g, h, enters) for _, g, h, enters in _merge(found, gap)]
+    return _merge(found, gap, lambda g: path.at(g)[0])
 
 
-def _merge(found: list, gap) -> list:
-    """Flips that landed on one point: an odd run is one crossing (the first
-    flip's), an even run a touch."""
-    found = sorted(found)
+def _merge(found: list, gap, at) -> list:
+    """Flips that landed on one point (s within 1e-6, or points within TIP:
+    a hit and a tip's crossing can both stand for the tip): an odd run is one
+    crossing (the first flip's), an even run a touch."""
+    found = sorted(found, key=lambda f: f[0])
+
+    def same(f, e) -> bool:
+        return gap(f[0], e[0]) <= 1e-6 or np.hypot(*(at(f[1]) - at(e[1]))) <= TIP
+
     runs: list[list] = []
     for f in found:
-        if runs and gap(runs[-1][-1][0], f[0]) <= 1e-6:
+        if runs and same(runs[-1][-1], f):
             runs[-1].append(f)
         else:
             runs.append([f])
-    if len(runs) > 1 and gap(runs[-1][-1][0], runs[0][0][0]) <= 1e-6:
+    if len(runs) > 1 and same(runs[-1][-1], runs[0][0]):
         runs[0] = runs.pop() + runs[0]
-    return sorted(run[0] for run in runs if len(run) % 2)
+    return sorted((run[0] for run in runs if len(run) % 2), key=lambda f: f[0])
+
+
+def _crossings(contour: Contour, lens: Lens) -> list[tuple[float, float, bool]]:
+    """(g, h, enters) of each crossing; see _classified()."""
+    return [(g, h, enters) for _, g, h, enters, _ in _classified(contour, lens)]
+
+
+def _to_element_end(
+    contour: Contour, path: _Path, g: float, enters: bool, lens: Lens
+) -> float:
+    """A tip's crossing moved onto the nearest element boundary within
+    TIP_REACH of it (in arc length), if there is one.
+
+    Near a tip the curve has no depth: there, a hair of rounding decides
+    which of two elements the crossing falls on (an outer edge just above its
+    corner with the base, or the base just inside it), so masters would
+    remove and truncate different elements. On the boundary they all agree.
+    Where several boundaries share the point (elements of no length, such as
+    a null pen's joins), the entering crossing takes the first of them and
+    the leaving one the last, so those elements always go with the cut.
+    Crossings away from both tips are left where they are.
+    """
+    q = path.at(g)[0]
+    if min(np.hypot(*(q - t)) for t in (lens.tip_a, lens.tip_b)) > TIP_REACH:
+        return g
+    starts = np.cumsum([0] + [len(e.segs) for e in contour.elements])[:-1]
+    s = path.length_at(g)
+    bound_s = np.array([path.length_at(float(b)) for b in starts])
+    gaps = np.abs((bound_s - s + path.length / 2) % path.length - path.length / 2)
+    k = int(np.argmin(gaps))
+    if gaps[k] > TIP_REACH:
+        return g
+    count = len(starts)
+    same = {
+        j
+        for j in range(count)
+        if abs((bound_s[j] - bound_s[k] + path.length / 2) % path.length - path.length / 2)
+        <= 1e-9
+    }
+    if len(same) == count:
+        return float(starts[k])
+    step = -1 if enters else 1
+    j = k
+    while (j + step) % count in same:
+        j = (j + step) % count
+    return float(starts[j])
 
 
 def dish_cut(contour: Contour, lens: Lens, n: int) -> Contour:
@@ -186,7 +247,9 @@ def dish_cut(contour: Contour, lens: Lens, n: int) -> Contour:
 
     The same element rules as negative.cut, with crossings taken against the
     curve only (a tip within TIP of the contour is a crossing at its nearest
-    point). Needs exactly 2 crossings, else CutError; also CutError if the
+    point). Needs exactly 2 crossings, else CutError. A crossing near a tip
+    moves onto the nearest element boundary (_to_element_end), so that which
+    elements are removed does not depend on rounding. CutError too if the
     stretch cut away reaches more than BAND past the chord, where METAFONT
     would have left ink. The `cut` element is n cubics fitted to the curve
     between the two crossings, in the contour's direction.
@@ -197,6 +260,8 @@ def dish_cut(contour: Contour, lens: Lens, n: int) -> Contour:
     (g_enter, h_enter, _), (g_leave, h_leave, _) = sorted(hits, key=lambda h: not h[2])
 
     path = _Path(contour.segs())
+    g_enter = _to_element_end(contour, path, g_enter, True, lens)
+    g_leave = _to_element_end(contour, path, g_leave, False, lens)
     s0 = path.length_at(g_enter)
     span = path.ahead(s0, path.length_at(g_leave))
     count = max(64, int(np.ceil(span / SPACING)))

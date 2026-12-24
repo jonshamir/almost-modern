@@ -139,13 +139,24 @@ class _Path:
         return (s1 - s0) % self.length if self.length else 0.0
 
     def nearest(self, q: np.ndarray) -> float:
-        """The parameter of the path's point nearest q."""
-        g0 = self.g[np.argmin(np.hypot(*(self.table - q).T))]
-        j = min(int(g0), len(self.segs) - 1)
-        u = np.array([g0 - j])
-        for _ in range(8):
-            u = _nearer_params(self.segs[j], q[None], u)
-        return j + float(u[0])
+        """The parameter of the path's point nearest q.
+
+        Each cubic is searched from its own nearest table sample and the best
+        is kept, so that near a corner the other edge is not passed over.
+        """
+        q = np.asarray(q, dtype=float)
+        dist = np.hypot(*(self.table - q).T)
+        best, best_d = 0.0, np.inf
+        for j in range(len(self.segs)):
+            lo = j * TABLE_STEPS
+            k = lo + int(np.argmin(dist[lo : lo + TABLE_STEPS + 1]))
+            u = np.array([min(max(self.g[k] - j, 0.0), 1.0)])
+            for _ in range(8):
+                u = _nearer_params(self.segs[j], q[None], u)
+            d = float(np.hypot(*(point(self.segs[j], u)[0] - q)))
+            if d < best_d:
+                best, best_d = j + float(u[0]), d
+        return best
 
 
 def flips_along(
