@@ -77,11 +77,45 @@ which is what the third way would give, and they close every gap.
 ## 2. Literal pixel constants (Ruling 6)
 
 These are a second kind of site: a literal number of pixels added to a
-pixel quantity. Task 2 found the first few (notes/phase1-resolution.md);
-this table lists every one found by searching the programs in scope for
-`±k` and `±.k` next to pixel quantities, and for pixel thresholds in `if`
-tests. `eps` (0.00049 px) is left out. To keep them out of §1's site
-count, the sites below are written as `file.mf` and a line number.
+pixel quantity. Task 2 found the first few (notes/phase1-resolution.md).
+To keep them out of §1's site count, the sites below are written as
+`file.mf` and a line number.
+
+**The search.** The 14 files in scope were searched with comments
+(`%` to end of line) removed. With `N = (\d+(\.\d+)?|\.\d+)` and `T =
+(?![\w#\[(./\d])`, so that the literal is not a coefficient (`.5u`,
+`2vair`), a sharp value, a mediation, a call, a fraction or part of a
+longer number, there are four patterns:
+
+1. a signed literal, `[+-]\s*N T` (for example `h+1`, `-.9`, `+.5`);
+2. a literal followed by a sign, `(?<![\w.#'\])@$])N\s*[+-]` (for
+   example `1+vround`);
+3. a comparison with a literal, `[<>]=?\s*N T`;
+4. the same with the literal first, `(?<![\w.#'\])@$])N\s*[<>]`.
+
+The patterns found 345 hits. `eps` (0.00049 px) does not match, and was
+left out on purpose. Every hit is either a row in this table or §1 (162),
+or one of these exclusions:
+
+- 114: a pen angle in degrees, the second argument of `pos`/`penpos`
+  (`,-90)`, `,-180)` and the like);
+- 29: an angle in degrees elsewhere (`angle(…)±90`, `theta±90`,
+  `rotated (angle(…)-90)`, `theta=90-angle(…)`, romanl.mf:108's `>75`);
+- 10: a test against 0, which is a sign and not a pixel threshold (`if
+  jut<0`, `if dish>0`, `if y_<0`, `if charic<0`, `if b<=0`, romanl.mf:606);
+- 9: cmbase.mf:316–430, the math delimiter macros (`left_paren` …
+  `big_sqrt`), which no program in scope calls;
+- 7: proof marks (cmbase.mf:605–616, `makebox`/`maketicks`), which run
+  only with `proofing>0`;
+- 7: `ligs` level tests (roman.mf:6, 23–25; accent.mf `iff ligs>0`);
+- 4: loop bounds and label lists (punct.mf:134, 140);
+- 2: dimensionless ratios (cmbase.mf:234 `1+gamma_*gamma_`,
+  romand.mf:279 `superness-.5`);
+- 1: a sharp (pt) value (romsub.mf:20, `+.5 … flare#`, an italic
+  correction).
+
+The rows below are therefore every pixel-literal hit of these patterns.
+Sans-only and monospace-only branches are included and marked "keep".
 
 Recommendations: **scale** means k pixels of the 2000 px/em reference
 (k units at UPM 2000), which matches the loose reference and keeps every
@@ -111,9 +145,13 @@ in the roman designspace, so leave it alone.
 | `romanl.mf` 226 | `bot y13r=-d-oo-1` (g) | The loop's bottom, 1 px lower (Task 2). Causes the cmr5 g gap. | Size only. | scale |
 | `romanl.mf` 261, 267 | `bot y9r=-d-o-1` (variant g) | `variant_g` is false in the four fonts. | No. | keep |
 | `romanl.mf` 305 | `x3=x1-.5` (i, sans branch) | Only when `serifs` is false. | No. | keep |
-| `romanl.mf` 306 (i), 325 (j); `romlig.mf` 57 (fi), 117 (ffi) | `top y4r=h+1` | Top of the dot, 1 px higher. Causes the cmr5 i and j gaps. romlig is not loaded when `ligs<=1` (cmr5). | Size only. `if bot y4l-top y1<slab` (romanl.mf 307, 326) then reassigns `y4l`, a value. | scale |
+| `romanl.mf` 306 (i), 325 (j) | `top y4r=h+1` | Top of the dot, 1 px higher. Causes the cmr5 i and j gaps. | Size only. `if bot y4l-top y1<slab` (romanl.mf 307, 326) then reassigns `y4l`, a value. | scale |
+| `romanl.mf` 519 | `rt x5r=hround(w-.5u+.5)` (r, serif branch) | The bulb, 0.5 px further right; the same kind as romanl.mf 183. It runs in all four fonts. Set to its reference size, it takes cmr5 r's loose gap from 5.10 to 3.16 units. | Size only. | scale |
+| `romanu.mf` 209 | `top y0=1+vround .35[bar_height,x_height]` (G, sans branch) | Only when `serifs` is false. | No. | keep |
+| `romlig.mf` 57 (fi), 117 (ffi) | `x13=x11-.5`, `x23=x21-.5`; `top y14r=min(…)+1`, `top y24r=min(…)+1` | The dot's position and height, sans branch only (`else:` of `if serifs`). romlig is also not loaded when `ligs<=1` (cmr5). | No. | keep |
 | `romspl.mf` 40 | `top y4r=min(2x_height,h+1)` (dotless j) | Sans branch only. | No. | keep |
-| `romspl.mf` 66, 75 | `hround(stem_edge+.5u+1)`, `good.y(y8l+.5)` (ß) | Position of the ß's right side. | Value only (a `min`). | scale |
+| `romspl.mf` 66 | `lft x8r=min(hround(stem_edge+.5u+1),…)` (ß) | Position of the ß's lower right side. | Value only (a `min`). | scale |
+| `romspl.mf` 75 | `y8l:=good.y(y8l+.5)` (ß, sans branch) | Only when `serifs` is false. | No. | keep |
 | `greeku.mf` 59 | `lft x5=w-rt x6=hround(x2l+u)+1` (Θ) | The bar's serifs, 1 px further in (Task 2). | Size only. | scale |
 | `romand.mf` 39 | `(x4l,h+o+1)` (1) | Top edge of an `erase` region that lies above the ink. | No visible effect. | keep |
 | `romand.mf` 121 | `top y5r=vround(5/18[slab,h-light_stem]+1 …)` (4) | The bar, 1 px higher. Causes the cmr5 4 gap. | Size only. | scale |
@@ -124,7 +162,7 @@ in the roman designspace, so leave it alone.
 | `punct.mf` 226 | `good.y(.1[y10,y8]-.5)` (@) | Half a pixel lower. | Size only. | scale |
 | `punct.mf` 252 ([), 271 (]) | `hround(2.5u-.5side_thickness)-1-eps`, `…+1+eps` | The stem, 1 px further out. Causes the cmr5 bracket gaps, together with punct.mf:256 and 275. | Size only. | scale |
 | `accent.mf` 88 | `hround min(hair,u+.5)`, `vround min(vair,(h-x_height)/6+.5)` (ring) | Inside a `min`. | Value only. | scale |
-| `accent.mf` 108 | `top y1=-o-2` (cedilla) | 2 px lower. | Size only. | scale |
+| `accent.mf` 108 | `top y1=-o-2` (cedilla, sans branch) | Only when `serifs` is false. | No. | keep |
 | `accent.mf` 154, 209 | `top y2r=h+1` (dot accent, umlaut) | 1 px higher (Task 2: dot accent). | Size only. | scale |
 
 None of these constants changes a knot count in the four fonts. Two need
@@ -164,10 +202,19 @@ The only roundings that are not identities in the replay are `floor` and
 
 ## 4. Reference gaps
 
+**Ruling 26.** Phase 1 accepts the 23 exceptions below as documented
+deviations from the ideal shape. A Phase 2 item removes or scales the
+pixel constants and floors through the overlay (§1–§2), and then drops the
+exceptions.
+
 These are the glyphs where the logged MetaPost paint (the tight reference)
 is more than LOOSE_UNITS (6.0) from METAFONT's GF at 2000 px/em. The
-engine's loose distance equals the paint's (`ref_loose`) in every case, so
-each gap is between the two references, not the engine's.
+engine's loose distance equals the paint's (`ref_loose`) in every case.
+The engine follows MetaPost, so **its outlines carry the same offsets**:
+every pixel constant and floor below sits in the engine's shape at
+MetaPost's resolution, 1/49.8 pt. These are real deviations from the ideal
+shape, up to about 24 units (cmr5 B). They are not artefacts of the
+check.
 
 Distances were measured with the rasteriser at 64 chords per cubic (Ruling
 20), from a fresh MetaPost run against `reference/<font>/<font>.gf`. The
@@ -227,9 +274,10 @@ is a gap of only 3 units, so only the 2 px constant and the amplified B
 exceed 6. In cmr17 a 1 px constant is a gap of 1.3 units.
 
 **Verdict for all three groups: (a).** It is not a MetaPost replay or
-logging difference, because the same grid gives the same shape. The
-exceptions are justified for Phase 1, since the engine follows its tight
-reference exactly. The fix belongs to Phase 2: the scale/zero
+logging difference, because the same grid gives the same shape. Under
+Ruling 26 the exceptions are accepted for Phase 1 as documented
+deviations: the engine follows its tight reference exactly, so it carries
+these offsets too. The fix belongs to Phase 2: the scale/zero
 recommendations in §1–§2. Strictly, the rounding is the program's at both
 grids rather than METAFONT's alone. The reference is the closer of the two
 to the ideal.
