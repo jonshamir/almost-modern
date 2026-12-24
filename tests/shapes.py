@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import numpy as np
+
 from tools.check.raster import NEG_OPS
 from tools.mfrun.spy import Char, Item
 
@@ -29,3 +31,15 @@ def char_of(items: list[Item]) -> Char:
         code=0, wd=0, ht=0, dp=0, ic=0, w=0,
         pt=200.0, design_size=10.0, items=items,
     )  # fmt: skip
+
+
+def line(x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
+    """A straight cubic (4, 2) with its controls at thirds."""
+    p, q = np.array([x0, y0], float), np.array([x1, y1], float)
+    return np.array([p, p + (q - p) / 3, p + 2 * (q - p) / 3, q])
+
+
+def quarter_circle(r: float) -> np.ndarray:
+    """The standard cubic for a quarter circle, clockwise from (0, r) to (r, 0)."""
+    k = 4 / 3 * np.tan(np.pi / 8) * r
+    return np.array([(0, r), (k, r), (r, k), (r, 0)], float)
