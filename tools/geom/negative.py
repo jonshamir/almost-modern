@@ -507,19 +507,30 @@ def _cut(
 def cut_piece(piece: Piece, cutter: Segs, n: int) -> list[Contour]:
     """The piece's contours with the cutter taken away (the piece is unchanged).
 
-    Each contour the cutter crosses is cut; a hole contour wholly inside the
-    cutter goes. CutError if the cutter crosses no contour, or one cut fails.
+    The cutter may cross one contour, which is cut; hole contours it swallows
+    go. If it crosses none but swallows holes, it lies in the outer contour
+    and becomes the hole in their place. CutError if it crosses several
+    contours ("multi-contour"), swallows the whole piece ("swallowed"), or
+    neither crosses nor swallows anything.
     """
-    out, changed = [], False
-    for i, c in enumerate(piece.contours):
-        hits, swallowed = _transitions(c, cutter)
-        if hits:
-            out.append(_cut(c, cutter, n, hits, swallowed))
-            changed = True
-        elif i and swallowed:
-            changed = True  # a hole the cutter swallows
-        else:
-            out.append(c)
-    if not changed:
-        cut(piece.contours[0], cutter, n)  # raises, saying why
-    return out
+    found = [_transitions(c, cutter) for c in piece.contours]
+    if found[0][1]:
+        raise CutError("swallowed: the cutter covers the whole piece")
+    crossed = [i for i, (hits, _) in enumerate(found) if hits]
+    swallowed = {i for i, (_, inside) in enumerate(found) if inside}
+    if len(crossed) > 1:
+        raise CutError(f"multi-contour: the cutter crosses {len(crossed)} contours")
+    if crossed:
+        (i,) = crossed
+        return [
+            _cut(c, cutter, n, *found[i]) if j == i else c
+            for j, c in enumerate(piece.contours)
+            if j not in swallowed
+        ]
+    if swallowed:
+        kept = [c for j, c in enumerate(piece.contours) if j not in swallowed]
+        rest = Piece(piece.ordinal, piece.op, kept)
+        add_hole(rest, cutter)
+        return rest.contours
+    _cut(piece.contours[0], cutter, n, *found[0])  # raises, saying why
+    raise AssertionError("unreachable")

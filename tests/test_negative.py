@@ -3,12 +3,14 @@ import pytest
 
 from tests.shapes import char_of, polygon_segs, sig, square_item, square_segs
 from tools.check.compare import tight_distance
+from tools.check.raster import winding
 from tools.geom.bezier import flatten, intersect
 from tools.geom.engine import EngineConfig, build_outline
 from tools.geom.negative import (
     CutError,
     add_hole,
     cut,
+    cut_piece,
     looks_like_dish,
     overlap,
 )
@@ -111,8 +113,8 @@ def test_cut_keeps_element_order_and_inserts_one_cut_element():
         ("seg", 3, 1),
     ]
     assert out.area() > 0
-    corner = flatten(out.elements[2].segs, 64)
-    assert np.hypot(*(corner - (80, 80)).T).min() < 0.5  # the cutter's corner is kept
+    joints = out.elements[2].segs[:, 0]
+    assert np.hypot(*(joints - (80, 80)).T).min() < 1e-6  # the corner is a joint
 
 
 def test_cut_needs_two_crossings():
@@ -203,6 +205,113 @@ def test_cut_through_round_joins_keeps_them_round():
     cap = 50 * np.pi / 2 - (2.5 * np.sqrt(75) + 50 * np.pi / 6)
     expected = 1e4 + 4 * 100 * 10 + np.pi * 100 - 100 * 5 - 2 * cap
     assert out.area() == pytest.approx(expected, rel=1e-4)
+
+
+# --- cuts on pieces with holes -------------------------------------------
+
+
+def ink_area(contours):
+    """Ink by non-zero winding, in units squared (one pixel per unit)."""
+    polys = [flatten(c.segs()) for c in contours]
+    return int((winding(polys, 1.0, (-40, -40, 160, 160)) != 0).sum())
+
+
+def holed_piece():
+    """A 100 square with a 20 square hole from (40, 40)."""
+    p = fill_piece(square_segs(100), 0, "fill")
+    add_hole(p, square_segs(20, at=(40, 40)))
+    return p
+
+
+CROSS_BOTH = polygon_segs([(45, 50), (55, 50), (55, 120), (45, 120)])
+SWALLOW_HOLE = square_segs(40, at=(30, 30))
+SWALLOW_ALL = square_segs(140, at=(-20, -20))
+
+
+def test_holed_piece_ink():
+    assert ink_area(holed_piece().contours) == 1e4 - 400
+
+
+def test_cut_piece_crossing_two_contours_is_an_error():
+    with pytest.raises(CutError, match="multi-contour"):
+        cut_piece(holed_piece(), CROSS_BOTH, 4)
+
+
+def test_cut_piece_swallowing_a_hole_makes_the_cutter_the_hole():
+    contours = cut_piece(holed_piece(), SWALLOW_HOLE, 4)
+    assert len(contours) == 2
+    outer, hole = contours
+    assert [(e.kind, len(e.segs)) for e in hole.elements] == [("cut", 1)] * 4
+    assert outer.area() > 0 > chained(hole).area()
+    assert ink_area(contours) == 1e4 - 1600
+
+
+def test_cut_piece_swallowing_the_piece_is_an_error():
+    with pytest.raises(CutError, match="swallowed"):
+        cut_piece(holed_piece(), SWALLOW_ALL, 4)
+
+
+def test_cut_piece_crossing_the_outer_contour_drops_a_swallowed_hole():
+    bite = polygon_segs([(30, 30), (130, 30), (130, 70), (30, 70)])
+    contours = cut_piece(holed_piece(), bite, 4)
+    assert len(contours) == 1
+    assert ink_area(contours) == 1e4 - 70 * 40
+
+
+def holed_char(*negatives):
+    """The holed piece as logged paint (a fill and an unfill), then `negatives`."""
+    return char_of([square_item(0, 0, 100, "fill", y1=100),
+                    square_item(40, 40, 60, "unfill", y1=60), *negatives])  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "erase, reason",
+    [
+        (square_item(45, 50, 55, "erase", y1=120), "multi-contour"),
+        (square_item(-20, -20, 120, "erase", y1=120), "swallowed"),
+    ],
+)
+def test_failed_cuts_on_a_holed_piece_are_unresolved(erase, reason):
+    out = build_outline(holed_char(erase))
+    ((neg, piece, why),) = out.unresolved
+    assert (neg, piece) == (2, 0) and reason in why
+    assert ink_area(out.pieces[0].contours) == 1e4 - 400  # left uncut
+
+
+def test_erase_swallowing_a_hole_through_the_engine():
+    ch = holed_char(square_item(30, 30, 70, "erase", y1=70))
+    out = build_outline(ch)
+    assert not out.unresolved
+    assert ink_area(out.pieces[0].contours) == 1e4 - 1600
+    assert tight_distance(ch, out) <= 2.0
+
+
+# --- a negative inside one piece that overlaps others (Ruling 14) ---------
+
+
+def inside_a_biting_b(op):
+    """Piece A, piece B over A's right edge, and a negative inside A that bites
+    B's lower left corner."""
+    return char_of([square_item(0, 0, 100, "fill", y1=100),
+                    square_item(90, 50, 150, "fill", y1=100),
+                    square_item(70, 40, 95, op, y1=60)])  # fmt: skip
+
+
+def test_erase_inside_one_piece_is_a_hole_there_and_cuts_the_others():
+    ch = inside_a_biting_b("erase")
+    out = build_outline(ch)
+    assert not out.unresolved
+    a, b = out.pieces
+    assert [c.area() for c in a.contours] == pytest.approx([1e4, -25 * 20])
+    assert [c.area() for c in b.contours] == pytest.approx([60 * 50 - 5 * 10], rel=1e-4)
+    assert tight_distance(ch, out) <= 2.0
+
+
+def test_unfill_inside_one_piece_over_others_is_unresolved():
+    out = build_outline(inside_a_biting_b("unfill"))
+    assert out.unresolved == [(2, 0, "unfill-multi")]
+    assert [len(p.contours) for p in out.pieces] == [1, 1]
+    assert [p.contours[0].area() for p in out.pieces] == pytest.approx([1e4, 3000])
 
 
 # --- dishes ----------------------------------------------------------------

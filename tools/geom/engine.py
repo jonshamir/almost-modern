@@ -7,18 +7,19 @@ element first, so signature() does not depend on the direction of the source
 path.
 
 Each negative item is then applied, in paint order, to every earlier piece it
-overlaps: as a hole if it lies inside one piece and overlaps no other, else as
-a cut on each such piece. (A ∪ B) − N = (A − N) ∪ (B − N) for pieces painted
-before N; pieces painted after it are left alone. Cuts that fail are listed in
-Outline.unresolved and leave their piece uncut. Dish serifs are not yet
-applied.
+overlaps: as a hole in a piece that contains it, else as a cut. An unfill
+inside one piece that overlaps others is left unresolved ("unfill-multi"): it
+subtracts one, so ink would remain where pieces overlap. (A ∪ B) − N =
+(A − N) ∪ (B − N) for pieces painted before N; pieces painted after it are left
+alone. Cuts that fail are listed in Outline.unresolved and leave their piece
+uncut. Dish serifs are not yet applied.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tools.check.raster import NEG_OPS, units_per_px
+from tools.check.raster import NEG_OPS, SUBTRACT_OPS, units_per_px
 from tools.geom.bezier import knots_to_segs
 from tools.geom.negative import CutError, add_hole, cut_piece, looks_like_dish, overlap
 from tools.geom.outline import Outline, Piece
@@ -66,14 +67,21 @@ def _apply_negative(
     segs = knots_to_segs(item.knots, True, scale)
     if looks_like_dish(segs):
         return  # Task 8
+    # ordinals are the paint order (Ruling 5); an item logged without one (-1)
+    # falls back to log order: every piece built so far came before it
     earlier = [p for p in pieces if item.ordinal < 0 or p.ordinal < item.ordinal]
     touched = []
     for p in earlier:
         overlaps, contained = overlap(p, segs)
         if overlaps:
             touched.append((p, contained))
+    holes = [p for p, contained in touched if contained]
+    if holes and len(touched) > 1 and item.op in SUBTRACT_OPS:
+        # unfill subtracts one: where pieces overlap, ink would remain
+        unresolved += [(item.ordinal, p.ordinal, "unfill-multi") for p in holes]
+        return
     for p, contained in touched:
-        if contained and len(touched) == 1:
+        if contained:  # erase clears all ink under it: a hole here, cuts elsewhere
             add_hole(p, segs)
             continue
         try:
