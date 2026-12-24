@@ -21,12 +21,16 @@ def test_classify_persistence():
 def test_compare_at_2000_ppe_matches_cmr10(cmr10, cmr10_gf_mp_fit):
     # Phase 0's bounds, at 2000 px/em. cmbase's shrink_fit is one pixel of
     # the run (cmbase.mf:594): one MetaPost pixel is 4 METAFONT pixels here,
-    # so the reference gets MetaPost's value. g is left out: its loop bottom
-    # is `-d-oo-1` (romanl.mf:226), also one pixel of the run
-    # (notes/phase1-resolution.md).
+    # so the reference gets MetaPost's value.
     for code in map(ord, "AMHo&"):
         d = compare(cmr10[code], cmr10_gf_mp_fit.chars[code], res=1.0)
         assert d.far <= 0.002 * d.ink and d.flipped < 0.06 * d.ink, (chr(code), d)
+    # g has its own bound: its loop bottom is `bot y13r=-d-oo-1`
+    # (romanl.mf:226), a literal one-pixel constant, so it sits 3 units
+    # lower in MetaPost than at 2000 px/em (measured 1763 / 375785 = 0.47%;
+    # notes/phase1-resolution.md).
+    d = compare(cmr10[ord("g")], cmr10_gf_mp_fit.chars[ord("g")], res=1.0)
+    assert d.far <= 0.006 * d.ink and d.flipped < 0.06 * d.ink, ("g", d)
 
 
 @tex
