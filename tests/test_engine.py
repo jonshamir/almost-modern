@@ -272,6 +272,18 @@ def test_simple_filldraw_gets_no_crossing_strokes():
     assert len(out.pieces) == 1 and out.crossing_strokes == []
 
 
+def test_null_pen_crossing_filldraw_gets_no_crossing_strokes():
+    # the r > 0 gate (engine._pieces): a null-pen crossing stroke would add
+    # zero-area contours, so a null-pen master has one piece where a real-pen
+    # master of the same filldraw has five (notes/phase1-carryover.md §4)
+    item = ribbon()
+    item.pen = []  # a null pen
+    out = build_outline(synthetic(item))
+    assert [(p.ordinal, p.op) for p in out.pieces] == [(0, "filldraw")]
+    assert out.crossing_strokes == []
+    assert len(build_outline(synthetic(ribbon())).pieces) == 5
+
+
 @pytest.mark.tex
 def test_cmr10_q_tail_gets_crossing_strokes(cmr10):
     q = cmr10[ord("Q")]

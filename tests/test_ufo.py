@@ -5,7 +5,7 @@ from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.pointPen import PointToSegmentPen
 
 from tools.build.glyphs import PHASE1_SCOPE, glyph_identity
-from tools.build.ufo import write_ufo
+from tools.build.ufo import AREA_NOISE, write_ufo
 from tools.geom.engine import build_outline
 from tools.geom.outline import Contour, Element, Outline, Piece
 
@@ -64,15 +64,41 @@ def test_unknown_name_is_a_key_error():
             glyph_identity(name)
 
 
-def test_write_turns_contours_to_postscript_keeping_the_start(tmp_path):
-    # both wrong: the outer clockwise, the hole counter-clockwise
-    o = outline("The letter o", square(0, 100, ccw=False), square(25, 50, ccw=True))
+def test_write_keeps_the_engines_direction_and_start(tmp_path):
+    # the engine's direction is PostScript's: outer counter-clockwise, hole
+    # clockwise; the UFO gets the contours as they are, from the same point
+    o = outline("The letter o", square(0, 100, ccw=True), square(25, 50, ccw=False))
     write_ufo("cmr10", [o], tmp_path / "t.ufo")
     outer, hole = ufoLib2.Font.open(tmp_path / "t.ufo")["o"]
     assert signed_area(outer) == pytest.approx(10000)
     assert signed_area(hole) == pytest.approx(-2500)
     assert on_points(outer) == [(0, 0), (100, 0), (100, 100), (0, 100)]
     assert on_points(hole) == [(25, 0), (25, 50), (75, 50), (75, 0)]
+
+
+@pytest.mark.parametrize("outer_ccw, hole_ccw", [(False, False), (True, True)])
+def test_a_contour_against_postscript_direction_raises(tmp_path, outer_ccw, hole_ccw):
+    # write_ufo never turns a contour round: the engine decides direction
+    o = outline("The letter o", square(0, 100, outer_ccw), square(25, 50, hole_ccw))
+    with pytest.raises(ValueError, match="direction"):
+        write_ufo("cmr10", [o], tmp_path / "t.ufo")
+
+
+@pytest.mark.parametrize("hole", [False, True])
+def test_a_zero_area_contour_is_never_turned_round(tmp_path, hole):
+    # a null-pen stroke out and back along one line: its area's sign is noise
+    flat = Contour(
+        [
+            Element("seg", 0, np.array([[(0, 0), (10, 1e-9), (20, 0), (30, 0)]])),
+            Element("seg", 1, np.array([[(30, 0), (20, 0), (10, 0), (0, 0)]])),
+        ]
+    )
+    assert abs(flat.area()) < AREA_NOISE
+    contours = [square(0, 100), flat] if hole else [flat]
+    write_ufo("cmr10", [outline("The letter o", *contours)], tmp_path / "t.ufo")
+    written = ufoLib2.Font.open(tmp_path / "t.ufo")["o"][-1]
+    assert on_points(written) == [(0, 0), (30, 0)]
+    assert (written.points[1].x, written.points[1].y) == pytest.approx((10, 1e-9))
 
 
 def test_round_trip_keeps_cubics_identifiers_and_info(tmp_path):
@@ -140,8 +166,10 @@ def test_scope_round_trip_matches_the_outlines(tmp_path, cmr10):
             assert got.identifier == identifier
             types = [p.segmentType for p in got.points]
             assert types == ["curve", None, None] * len(c.segs())
-            assert (signed_area(got) > 0) == (j == 0) or abs(c.area()) < 1e-6
-            assert on_points(got)[0] == pytest.approx(tuple(c.segs()[0, 0]))
+            assert (signed_area(got) > 0) == (j == 0) or abs(c.area()) < AREA_NOISE
+            # as the engine made it: same points, same order, same start
+            xy = np.array([(p.x, p.y) for p in got.points])
+            np.testing.assert_allclose(xy, c.segs()[:, :3].reshape(-1, 2))
 
 
 def test_crossing_stroke_pieces_have_their_ordinal_in_the_identifier(tmp_path):

@@ -70,3 +70,19 @@ cmr17, so a master between them can move a segment across the 1-unit line
 (margin 0.77 units in cmb10). For 6 and 9 the margin is over 100 units.
 Taking the union of the crossing segments over all masters keeps the piece
 structure the same across the designspace.
+
+## 4. Cross-master risks for Phase 2
+
+Ways the structure or the point correspondence can still change between
+masters. None shows between cmr10, cmb10, cmr5 and cmr17 (no flips,
+`notes/phase1-data.md`), but each can between masters Phase 2 adds.
+
+**Null-pen crossing strokes.** A filldraw whose path crosses itself gets one
+extra draw piece per crossing segment (§3), but only when its pen is real:
+`engine._pieces` gates them on `r > 0`, because at r = 0 they would add
+contours of zero area to the font. A master pair that differs only in null
+against real pen on a self-crossing filldraw (a soft flip, as in cmu10 or
+the sans) therefore gets different piece counts: one piece against 1 + the
+crossing segments. `signature_flips` flags it as a structure flip; the fix
+is to add the strokes in every master, null or not, and accept their zero
+area (`tests/test_engine.py::test_null_pen_crossing_filldraw_gets_no_crossing_strokes`).
