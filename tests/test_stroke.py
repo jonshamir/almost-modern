@@ -213,7 +213,7 @@ def test_concave_corner_does_not_punch_a_hole():
 
 def test_outline_signature_and_polygons():
     out = Outline(0, "o", 100.0, [chained(fill_piece(square_segs(10), 2, "fill"))])
-    assert out.signature() == ((2, ((("seg", 1),) * 4,)),)
+    assert out.signature() == ((2, (tuple(("seg", i, 1) for i in range(4)),)),)
     (poly,) = out.polygons(steps=4)
     assert poly.shape == (17, 2)
     np.testing.assert_array_equal(poly[0], poly[-1])

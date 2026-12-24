@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from shapes import polygon_segs, rect_segs
 
 from tools.build.glyphs import PHASE1_SCOPE
 from tools.check import phase1
@@ -23,6 +24,7 @@ from tools.check.phase1 import (
     sweep,
 )
 from tools.geom.engine import EngineConfig
+from tools.geom.negative import cut_piece
 from tools.geom.outline import Contour, Element, Outline, Piece
 
 DATA = ROOT / "notes" / "phase1-data.md"
@@ -95,6 +97,39 @@ def test_signature_flips_compare_with_cmr10_wherever_it_is_listed():
         ("cmr17", "The letter b"),
         ("cmr5", "The letter b"),
     ]
+
+
+def _cut_square(cutter) -> Outline:
+    """An 8-element square, cut by `cutter`: which elements survive depends on
+    where the cutter crosses, the element kinds and counts do not."""
+    corners = [(0, 0), (40, 0), (80, 0), (80, 40), (80, 80), (40, 80), (0, 80), (0, 40)]
+    segs = polygon_segs(corners)
+    piece = Piece(0, "fill", [Contour([Element("seg", i, s[None]) for i, s in enumerate(segs)])])
+    piece.contours = cut_piece(piece, cutter, 2)
+    return Outline(0, "The letter b", 100.0, [piece])
+
+
+def test_signature_flips_see_which_source_elements_a_cut_keeps():
+    # cutter A takes elements 7 and 0, cutter B elements 0 and 1: both leave
+    # six segs and a cut, but not the same six
+    a = _cut_square(rect_segs(-10, -10, 50, 50))
+    b = _cut_square(rect_segs(-10, -10, 90, 20))
+    assert [e.src for e in a.pieces[0].contours[0].elements] == [1, 2, 3, 4, 5, 6, -1]
+    assert [e.src for e in b.pieces[0].contours[0].elements] == [2, 3, 4, 5, 6, 7, -1]
+    r10 = fake_report("cmr10", {"The letter b": phase1._signature(a)})
+    r17 = fake_report("cmr17", {"The letter b": phase1._signature(b)})
+    assert flip_kinds([r10, r17]) == {("cmr17", "The letter b"): "structure"}
+
+
+def test_a_turned_contour_is_a_direction_flip_not_a_structure_flip():
+    square = _cut_square(rect_segs(-10, -10, 50, 50))
+    turned = Outline(0, "The letter b", 100.0, [Piece(0, "fill", [_square(0, 10).turned()])])
+    plain = Outline(0, "The letter b", 100.0, [Piece(0, "fill", [_square(0, 10)])])
+    assert plain.signature() == turned.signature()
+    r10 = fake_report("cmr10", {"The letter b": phase1._signature(plain)})
+    r17 = fake_report("cmr17", {"The letter b": phase1._signature(turned)})
+    assert flip_kinds([r10, r17]) == {("cmr17", "The letter b"): "direction"}
+    assert square.signature() != plain.signature()
 
 
 def _line(a, b) -> np.ndarray:

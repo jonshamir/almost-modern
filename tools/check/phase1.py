@@ -131,8 +131,9 @@ def flip_kinds(reports: list[FontReport]) -> dict[tuple[str, str], str]:
     """(font, name) -> "structure" or "direction", for every flip against cmr10.
 
     Only names in PHASE1_SCOPE present in both fonts count, and ALLOWED_FLIPS
-    never do. A structure flip changes Outline.signature(); a direction flip
-    keeps it but turns some contour round relative to cmr10's.
+    never do. A structure flip changes Outline.signature(), which includes
+    the source segment or knot each element follows (Element.src); a direction
+    flip keeps it but turns some contour round relative to cmr10's.
     """
     base = next((r for r in reports if r.font == BASE_FONT), reports[0])
     flips: dict[tuple[str, str], str] = {}

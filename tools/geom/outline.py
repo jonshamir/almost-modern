@@ -1,7 +1,8 @@
 """Outlines as pieces of elements, each element a fixed number of cubics.
 
-The structure (pieces, contours, element kinds and cubic counts) is what
-signature() reports; font masters must agree on it.
+The structure (pieces, contours, element kinds, the source segment or knot
+each element follows, and cubic counts) is what signature() reports; font
+masters must agree on it.
 """
 
 from __future__ import annotations
@@ -32,6 +33,13 @@ class Contour:
         """Signed area, positive when counter-clockwise."""
         x, y = flatten(self.segs()).T
         return float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) / 2
+
+    def source_order(self) -> list[Element]:
+        """The elements in the source's direction: as travelled, or, on a
+        turned contour, turned back (element 0 first, the rest backwards)."""
+        if self.reversed:
+            return self.elements[:1] + self.elements[:0:-1]
+        return list(self.elements)
 
     def turned(self) -> Contour:
         """The same closed curve travelled the other way, from the same element.
@@ -65,11 +73,21 @@ class Outline:
     crossing_strokes: list[tuple[int, list[int]]] = field(default_factory=list)
 
     def signature(self) -> tuple:
+        """Per piece, (ordinal, per contour (kind, src, cubic count) of every
+        element).
+
+        The elements are read in the source's direction (a turned contour is
+        turned back first), so the signature does not depend on the direction
+        of the source path, and `src` says which source segment or knot each
+        element follows: a cut that keeps a different run of elements changes
+        it even when the kinds and counts stay the same.
+        """
         return tuple(
             (
                 p.ordinal,
                 tuple(
-                    tuple((e.kind, len(e.segs)) for e in c.elements) for c in p.contours
+                    tuple((e.kind, e.src, len(e.segs)) for e in c.source_order())
+                    for c in p.contours
                 ),
             )
             for p in self.pieces
