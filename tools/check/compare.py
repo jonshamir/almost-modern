@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from fontTools.tfmLib import TFM
 from scipy.ndimage import binary_erosion, distance_transform_edt, label
 
 from tools.check.gf import GFChar, GFFont, read_gf
@@ -327,3 +328,14 @@ def reference_gf(font: str, tmp: Path) -> GFFont:
         if abs(gf.hppp / 2**16 * gf.design_size / 2**20 - UPM) < 0.5:
             return gf
     return read_gf(run_mf(font, tmp, ppe=UPM).gf)
+
+
+def reference_widths(font: str, tmp: Path) -> dict[int, float]:
+    """METAFONT's TFM widths of `font` by code, in font units at UPM.
+
+    `reference/<font>/<font>.tfm` if it exists, else a METAFONT run in `tmp`.
+    """
+    stored = REFERENCE / font / f"{font}.tfm"
+    path = stored if stored.exists() else run_mf(font, tmp / f"tfm-{font}", ppe=UPM).tfm
+    # fontTools gives TFM widths in em (one em = the design size)
+    return {code: c["width"] * UPM for code, c in TFM(str(path)).chars.items()}

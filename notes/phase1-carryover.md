@@ -24,6 +24,17 @@ MetaPost's grid.
 | 95 | dot accent | 8.00 | 0.50 |
 | 127 | umlaut | 8.00 | 0.50 |
 
+## 1a. Advance widths
+
+Each glyph's advance is its TFM width (charwd · 2000 / design size,
+Ruling 28), and `python -m tools.check.phase1` fails if an advance does not
+round to METAFONT's TFM width (`notes/phase1-data.md`, "Metrics"). It is not
+the drawn `w`: `change_width` (cmbase.mf:502) makes `w` one MetaPost pixel
+short in i, l and dotless i (4.02 units cmr10, 8.03 cmr5, 2.32 cmr17; cmb10
+is not narrowed). Their outlines are still drawn in that `w`, half a
+MetaPost pixel off centre; the Ruling 26 pass removes it
+(`notes/phase1-floor-ceiling.md` §1).
+
 ## 2. Piece direction differs between cmr and cmss/cmtt
 
 Matching cmr10 against each font piece by piece (same ordinal, same piece

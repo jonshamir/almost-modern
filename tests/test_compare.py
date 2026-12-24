@@ -16,6 +16,7 @@ from tools.check.compare import (
     TIGHT_UNITS,
     check_glyph,
     reference_gf,
+    reference_widths,
     topology,
     vanished,
 )
@@ -260,3 +261,11 @@ def test_reference_gap_spot_is_cmr10_Bs_known_gap(cmr10, cmr10_gf):
     g = check_glyph(b, out, cmr10_gf.chars[ord("B")])
     assert gap == pytest.approx(g.ref_loose)
     assert (x, y) == (908.5, 714.5) and side == "GF edge far from paint"
+
+
+@tex
+@pytest.mark.skipif(shutil.which("mf") is None, reason="needs METAFONT")
+def test_reference_widths_are_the_tfm_widths_in_units(tmp_path):
+    widths = reference_widths("cmr10", tmp_path)
+    assert widths[ord("o")] == pytest.approx(1000.0, abs=0.01)  # 5pt of 10pt
+    assert round(widths[ord("i")]) == 556  # 5.5555pt

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from tools.check.compare import TIGHT_UNITS, boundary_distance, tight_distance
-from tools.check.raster import units_per_px
+from tools.check.raster import UPM, units_per_px
 from tools.geom.bezier import knots_to_segs
 from tools.geom.engine import build_outline
 from tools.geom.outline import Contour, Element
@@ -91,12 +91,22 @@ def test_positive_only_glyphs_meet_tight_tolerance(cmr10, c):
 
 
 @pytest.mark.tex
+@pytest.mark.parametrize("code", [ord("i"), ord("l"), 16])  # 16: dotless i
+def test_advance_is_the_tfm_width_not_the_drawn_w(cmr10, code):
+    # change_width (cmbase.mf:502) narrows w by one MetaPost pixel in i, l
+    # and dotless i; the TFM width (charwd, 5.5555pt) is what TeX sets
+    ch = cmr10[code]
+    assert round(ch.w * units_per_px(ch)) == 552
+    assert round(build_outline(ch).advance) == 556
+
+
+@pytest.mark.tex
 @pytest.mark.parametrize("c", list(GLYPHS))
 def test_pieces_keep_paint_order_and_advance(cmr10, c):
     ch = positive_only(cmr10[ord(c)])
     out = build_outline(ch)
     assert (out.code, out.name) == (ch.code, ch.name)
-    assert out.advance == pytest.approx(ch.w * units_per_px(ch))
+    assert out.advance == pytest.approx(ch.wd / ch.design_size * UPM)
     assert [(p.ordinal, p.op) for p in out.pieces] == [
         (i.ordinal, i.op) for i in ch.items
     ]

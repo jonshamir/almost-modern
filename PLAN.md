@@ -313,9 +313,11 @@ construction arrives in Phase 2.
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
       build could use 1000.
 - [ ] Decide extrapolation ranges by eye.
-- [ ] Rulings 26–27 pass: zero or scale the pixel constants and floors in the
+- [ ] Ruling 26 pass: zero or scale the pixel constants and floors in the
       overlay (keep/zero/scale per `notes/phase1-floor-ceiling.md` §1–§2),
-      restore w = charwd, then drop `LOOSE_EXCEPTIONS`. The same pass must
+      make `change_width` a no-op so that w = charwd again (the advance is
+      already the TFM width, Ruling 28, but i, l and dotless i are still
+      drawn half a MetaPost pixel off centre), then drop `LOOSE_EXCEPTIONS`. The same pass must
       clear seven out-of-scope cmr5 gaps of the same kind: Θ 8.06, dotless j
       9.00, ß 8.00, æ 6.32, œ 6.32, dot accent 8.00, umlaut 8.00
       (`notes/phase1-carryover.md` §1).

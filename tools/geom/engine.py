@@ -1,7 +1,7 @@
 """Outline assembly: from a logged character to pieces in font units.
 
 One piece per logged positive paint item, in paint order, its origin at the
-reference point. Positive pieces are counter-clockwise, so that overlapping
+reference point. The advance is the character's TFM width (Ruling 28). Positive pieces are counter-clockwise, so that overlapping
 pieces add under non-zero winding. Turning a contour round leaves its first
 element first, so signature() does not depend on the direction of the source
 path.
@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tools.check.raster import NEG_OPS, SUBTRACT_OPS, units_per_px
+from tools.check.raster import NEG_OPS, SUBTRACT_OPS, UPM, units_per_px
 from tools.geom.bezier import knots_to_segs
 from tools.geom.dish import Lens, as_dish, dish_cut
 from tools.geom.negative import CutError, add_hole, crossings, cut_piece, overlap
@@ -154,6 +154,7 @@ def build_outline(ch: Char, cfg: EngineConfig = EngineConfig()) -> Outline:
                     c.turned() if c.area() < 0 else c for c in piece.contours
                 ]
             pieces.append(piece)
-    return Outline(
-        ch.code, ch.name, ch.w * scale, pieces, unresolved, crossing_strokes
-    )
+    # the advance is the TFM width (charwd), not the drawn w: change_width
+    # (cmbase.mf:502) narrows w by a MetaPost pixel in i, l and dotless i
+    advance = ch.wd / ch.design_size * UPM
+    return Outline(ch.code, ch.name, advance, pieces, unresolved, crossing_strokes)

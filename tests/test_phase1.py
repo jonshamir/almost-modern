@@ -17,6 +17,7 @@ from tools.check.phase1 import (
     check_font,
     choose_defaults,
     flip_kinds,
+    metrics_mismatches,
     missing_scope,
     outline_stats,
     report_markdown,
@@ -262,6 +263,35 @@ def test_main_fails_on_a_missing_scope_glyph(tmp_path, monkeypatch):
     out = tmp_path / "data.md"
     assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 1
     assert "Missing from the font: The letter Q" in out.read_text()
+
+
+def test_metrics_mismatches_are_advances_that_round_off_the_tfm_width():
+    rep = fake_report("cmr10", {})
+    rep.widths = {
+        "The letter i": (551.98, 555.56),  # 552 against 556
+        "The letter o": (1000.0, 1000.00),
+        "The letter m": (1666.4, 1666.67),  # 1666 against 1667
+    }
+    assert metrics_mismatches(rep) == [
+        ("The letter i", 552, 556),
+        ("The letter m", 1666, 1667),
+    ]
+
+
+def test_main_fails_on_an_advance_off_the_tfm_width(tmp_path, monkeypatch):
+    def fake_check_font(font, cfg, tmp, out_dir, pool=None):
+        rep = _all_ok(font, cfg, tmp, out_dir)
+        rep.widths = {"The letter i": (551.98, 555.56), "The letter o": (1000.0, 1000.0)}
+        return rep
+
+    monkeypatch.setattr(phase1, "check_font", fake_check_font)
+    out = tmp_path / "data.md"
+    assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 1
+    text = out.read_text()
+    assert "| cmr10 | 1/2 |" in text.split("### Metrics")[1]
+    assert "cmr10 The letter i: advance 552, TFM width 556" in text
+    monkeypatch.setattr(phase1, "check_font", _all_ok)
+    assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 0
 
 
 def test_report_lists_reference_gaps_with_their_exceptions():

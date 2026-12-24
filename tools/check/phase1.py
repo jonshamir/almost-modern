@@ -7,9 +7,9 @@ check of tools.check.compare, and its structure is compared with cmr10's.
     python -m tools.check.phase1 --sweep            # also choose k and m
     python -m tools.check.phase1 --out notes/phase1-data.md --ufo-dir build/phase1
 
-It exits 1 if a glyph in scope is not ok, if a structure or direction flip
-remains (other than ALLOWED_FLIPS), or, with --sweep, if no (k, m) meets
-TIGHT_UNITS.
+It exits 1 if a glyph in scope is not ok, if a glyph's advance does not round
+to its TFM width, if a structure or direction flip remains (other than
+ALLOWED_FLIPS), or, with --sweep, if no (k, m) meets TIGHT_UNITS.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from tools.check.compare import (
     check_glyph,
     reference_gap_spot,
     reference_gf,
+    reference_widths,
     tight_distance,
 )
 from tools.check.gf import GFChar
@@ -90,6 +91,8 @@ class FontReport:
     # in scope, by name, where ref_loose > LOOSE_UNITS: reference_gap_spot()
     gap_spots: dict[str, tuple] = field(default_factory=dict)
     codes: dict[str, int] = field(default_factory=dict)  # in scope, by name
+    # every glyph in the UFO, by name: (advance, METAFONT's TFM width), units
+    widths: dict[str, tuple[float, float]] = field(default_factory=dict)
 
 
 def outline_stats(out: Outline) -> OutlineStats:
@@ -118,6 +121,16 @@ def outline_stats(out: Outline) -> OutlineStats:
             if (ink & (total > 1)).any():
                 overlapping += len(piece.contours)
     return OutlineStats(points, zero, overlapping)
+
+
+def metrics_mismatches(rep: FontReport) -> list[tuple[str, int, int]]:
+    """(name, advance, TFM width), both rounded to whole units, for every
+    glyph whose advance does not round to its TFM width (spec §4)."""
+    return [
+        (name, round(advance), round(width))
+        for name, (advance, width) in sorted(rep.widths.items())
+        if not (np.isfinite(width) and round(advance) == round(width))
+    ]
 
 
 def _signature(out: Outline) -> tuple:
@@ -202,6 +215,7 @@ def check_font(
     the Phase 1 scope against both references."""
     chars = load_chars(font, tmp)
     gf = reference_gf(font, tmp)
+    tfm = reference_widths(font, tmp)
     jobs = [
         (font, ch, gf.chars.get(ch.code), ch.name in PHASE1_SCOPE, cfg) for ch in chars
     ]
@@ -212,7 +226,7 @@ def check_font(
         results = list(pool.map(_glyph_job, jobs))
     outlines, checks, signatures, errors = [], {}, {}, {}
     zero = overlapping = points = 0
-    crossing, spots, codes = {}, {}, {}
+    crossing, spots, codes, widths = {}, {}, {}, {}
     for ch, (out, check, stats, error, spot) in zip(chars, results):
         if error:
             errors[ch.name] = error
@@ -220,6 +234,7 @@ def check_font(
             spots[ch.name] = spot
         if out is not None:
             outlines.append(out)
+            widths[ch.name] = (out.advance, tfm.get(ch.code, float("nan")))
             if ch.name in PHASE1_SCOPE:
                 signatures[ch.name] = _signature(out)
                 if out.crossing_strokes:
@@ -251,6 +266,7 @@ def check_font(
         crossing=crossing,
         gap_spots=spots,
         codes=codes,
+        widths=widths,
     )
 
 
@@ -532,6 +548,26 @@ def report_markdown(
             dish = reasons.get("dish→cut", 0)
             others = ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))
             lines.append(f"- {r.font}: dish→cut {dish}; all reasons: {others or 'none'}")
+        lines += [
+            "",
+            "### Metrics: advance against TFM width",
+            "",
+            "Every glyph in the UFO: its advance rounded to a whole unit against "
+            "METAFONT's TFM width (reference/<font>/<font>.tfm) times 2000, "
+            "rounded (spec §4).",
+            "",
+            "| font | equal | mismatches |",
+            "|---|---|---|",
+        ]
+        for r in reports:
+            bad = metrics_mismatches(r)
+            lines.append(f"| {r.font} | {len(r.widths) - len(bad)}/{len(r.widths)} | {len(bad)} |")
+        lines.append("")
+        lines += [
+            f"- {r.font} {n}: advance {a}, TFM width {w}"
+            for r in reports
+            for n, a, w in metrics_mismatches(r)
+        ] or ["No mismatches."]
         lines += ["", "### Flips against cmr10 (scope)", ""]
         allowed = [
             f"{f} {n}" for f, n in sorted(ALLOWED_FLIPS) if f in {r.font for r in reports}
@@ -660,6 +696,14 @@ def main(argv: list[str] | None = None) -> int:
                 status = 1
             if missing_scope(rep):
                 print(f"{font}: missing {missing_scope(rep)}", file=sys.stderr)
+                status = 1
+            metrics = metrics_mismatches(rep)
+            print(
+                f"{font}: metrics {len(rep.widths) - len(metrics)}/{len(rep.widths)} "
+                "advances equal the TFM width"
+            )
+            if metrics:
+                print(f"{font}: advance off the TFM width: {metrics}", file=sys.stderr)
                 status = 1
     flips = signature_flips(reports)
     if flips:

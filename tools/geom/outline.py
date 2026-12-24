@@ -65,7 +65,7 @@ class Piece:
 class Outline:
     code: int
     name: str
-    advance: float  # font units
+    advance: float  # font units: the TFM width (engine.build_outline)
     pieces: list[Piece]
     # negative paint left unapplied: (negative ordinal, piece ordinal, reason)
     unresolved: list[tuple[int, int, str]] = field(default_factory=list)
