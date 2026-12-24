@@ -19,6 +19,15 @@ its curve (dish.dish_cut, n_dish cubics). Where that fails, the lens is applied
 as an ordinary cut and (neg, piece, "dish→cut") is listed in
 Outline.unresolved. Cuts that fail are listed there too, with their reason, and
 leave their piece uncut.
+
+A filldraw whose path crosses itself has lobes that run against the path's
+overall direction, where its outward offset falls inside the ink (Q's tail).
+Right after its piece comes one draw piece per segment in a crossing: the pen
+stroke of that segment alone, which lies inside the filldraw's ink and covers
+what the offset misses. Its ordinal is the filldraw's plus (segment index + 1)
+/ CROSSING_SLOTS: between the filldraw's and the next logged item's, so
+negatives painted later apply to it too, and never a logged ordinal.
+Outline.crossing_strokes lists them as (filldraw ordinal, segment indices).
 """
 
 from __future__ import annotations
@@ -30,10 +39,11 @@ from tools.geom.bezier import knots_to_segs
 from tools.geom.dish import Lens, as_dish, dish_cut
 from tools.geom.negative import CutError, add_hole, crossings, cut_piece, overlap
 from tools.geom.outline import Contour, Outline, Piece
-from tools.geom.stroke import draw_piece, fill_piece, filldraw_piece
+from tools.geom.stroke import crossing_segments, draw_piece, fill_piece, filldraw_piece
 from tools.mfrun.spy import Char, Item
 
 FILL_OPS = {"fill", "penstroke", "drawdot", "also"}
+CROSSING_SLOTS = 1000  # more than any path's segment count
 
 
 @dataclass
@@ -44,21 +54,32 @@ class EngineConfig:
     n_dish: int = 4
 
 
-def _piece(item: Item, scale: float, cfg: EngineConfig) -> Piece:
-    """The piece of a positive item, contours in the source's direction."""
+def _pieces(
+    item: Item, scale: float, cfg: EngineConfig
+) -> tuple[list[Piece], list[int]]:
+    """The pieces of a positive item, contours in the source's direction, and
+    the segments given crossing strokes (filldraw only)."""
     segs = knots_to_segs(item.knots, item.cyclic, scale)
     shape, major, _, _ = item.pen_shape()
     if shape == "polygon":
         raise NotImplementedError("polygonal pen")
     r = major / 2 * scale  # 0 for a null pen
     if item.op in FILL_OPS:
-        return fill_piece(segs, item.ordinal, item.op)
+        return [fill_piece(segs, item.ordinal, item.op)], []
     if item.op == "filldraw":
-        return filldraw_piece(segs, r, cfg.k, cfg.m, item.ordinal, item.op)
+        pieces = [filldraw_piece(segs, r, cfg.k, cfg.m, item.ordinal, item.op)]
+        crossing = crossing_segments(segs) if r > 0 else []
+        if len(segs) >= CROSSING_SLOTS:
+            raise NotImplementedError("a path with CROSSING_SLOTS segments or more")
+        for i in crossing:
+            ordinal = item.ordinal + (i + 1) / CROSSING_SLOTS
+            pieces.append(draw_piece(segs[i : i + 1], r, cfg.k, cfg.m, ordinal, "draw"))
+        return pieces, crossing
     if item.op == "draw":
-        return draw_piece(
+        piece = draw_piece(
             segs, r, cfg.k, cfg.m, item.ordinal, item.op, cyclic=item.cyclic
         )
+        return [piece], []
     raise NotImplementedError(f"paint op {item.op!r}")
 
 
@@ -114,14 +135,22 @@ def build_outline(ch: Char, cfg: EngineConfig = EngineConfig()) -> Outline:
     scale = units_per_px(ch)
     pieces: list[Piece] = []
     unresolved: list[tuple[int, int, str]] = []
+    crossing_strokes: list[tuple[int, list[int]]] = []
     for item in ch.items:
         if item.sign < 0 or item.op in NEG_OPS:
             _apply_negative(item, pieces, scale, cfg, unresolved)
             continue
-        piece = _piece(item, scale, cfg)
-        # draw_piece's contour is counter-clockwise by construction (its area is
-        # 2rL + pi r^2); at r = 0 the sign of its area is only noise
-        if item.op != "draw":
-            piece.contours = [c.turned() if c.area() < 0 else c for c in piece.contours]
-        pieces.append(piece)
-    return Outline(ch.code, ch.name, ch.w * scale, pieces, unresolved)
+        new, crossing = _pieces(item, scale, cfg)
+        if crossing:
+            crossing_strokes.append((item.ordinal, crossing))
+        for piece in new:
+            # draw_piece's contour is counter-clockwise by construction (its
+            # area is 2rL + pi r^2); at r = 0 the sign of its area is only noise
+            if piece.op != "draw":
+                piece.contours = [
+                    c.turned() if c.area() < 0 else c for c in piece.contours
+                ]
+            pieces.append(piece)
+    return Outline(
+        ch.code, ch.name, ch.w * scale, pieces, unresolved, crossing_strokes
+    )

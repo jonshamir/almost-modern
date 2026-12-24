@@ -11,10 +11,22 @@ from functools import partial
 
 import numpy as np
 
-from tools.geom.bezier import TINY, Segs, arc, fit_offset, flatten, unit_tangent
+from tools.geom.bezier import (
+    TINY,
+    Segs,
+    arc,
+    distance_to,
+    fit_offset,
+    flatten,
+    intersect,
+    point,
+    unit_tangent,
+)
 from tools.geom.outline import Contour, Element, Piece
 
 STRAIGHT = 1e-6  # radians; a smaller turn against the contour is not concave
+KNOT = 1e-6  # parameter distance from a segment's end within which a hit is at its knot
+NEAR = 1.0  # units; a segment this close to a crossing of its path is in it
 
 
 def _orientation(segs: Segs) -> int:
@@ -135,6 +147,37 @@ def _round(
     if abs(sweep) > np.pi - STRAIGHT and sweep * turn < 0:
         sweep += turn * 2 * np.pi  # the same end point, round the other side
     return arc(centre, abs(r), a0, sweep, m)
+
+
+def crossing_segments(segs: Segs) -> list[int]:
+    """Indices of the segments of a closed path in a crossing with itself, sorted.
+
+    A crossing is where two of its segments intersect, other than at a knot
+    shared by both (each hit within KNOT of an end); segments too short to
+    have a direction are not searched. Every segment that passes within NEAR
+    of a crossing is in it: a crossing at a knot belongs to all the segments
+    there, whichever of them, tiny ones included, the intersection lands on
+    (cmr10's 6 against cmb10's).
+    """
+    real = [_has_direction(s) for s in segs]
+    lo, hi = segs.min(axis=1), segs.max(axis=1)  # control boxes hold the curves
+    hits, found = [], set()
+    for i in range(len(segs)):
+        for j in range(i + 1, len(segs)):
+            if not (real[i] and real[j]) or (lo[i] > hi[j]).any() or (lo[j] > hi[i]).any():
+                continue
+            for _, ta, _, tb in intersect(segs[i : i + 1], segs[j : j + 1]):
+                if min(ta, 1 - ta) <= KNOT and min(tb, 1 - tb) <= KNOT:
+                    continue
+                hits.append(point(segs[i], ta).reshape(2))
+                found |= {i, j}
+    for x in hits:
+        for i, s in enumerate(segs):
+            if i in found or (lo[i] - NEAR > x).any() or (hi[i] + NEAR < x).any():
+                continue
+            if distance_to(s, x) <= NEAR:
+                found.add(i)
+    return sorted(found)
 
 
 def fill_piece(segs: Segs, ordinal: int, op: str) -> Piece:

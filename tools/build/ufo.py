@@ -35,6 +35,11 @@ def _contour(source: outline.Contour, hole: bool, identifier: str) -> Contour:
     return Contour(points=points, identifier=identifier)
 
 
+def _ordinal_id(ordinal: float) -> str:
+    """A piece's ordinal as text: 3 for a logged one, 3.007 for one between."""
+    return f"{ordinal:.3f}".rstrip("0").rstrip(".")
+
+
 def write_ufo(font: str, outlines: list[Outline], path: Path, upm: int = UPM) -> None:
     """Write the outlines, all of them, as the UFO at `path` (replacing it).
 
@@ -52,7 +57,7 @@ def write_ufo(font: str, outlines: list[Outline], path: Path, upm: int = UPM) ->
         glyph.width = round(o.advance)
         glyph.unicodes = [] if code_point is None else [code_point]
         glyph.contours = [
-            _contour(c, j > 0, f"p{piece.ordinal}c{j}")
+            _contour(c, j > 0, f"p{_ordinal_id(piece.ordinal)}c{j}")
             for piece in o.pieces
             for j, c in enumerate(piece.contours)
         ]

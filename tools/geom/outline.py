@@ -48,7 +48,7 @@ class Contour:
 
 @dataclass
 class Piece:
-    ordinal: int
+    ordinal: float  # paint order: a logged ordinal, or between two (engine.py)
     op: str
     contours: list[Contour]
 
@@ -61,6 +61,8 @@ class Outline:
     pieces: list[Piece]
     # negative paint left unapplied: (negative ordinal, piece ordinal, reason)
     unresolved: list[tuple[int, int, str]] = field(default_factory=list)
+    # filldraws given crossing strokes: (filldraw ordinal, segment indices)
+    crossing_strokes: list[tuple[int, list[int]]] = field(default_factory=list)
 
     def signature(self) -> tuple:
         return tuple(

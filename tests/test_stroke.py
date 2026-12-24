@@ -11,7 +11,13 @@ from tests.shapes import (
 from tools.check.raster import pen_cover, winding
 from tools.geom.bezier import arc, flatten
 from tools.geom.outline import Outline
-from tools.geom.stroke import concave_knots, draw_piece, fill_piece, filldraw_piece
+from tools.geom.stroke import (
+    concave_knots,
+    crossing_segments,
+    draw_piece,
+    fill_piece,
+    filldraw_piece,
+)
 
 # a cubic with a cusp at t = 0.5, where k = 2 splits it
 CUSP = np.array([[(0, 0), (100, 100), (0, 100), (100, 0)]], float)
@@ -211,3 +217,26 @@ def test_outline_signature_and_polygons():
     (poly,) = out.polygons(steps=4)
     assert poly.shape == (17, 2)
     np.testing.assert_array_equal(poly[0], poly[-1])
+
+
+def test_crossing_segments_of_a_figure_eight():
+    # out along a zigzag, back along its mirror: segments 1 and 4 cross at
+    # (150, 0); the shared knots at either end are not crossings
+    segs = polygon_segs([(0, 0), (100, 6), (200, -6), (300, 0), (200, 6), (100, -6)])
+    assert crossing_segments(segs) == [1, 4]
+
+
+def test_crossing_segments_of_simple_paths():
+    assert crossing_segments(square_segs(100)) == []
+    assert crossing_segments(l_shape_segs()) == []
+    assert crossing_segments(square_segs(100, with_zero_length_at=2)) == []
+
+
+def test_a_crossing_at_a_knot_takes_every_segment_there():
+    # segment 4 passes through the knots at (100, 50), split by a 0.001-unit
+    # segment 1; whichever segment the intersection lands on, all three
+    # segments there are in the crossing (cmr10's 6 against cmb10's)
+    segs = polygon_segs(
+        [(0, 0), (100, 50), (100.001, 50), (200, 0), (150, 100), (50, 0)]
+    )
+    assert crossing_segments(segs) == [0, 1, 2, 4]

@@ -142,3 +142,15 @@ def test_scope_round_trip_matches_the_outlines(tmp_path, cmr10):
             assert types == ["curve", None, None] * len(c.segs())
             assert (signed_area(got) > 0) == (j == 0) or abs(c.area()) < 1e-6
             assert on_points(got)[0] == pytest.approx(tuple(c.segs()[0, 0]))
+
+
+def test_crossing_stroke_pieces_have_their_ordinal_in_the_identifier(tmp_path):
+    o = Outline(
+        0,
+        "The letter o",
+        1000.0,
+        [Piece(3, "filldraw", [square(0, 10)]), Piece(3.007, "draw", [square(5, 10)])],
+    )
+    write_ufo("cmr10", [o], tmp_path / "t.ufo")
+    font = ufoLib2.Font.open(tmp_path / "t.ufo")
+    assert [c.identifier for c in font["o"]] == ["p3c0", "p3.007c0"]

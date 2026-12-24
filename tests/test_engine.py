@@ -3,7 +3,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from tools.check.compare import boundary_distance, tight_distance
+from tools.check.compare import TIGHT_UNITS, boundary_distance, tight_distance
 from tools.check.raster import units_per_px
 from tools.geom.bezier import knots_to_segs
 from tools.geom.engine import build_outline
@@ -199,3 +199,72 @@ def test_negative_stroke_is_not_implemented():
     item = Item("stroke", -1, False, bend, round_pen(10), "undraw", 1)
     with pytest.raises(NotImplementedError, match="negative stroke"):
         build_outline(synthetic(square(0, 100, False, 0), item))
+
+
+# A twisted ribbon (Q's tail in miniature): out along a zigzag and back along
+# its mirror image. Segments 2 and 3 cross 7 and 6 near x = 271 and x = 320,
+# and between the crossings the ribbon runs the other way round, so filldraw's
+# outward offset falls inside it (7.5 units short) and only the pen strokes of
+# the crossing segments cover the gap.
+RIBBON = [
+    (0, 0), (100, 20), (200, 10), (300, -4), (350, 6), (400, 0),
+    (350, -6), (300, 4), (200, -10), (100, -20),
+]  # fmt: skip
+
+
+def ribbon(ordinal=0):
+    return Item("fill", 1, True, line_knots(RIBBON), round_pen(20), "filldraw", ordinal)
+
+
+def test_self_crossing_filldraw_meets_the_tight_tolerance():
+    ch = synthetic(ribbon())
+    out = build_outline(ch)
+    assert tight_distance(ch, out) <= TIGHT_UNITS
+    assert [(p.ordinal, p.op) for p in out.pieces] == [
+        (0, "filldraw"),
+        (0.003, "draw"),
+        (0.004, "draw"),
+        (0.007, "draw"),
+        (0.008, "draw"),
+    ]
+    assert out.crossing_strokes == [(0, [2, 3, 6, 7])]
+    out.pieces = out.pieces[:1]
+    assert tight_distance(ch, out) > 5  # what the strokes are for
+
+
+def test_crossing_strokes_keep_paint_order():
+    later = square(500, 600, False, 1)
+    out = build_outline(synthetic(ribbon(0), later))
+    assert [p.ordinal for p in out.pieces] == [0, 0.003, 0.004, 0.007, 0.008, 1]
+
+
+def test_negatives_after_the_filldraw_cut_its_crossing_strokes():
+    eraser = Item(
+        "fill", -1, True, line_knots([(340, -50), (460, -50), (460, 50), (340, 50)]),
+        op="erase", ordinal=1,
+    )  # fmt: skip
+    ch = synthetic(ribbon(0), eraser)
+    out = build_outline(ch)
+    assert out.unresolved == []
+    assert tight_distance(ch, out) <= TIGHT_UNITS
+    cut = {
+        p.ordinal
+        for p in out.pieces
+        if any(e.kind == "cut" for c in p.contours for e in c.elements)
+    }
+    assert cut == {0, 0.004, 0.007}  # segments 3 and 6 reach past x = 340
+
+
+def test_simple_filldraw_gets_no_crossing_strokes():
+    item = square(0, 100, False, 0)
+    item.pen, item.op = round_pen(10), "filldraw"
+    out = build_outline(synthetic(item))
+    assert len(out.pieces) == 1 and out.crossing_strokes == []
+
+
+@pytest.mark.tex
+def test_cmr10_q_tail_gets_crossing_strokes(cmr10):
+    q = cmr10[ord("Q")]
+    out = build_outline(q)
+    assert out.crossing_strokes == [(1, [2, 6])]  # the tail's out and back
+    assert tight_distance(q, out) <= TIGHT_UNITS

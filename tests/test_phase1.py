@@ -182,11 +182,6 @@ def test_sweep_rows_are_k_m_worst_points(tmp_path):
 
 
 @tex
-@pytest.mark.xfail(
-    strict=True,
-    reason="Q: filldraw over a self-crossing path, its outward offset lies on the "
-    "wrong side in the reversed lobe (tight 3.54); Task 11 BLOCKED, awaiting a ruling",
-)
 def test_cmr10_scope_passes(tmp_path):
     rep = check_font("cmr10", EngineConfig(), tmp_path, tmp_path / "ufo")
     bad = {n: c for n, c in rep.checks.items() if not c.ok}

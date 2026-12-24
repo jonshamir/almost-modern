@@ -406,6 +406,14 @@ def _distance(s: np.ndarray, x: np.ndarray, t: float) -> float:
     return float(np.hypot(*(point(s, u) - q)[0]))
 
 
+def distance_to(s: np.ndarray, x: np.ndarray, samples: int = 64) -> float:
+    """Distance from the point x to the cubic s: Newton steps from the nearest
+    of `samples` + 1 points along it."""
+    t = np.linspace(0, 1, samples + 1)
+    start = t[np.argmin(np.hypot(*(point(s, t) - x).T))]
+    return _distance(s, np.asarray(x, float), float(start))
+
+
 def intersect(a: Segs, b: Segs, tol: float = 1e-6) -> list[tuple[int, float, int, float]]:
     """All crossings of two paths as (i, ta, j, tb), sorted by (i, ta).
 
