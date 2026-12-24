@@ -29,6 +29,23 @@ def test_cmr10_runs_unchanged_under_mfplain(tmp_path):
     assert y1 / o.px_per_em == pytest.approx(0.44722, abs=5e-4)
 
 
+def test_metapost_draws_with_shrink_fit_zero(cmr10):
+    # The overlay sets cmbase's shrink_fit := 0 after every font_setup
+    # (Ruling 5; cmbase.mf:595 does the same for mode<=smoke). o is drawn
+    # with adjust_fit(0,0) and letter_fit = 0, so w while drawing is
+    # hround(charwd*hppp) - shrink_fit (cmbase.mf:473-474) and endchar adds
+    # shrink_fit back before shipit logs w (cmbase.mf:491). With shrink_fit
+    # 0 the drawn w is the logged w, so x1 = x3 = .5w (romanl.mf:444) is
+    # .5 * 249.01299 = 124.5065 px, not (249.01299 - 1) / 2 = 124.0065, and
+    # x4r = w - x2r makes the bowl symmetric about .5w.
+    o = cmr10[ord("o")]
+    knots = [k[0] for k in o.items[0].knots]
+    assert knots[0][0] == pytest.approx(0.5 * o.w, abs=1e-4)  # z1l
+    assert knots[4][0] == pytest.approx(0.5 * o.w, abs=1e-4)  # z3l
+    xs = [x for x, _ in knots]
+    assert min(xs) + max(xs) == pytest.approx(o.w, abs=1e-4)  # x2r + x4r = w
+
+
 def test_metapost_tfm_metrics_equal_metafont(tmp_path):
     from fontTools.tfmLib import TFM
 
@@ -47,10 +64,13 @@ def test_spy_geometry_matches_metafont_pixels(tmp_path):
     next to an edge (METAFONT rounds to pixels, mfplain does not)."""
     from tools.check.gf import read_gf
     from tools.check.make_reference import run_mf
-    from tools.mfrun.raster_check import compare
+    from tools.mfrun.raster_check import MP_SHRINK_FIT, compare, shrink_fit_prelude
 
     chars = {c.code: c for c in parse_spy(run_mp("cmr10", tmp_path / "mp").spy.read_text())}
-    gf = read_gf(run_mf("cmr10", tmp_path / "mf", ppe=chars[65].px_per_em).gf)
+    # The overlay draws with shrink_fit = 0 (Ruling 5); METAFONT's own is one
+    # pixel of the run (cmbase.mf:594), so METAFONT runs with MetaPost's.
+    prelude = shrink_fit_prelude(MP_SHRINK_FIT)
+    gf = read_gf(run_mf("cmr10", tmp_path / "mf", ppe=chars[65].px_per_em, prelude=prelude).gf)
     for code in [ord(c) for c in "AMHgo&"]:
         d = compare(chars[code], gf.chars[code])
         assert d.far <= 0.002 * d.ink, (chr(code), d)

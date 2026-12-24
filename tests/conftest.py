@@ -36,12 +36,11 @@ def cmr10_gf(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def cmr10_gf_mp_fit(tmp_path_factory, cmr10):
-    """cmr10 at 2000 px/em, with shrink_fit set to MetaPost's (one MetaPost pixel)."""
+def cmr10_gf_mp_fit(tmp_path_factory):
+    """cmr10 at 2000 px/em, with shrink_fit set to MetaPost's (0, the overlay's)."""
     if shutil.which("mf") is None:
         pytest.skip("needs METAFONT")
-    from tools.mfrun.raster_check import shrink_fit_prelude
+    from tools.mfrun.raster_check import MP_SHRINK_FIT, shrink_fit_prelude
 
     out = tmp_path_factory.mktemp("cmr10_gf_mp_fit")
-    mp_pixel = 2000 / cmr10[ord("A")].px_per_em  # in METAFONT pixels
-    return read_gf(run_mf("cmr10", out, ppe=2000, prelude=shrink_fit_prelude(mp_pixel)).gf)
+    return read_gf(run_mf("cmr10", out, ppe=2000, prelude=shrink_fit_prelude(MP_SHRINK_FIT)).gf)

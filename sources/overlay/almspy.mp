@@ -83,6 +83,16 @@ def alm_cmchar_ expr s = alm_name_ := s enddef;
 let cmchar = alm_cmchar_;
 outer cmchar;
 
+% Draw with shrink_fit = 0, the ideal-shape value. cmbase sets
+% shrink_fit := 1+hround(2letter_fit#*hppp)-2letter_fit (cmbase.mf:594), one
+% device pixel, and draws every glyph that much narrower until endchar; under
+% mfplain that is one MetaPost pixel, 1/498 em at 10 pt. cmbase's own
+% high-resolution modes use 0 (cmbase.mf:595). csc.mf calls font_setup a
+% second time, so the wrapper applies on every call. Only drawing changes:
+% charwd and the TFM do not depend on shrink_fit.
+let alm_font_setup_ = font_setup;
+def font_setup = alm_font_setup_; shrink_fit := 0; enddef;
+
 let alm_shipit_ = shipit;
 def shipit = alm_log_char_; alm_shipit_ enddef;
 

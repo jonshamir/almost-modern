@@ -20,7 +20,7 @@ def test_classify_persistence():
 @needs_mp
 def test_compare_at_2000_ppe_matches_cmr10(cmr10, cmr10_gf_mp_fit):
     # Phase 0's bounds, at 2000 px/em. cmbase's shrink_fit is one pixel of
-    # the run (cmbase.mf:594): one MetaPost pixel is 4 METAFONT pixels here,
+    # the run (cmbase.mf:594); the overlay draws MetaPost with 0 (Ruling 5),
     # so the reference gets MetaPost's value.
     for code in map(ord, "AMHo&"):
         d = compare(cmr10[code], cmr10_gf_mp_fit.chars[code], res=1.0)
@@ -35,8 +35,20 @@ def test_compare_at_2000_ppe_matches_cmr10(cmr10, cmr10_gf_mp_fit):
 
 @tex
 @needs_mp
-def test_shrink_fit_is_one_pixel_of_the_run(cmr10, cmr10_gf):
-    # Against the plain reference, shrink_fit alone moves o's right side by
-    # 3 px (4.016 - 1) at 2000 px/em: far from every edge.
-    d = compare(cmr10[ord("o")], cmr10_gf.chars[ord("o")], res=1.0)
-    assert d.far > 0.005 * d.ink, d
+def test_shrink_fit_is_one_pixel_of_the_run(cmr10, cmr10_gf, cmr10_gf_mp_fit):
+    # cmbase's shrink_fit is one pixel of the run in METAFONT (cmbase.mf:594;
+    # letter_fit is 0 in cmr10); the overlay draws MetaPost with 0. At 2000
+    # px/em charwd*hppp = 9u#*hppp is 1000.002, so the drawn w is 999 in the
+    # plain reference and 1000 with shrink_fit 0, and do_expansion scales u
+    # (111.111) by w / 1000.002. o's x2r = hround max(.5u, 1.25u - .5curve)
+    # (romanl.mf:443) is then hround 55.4999 = 55 against hround 55.556 = 56,
+    # and x4r = w - x2r is 944 both ways: the plain o has one more column on
+    # the left, ink columns 55..943 against 56..943.
+    plain = cmr10_gf.chars[ord("o")].ink_box()
+    fit = cmr10_gf_mp_fit.chars[ord("o")].ink_box()
+    assert (plain[0], plain[1]) == (55, 943) and (fit[0], fit[1]) == (56, 943), (plain, fit)
+    # MetaPost's o is the matched one, not the plain one
+    o = cmr10[ord("o")]
+    d_plain = compare(o, cmr10_gf.chars[ord("o")], res=1.0)
+    d_fit = compare(o, cmr10_gf_mp_fit.chars[ord("o")], res=1.0)
+    assert d_fit.far == 0 and d_fit.flipped < d_plain.flipped, (d_fit, d_plain)

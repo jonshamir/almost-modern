@@ -10,7 +10,7 @@ edge may differ; differences away from edges point to real errors.
 
 `--two-res` compares at the native scale and at 2000 px/em, each against
 METAFONT as is and against METAFONT with cmbase's `shrink_fit` set to
-MetaPost's value (one MetaPost pixel; see notes/phase1-resolution.md).
+MetaPost's value (0, which the overlay sets; see notes/phase1-resolution.md).
 """
 
 from __future__ import annotations
@@ -30,6 +30,10 @@ from tools.mfrun.run import run_mp
 from tools.mfrun.spy import Char, parse_spy
 
 HIGH_PPE = 2000  # the reference resolution (tools/check/make_reference.py)
+
+# cmbase's shrink_fit as MetaPost draws with it: sources/overlay/almspy.mp
+# sets it to 0 after every font_setup (Ruling 5, cmbase.mf:595).
+MP_SHRINK_FIT = 0.0
 
 DEFAULT_FONTS = ["cmr5", "cmr10", "cmbx12", "cmsl10", "cmti10", "cmss10", "cmtt10", "cmcsc10", "cmssq8"]
 
@@ -80,10 +84,10 @@ def shrink_fit_prelude(px: float) -> str:
     """METAFONT code that makes cmbase's `shrink_fit` equal `px` pixels.
 
     cmbase sets `shrink_fit := 1 + hround(2letter_fit#*hppp) - 2letter_fit`
-    (cmbase.mf:594): one pixel of the run, plus a rounding term. Under
-    mfplain `hround` is the identity, so MetaPost's value is exactly one
-    MetaPost pixel. Every glyph is drawn `shrink_fit` narrower (`w`), so a
-    comparison at another resolution needs the same value on both sides.
+    (cmbase.mf:594): one pixel of the run, plus a rounding term. Every
+    glyph is drawn `shrink_fit` narrower (`w`), so a comparison needs the
+    same value on both sides. MetaPost draws with `MP_SHRINK_FIT`, which
+    the overlay sets.
     """
     return (
         "input cmbase; let alm_font_setup_ = font_setup; "
@@ -97,7 +101,8 @@ def check_font(
     """Compare every glyph of `font` with METAFONT at `ppe` pixels per em.
 
     `None` keeps Phase 0's native scale (MetaPost's own pixels per em).
-    With `match_shrink_fit`, METAFONT draws with MetaPost's `shrink_fit`.
+    With `match_shrink_fit`, METAFONT draws with MetaPost's `shrink_fit`
+    (`MP_SHRINK_FIT`).
     """
     mp = tmp / "mp"
     spy = mp / f"{font}.spy"
@@ -106,7 +111,7 @@ def check_font(
     chars = parse_spy(spy.read_text())
     native = chars[0].px_per_em
     ppe = native if ppe is None else ppe
-    prelude = shrink_fit_prelude(ppe / native) if match_shrink_fit else ""
+    prelude = shrink_fit_prelude(MP_SHRINK_FIT) if match_shrink_fit else ""
     sub = f"mf{ppe:g}" + ("fit" if match_shrink_fit else "")
     gf = read_gf(run_mf(font, tmp / sub, ppe=ppe, prelude=prelude).gf)
     return [
@@ -182,7 +187,7 @@ def render_two_res(results: dict[str, TwoRes]) -> str:
         "is pixels away from METAFONT's edges / METAFONT's ink, at the native",
         f"scale (MetaPost's ~498 px/em at 10 pt) and at {HIGH_PPE} px/em. \"as is\":",
         "METAFONT as the reference runs it. \"MP fit\": METAFONT with cmbase's",
-        "`shrink_fit` set to MetaPost's (one MetaPost pixel, cmbase.mf:594).",
+        "`shrink_fit` set to MetaPost's (0, set by the overlay; cmbase.mf:594).",
         "Class: `none` if nothing differs at native scale, `rounding` if the",
         "share of the ink at least halves at the higher resolution, otherwise",
         "`persistent` (`classify_persistence`). Glyphs listed: those differing",

@@ -1,5 +1,24 @@
 # Phase 1: Phase 0's open differences at two resolutions
 
+**Update (2026-12-24, Ruling 5): the overlay now draws with
+`shrink_fit := 0`.** `sources/overlay/almspy.mp` wraps cmbase's
+`font_setup` so that every call (csc.mf makes two) ends with
+`shrink_fit := 0`, the value cmbase's own high-resolution modes use
+(cmbase.mf:595). This settles the decision left open at the end of this
+note: the ideal shape is no longer one MetaPost pixel (4.0 units)
+narrower. The "MP fit" reference now runs METAFONT with `shrink_fit := 0`
+as well, and `phase1-resolution-data.md` was regenerated with both
+changes. The investigation below is kept as written, and its numbers come
+from the data before the change (commit `65ae9b9`, when MetaPost's
+`shrink_fit` was one MetaPost pixel). After the change, cmr10 at 2000
+px/em "as is" falls from 0.714% to 0.144% of the ink away from edges,
+since the shift against the plain reference is now one METAFONT pixel (1
+unit). "MP fit" is 0.117–0.138% at 2000 and 0.000–0.003% at the native
+scale in all four fonts. At the native scale, "as is" now differs
+(0.08–0.27%), because METAFONT's native `shrink_fit` is one MetaPost
+pixel (two for cmcsc10's lowercase). The exception is cmti10, whose
+native value is 0 already.
+
 **Result (2026-12-24): none of the three is a logger bug.** Each comes from
 the program working on METAFONT's pixel grid (outcome (b) in the design,
 §1). The main cause is cmbase's `shrink_fit` (cmbase.mf:594), which is one
@@ -49,7 +68,7 @@ from `w` (`x4r=w-x2r`, `x1=.5w`, …) moves left.
   |---|---|---|---|---|
   | cmr10, cmsl10 | 0 | 1 px | 1 px (1 unit) | 1 px (4.016 units) |
   | cmti10 | 9.2/36 pt | 1+25−26 = **0** px | 1 px | 1 px |
-  | cmcsc10 lowercase (`lower.letter_fit#`) | 2.4/36 pt | 1+7−6 = **2** px | 1 px | 1 px |
+  | cmcsc10 lowercase (`lower.letter_fit#`) | 2.4/36 pt | 1+7−6 = **2** px | 1+27−26 = **2** px | 1 px |
 
 The fix to the *check*: `check_font(..., match_shrink_fit=True)`. It runs
 METAFONT with `shrink_fit` set to MetaPost's value, which is one MetaPost
