@@ -2,10 +2,10 @@
 
 import shutil
 
-import numpy as np
 import pytest
 
-from tools.mfrun.raster_check import classify_persistence, compare, rasterize
+from tools.check.raster import units_per_px
+from tools.mfrun.raster_check import classify_persistence, compare
 
 tex = pytest.mark.tex
 needs_mp = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
@@ -48,13 +48,22 @@ def test_shrink_fit_is_one_pixel_of_the_run(cmr10, cmr10_gf, cmr10_gf_mp_fit):
     plain = cmr10_gf.chars[ord("o")].ink_box()
     fit = cmr10_gf_mp_fit.chars[ord("o")].ink_box()
     assert (plain[0], plain[1]) == (55, 943) and (fit[0], fit[1]) == (56, 943), (plain, fit)
-    # MetaPost's o is the matched one, not the plain one: its ink columns are
-    # the matched run's. (This compared flipped-pixel totals until Ruling 20;
-    # they differed by 4 of 259k pixels at 16 chords per cubic and swapped
-    # order at 64, so the columns themselves are the evidence.)
+    # MetaPost draws with shrink_fit 0 (the overlay; Ruling 5) and does not
+    # round: its o spans the unrounded x2r = 55.556 to x4r = w - x2r = 944.447
+    # with w = charwd*hppp = 1000.002, centred on its advance. Were shrink_fit
+    # one MetaPost pixel (4.016 units, cmbase's value), w would be 995.986, u
+    # 0.4% smaller, and the o centred 2.0 units left (x2r 55.33).
     o = cmr10[ord("o")]
+    scale = units_per_px(o)
+    xs = [k[0][0] * scale for it in o.items for k in it.knots]
+    lo, hi = min(xs), max(xs)
+    assert abs((lo + hi) / 2 - o.w * scale / 2) < 0.01, (lo, hi, o.w * scale)
+    # Rounded to METAFONT's pixels, those edges are the shrink_fit 0 run's
+    # columns (cmr10_gf_mp_fit: 56..943), not the plain run's (cmr10_gf,
+    # shrink_fit one pixel: 55..943). Flipped-pixel totals are no evidence
+    # either way: both runs sit about half a pixel from MetaPost on every
+    # edge, by hround, and the totals follow which way each edge was rounded
+    # (notes/phase1-resolution.md, "The shrink_fit test at 64 chords").
+    assert (round(lo), round(hi) - 1) == (fit[0], fit[1]) != (plain[0], plain[1])
     g = cmr10_gf_mp_fit.chars[ord("o")]
-    img, _ = rasterize(o, g, res=1.0)
-    cols = np.nonzero(img.any(axis=0))[0] + g.min_m - 2  # rasterize's margin
-    assert (cols[0], cols[-1]) == (fit[0], fit[1]) != (plain[0], plain[1]), cols
     assert compare(o, g, res=1.0).far == 0

@@ -86,6 +86,62 @@ pixels (cmsl10 h), 13 (cmcsc10 J), 8 (cmr10 œ) and 2 (cmti10 fl). A logger
 bug (a missing component, a wrong transform, a pen left off) does not
 depend on resolution, so it would show here. None does.
 
+### The shrink_fit test at 64 chords (Task 11, fix round 1)
+
+Ruling 20 rasterises logged paths with 64 chords per cubic, not 16. After
+that change, the flipped-pixel totals of MetaPost's cmr10 `o` against the
+two METAFONT runs at 2000 px/em swapped order. Both runs use mode `amref`
+(blacker 0, fillin 0, 2000 px/em); "plain" is `reference/cmr10` with
+cmbase's `shrink_fit` of 1 pixel, and "fit" adds the prelude
+`shrink_fit := 0`, which is MetaPost's value under the overlay:
+
+| chords | vs plain (shrink_fit 1 px) | vs fit (shrink_fit 0) |
+|---|---|---|
+| 16 | 1842 | 1838 |
+| 64 | 1892 | 2198 |
+
+So at 64 chords the total favours the plain run by 306 pixels. The totals
+don't decide shrink_fit, because both runs sit about half a pixel from
+MetaPost on every edge. Below is the mean signed offset, GF edge minus
+MetaPost edge, in units, along the rows where both show the o's two strokes
+(916 rows outside, 822 across the counter). MetaPost was sampled at 16 px
+per unit:
+
+| run, chords | outer left | counter left | counter right | outer right |
+|---|---|---|---|---|
+| plain, 16 | −0.44 | −0.33 | −0.67 | −0.56 |
+| plain, 64 | −0.31 | −0.24 | −0.76 | −0.69 |
+| fit, 16 | +0.47 | +0.57 | −0.57 | −0.47 |
+| fit, 64 | +0.60 | +0.66 | −0.66 | −0.60 |
+
+The offsets come from `hround`, not from shrink_fit itself:
+
+- MetaPost doesn't round. Its o spans 55.556 to 944.447, which is
+  x2r = 1.25u − .5curve and x4r = w − x2r with w = charwd·hppp = 1000.002.
+  That is centred on the advance: 500.002 = 1000.003 / 2.
+- The fit run rounds x2r to 56 and x4r to 944, so its o is the same o
+  pulled in about half a pixel on each side: centred, but 0.9 px narrower.
+- The plain run draws in w = 999 with x2r = hround 55.4999 = 55 and
+  x4r = 944: shifted left by about half a pixel.
+
+Which total is smaller depends on how far MetaPost's curved edges sit inside
+those integers. At 16 chords, the chord sagitta pulled MetaPost's outer
+edges in by 0.1–0.13 units, towards the fit run's rounded-in edges, which
+tipped the totals to fit by 4 pixels. At 64 chords the sagitta is gone and
+the plain run's mixed offsets add up to fewer pixels. The o is a null-pen
+penstroke, so pen offsets play no part. Nothing in the totals points to a
+METAFONT-vs-MetaPost difference beyond rounding.
+
+The evidence for shrink_fit = 0 is still what the overlay states. cmbase's
+own high-resolution modes use 0 (cmbase.mf:595). With 0, MetaPost's o is
+centred on its advance. With cmbase's one MetaPost pixel, the o moves
+2.008 units left. I checked this by running the overlay with its shrink_fit
+line removed: 55.333 to 940.654, centre 497.994. Rounded to METAFONT
+pixels, MetaPost's edges give the fit run's ink columns, 56..943, and not
+the plain run's, 55..943; the reverted overlay gives 55..940.
+`test_shrink_fit_is_one_pixel_of_the_run` asserts the centring and the
+columns, and fails on the reverted overlay. Ruling 5 stands.
+
 ## The three cases
 
 | Case | Native, as is (Phase 0) | Native, MP fit | 2000, as is | 2000, MP fit | Class |
