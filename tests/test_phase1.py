@@ -22,6 +22,7 @@ from tools.check.phase1 import (
     outline_stats,
     report_markdown,
     signature_flips,
+    signature_hash,
     sweep,
 )
 from tools.geom.engine import EngineConfig
@@ -222,7 +223,7 @@ def test_report_lists_loose_only_failures_and_crossing_strokes():
     rep.gap_spots = {"The letter B": (24.02, (1200.5, 714.5), "GF edge far from paint")}
     rep.crossing = {"The letter Q": [(1, [2, 6])]}
     text = report_markdown([rep])
-    loose = text.split("loose only (awaiting Task 12 audit)")[1].split("###")[0]
+    loose = text.split("loose only, not in LOOSE_EXCEPTIONS")[1].split("###")[0]
     assert "| cmr5 | The letter B | 24.02 | 24.02 | = ref_loose | (1200.5, 714.5)" in loose
     other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
     assert "The letter B" not in other
@@ -238,7 +239,7 @@ def test_loose_only_requires_engine_loose_equal_to_ref_loose():
     no_gf.ref_loose = float("nan")
     checks = {c.name: c for c in (same, differs, no_gf)}
     text = report_markdown([fake_report("cmr5", {}, checks)])
-    loose = text.split("loose only (awaiting Task 12 audit)")[1].split("###")[0]
+    loose = text.split("loose only, not in LOOSE_EXCEPTIONS")[1].split("###")[0]
     other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
     assert "The letter B" in loose and "The letter B" not in other
     for name in ("The letter c", "The letter e"):
@@ -292,6 +293,32 @@ def test_main_fails_on_an_advance_off_the_tfm_width(tmp_path, monkeypatch):
     assert "cmr10 The letter i: advance 552, TFM width 556" in text
     monkeypatch.setattr(phase1, "check_font", _all_ok)
     assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 0
+
+
+def test_signature_hash_is_short_and_sees_structure_and_direction():
+    h = signature_hash(SIG_A)
+    assert re.fullmatch(r"[0-9a-f]{8}", h)
+    assert h == signature_hash(SIG_A)
+    assert len({h, signature_hash(SIG_B), signature_hash(SIG_A_TURNED)}) == 3
+
+
+def test_report_has_a_per_glyph_table_per_font():
+    name = "The letter b"
+    rep = fake_report("cmr10", {name: SIG_A}, {name: _check(name, tight=0.5, loose=1.25)})
+    rep.codes = {name: 98}
+    rep.stats = {name: phase1.OutlineStats(points=39, zero_length=1, overlapping_contours=2)}
+    rep.widths = {name: (1111.1, 1111.11), "The letter b with extras": (5.0, 5.0)}
+    other = fake_report("cmr17", {}, {})
+    text = report_markdown([rep, other])
+    table = text.split("### Per glyph: cmr10")[1].split("###")[0]
+    assert (
+        "| code | glyph | tight | loose | ref_loose | signature | zero-length "
+        "| overlapping | points | advance / TFM |"
+    ) in table
+    row = f"| 98 | {name} | 0.50 | 1.25 | 1.00 | {signature_hash(SIG_A)} | 1 | 2 | 39 | 1111 / 1111 |"
+    assert row in table
+    assert "with extras" not in table  # scope glyphs only
+    assert "### Per glyph: cmr17" in text
 
 
 def test_report_lists_reference_gaps_with_their_exceptions():

@@ -15,6 +15,8 @@ ALLOWED_FLIPS), or, with --sweep, if no (k, m) meets TIGHT_UNITS.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import re
 import statistics
@@ -93,6 +95,7 @@ class FontReport:
     codes: dict[str, int] = field(default_factory=dict)  # in scope, by name
     # every glyph in the UFO, by name: (advance, METAFONT's TFM width), units
     widths: dict[str, tuple[float, float]] = field(default_factory=dict)
+    stats: dict[str, OutlineStats] = field(default_factory=dict)  # in scope, by name
 
 
 def outline_stats(out: Outline) -> OutlineStats:
@@ -131,6 +134,14 @@ def metrics_mismatches(rep: FontReport) -> list[tuple[str, int, int]]:
         for name, (advance, width) in sorted(rep.widths.items())
         if not (np.isfinite(width) and round(advance) == round(width))
     ]
+
+
+def signature_hash(signature: tuple) -> str:
+    """8 hex digits of a stored signature (FontReport.signatures: structure,
+    with each element's src, and direction): equal hashes in two fonts mean
+    no flip between them."""
+    text = json.dumps(signature, default=lambda v: v.item())  # numpy scalars
+    return hashlib.sha1(text.encode()).hexdigest()[:8]
 
 
 def _signature(out: Outline) -> tuple:
@@ -226,7 +237,7 @@ def check_font(
         results = list(pool.map(_glyph_job, jobs))
     outlines, checks, signatures, errors = [], {}, {}, {}
     zero = overlapping = points = 0
-    crossing, spots, codes, widths = {}, {}, {}, {}
+    crossing, spots, codes, widths, per_glyph = {}, {}, {}, {}, {}
     for ch, (out, check, stats, error, spot) in zip(chars, results):
         if error:
             errors[ch.name] = error
@@ -243,6 +254,7 @@ def check_font(
             checks[ch.name] = check
             codes[ch.name] = ch.code
         if stats is not None:
+            per_glyph[ch.name] = stats
             zero += stats.zero_length
             overlapping += stats.overlapping_contours
             points += stats.points
@@ -267,6 +279,7 @@ def check_font(
         gap_spots=spots,
         codes=codes,
         widths=widths,
+        stats=per_glyph,
     )
 
 
@@ -360,7 +373,8 @@ def _why(c: GlyphCheck) -> str:
 
 def _loose_only(c: GlyphCheck) -> bool:
     """Failing on the loose distance alone, the outline exactly as far from
-    METAFONT's bitmap as the logged paint (Ruling 23: awaiting Task 12)."""
+    METAFONT's bitmap as the logged paint: a reference gap that no
+    LOOSE_EXCEPTIONS entry allows (notes/phase1-floor-ceiling.md §4)."""
     return (
         not c.ok
         and not c.loose_ok
@@ -511,7 +525,7 @@ def report_markdown(
         ] or ["None."]
         lines += [
             "",
-            "### Failing glyphs: loose only (awaiting Task 12 audit)",
+            "### Failing glyphs: loose only, not in LOOSE_EXCEPTIONS",
             "",
             "Every other check passes. `engine = ref_loose` means the outline is as "
             "far from METAFONT's bitmap as the logged MetaPost paint it follows; "
@@ -620,7 +634,52 @@ def report_markdown(
             for f, code, allowed, why in exceptions
         ] or ["None."]
         lines.append("")
+        lines += _per_glyph_markdown(reports)
     return "\n".join(lines)
+
+
+def _per_glyph_markdown(reports: list[FontReport]) -> list[str]:
+    """One table per font: every scope glyph, by code (spec §5, §6)."""
+    lines = [
+        "## Per glyph",
+        "",
+        "Distances in units (UPM 2000): tight against the logged MetaPost paint, "
+        "loose against METAFONT's GF, ref_loose the paint against the GF. "
+        "Signature: `signature_hash`, 8 hex digits of the structure (pieces, "
+        "contours, each element's kind, source segment or knot and cubic count) "
+        "and direction; equal in two fonts means no flip. Zero-length cubics, "
+        "overlapping contours and points (on- and off-curve) are as written to "
+        "the UFO. Advance / TFM: the advance and METAFONT's TFM width, rounded.",
+        "",
+    ]
+    for r in reports:
+        lines += [
+            f"### Per glyph: {r.font}",
+            "",
+            "| code | glyph | tight | loose | ref_loose | signature | zero-length "
+            "| overlapping | points | advance / TFM |",
+            "|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for name, c in sorted(r.checks.items(), key=lambda nc: r.codes.get(nc[0], -1)):
+            s = r.stats.get(name)
+            sig = signature_hash(r.signatures[name]) if name in r.signatures else "–"
+            advance, width = r.widths.get(name, (float("nan"), float("nan")))
+            metrics = (
+                f"{round(advance)} / {round(width)}"
+                if np.isfinite(advance) and np.isfinite(width)
+                else "–"
+            )
+            counts = (
+                f"{s.zero_length} | {s.overlapping_contours} | {s.points}"
+                if s
+                else "– | – | –"
+            )
+            lines.append(
+                f"| {r.codes.get(name, '–')} | {name} | {c.tight:.2f} | {c.loose:.2f} "
+                f"| {c.ref_loose:.2f} | {sig} | {counts} | {metrics} |"
+            )
+        lines.append("")
+    return lines
 
 
 def _failures(
