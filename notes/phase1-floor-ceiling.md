@@ -57,8 +57,10 @@ Summary: of the 16 sites, 10 run in the four fonts. Three are marked for
 the structure scan: `change_width` (cmbase.mf:502), a branch whose outcome
 already differs between masters, and the W and w floors (romanu.mf:612,
 romanl.mf:683). The floors reach a knot count only when notch_cut is below
-the glyph height. Every other site changes a size or a position by at most
-one MetaPost pixel.
+the glyph height. Every other site changes a size or a position. Most move
+it by at most one MetaPost pixel; `2ceiling` at cmbase.mf:303 rounds the
+spread up to an even number of pixels, so it can move it by up to two
+(measured: +6.07 units, 1.5 MP px, in cmr10; +8.32 units in cmr5).
 
 "Drop" cannot mean editing `sources/knuth/`. There are three ways to do it
 in Phase 2, none tried here:
@@ -81,11 +83,12 @@ pixel quantity. Task 2 found the first few (notes/phase1-resolution.md).
 To keep them out of §1's site count, the sites below are written as
 `file.mf` and a line number.
 
-**The search.** The 14 files in scope were searched with comments
-(`%` to end of line) removed. With `N = (\d+(\.\d+)?|\.\d+)` and `T =
-(?![\w#\[(./\d])`, so that the literal is not a coefficient (`.5u`,
-`2vair`), a sharp value, a mediation, a call, a fraction or part of a
-longer number, there are four patterns:
+**The search** is `python -m tools.check.pixel_literals` (`--list` prints
+every hit with its category). It reads the 14 files in scope with comments
+(`%` to the end of the line, outside strings) removed. With `N =
+(\d+(\.\d+)?|\.\d+)` and `T = (?![\w#\[(./\d])`, so that the literal is
+not a coefficient (`.5u`, `2vair`), a sharp value, a mediation, a call, a
+fraction or part of a longer number, there are four patterns:
 
 1. a signed literal, `[+-]\s*N T` (for example `h+1`, `-.9`, `+.5`);
 2. a literal followed by a sign, `(?<![\w.#'\])@$])N\s*[+-]` (for
@@ -93,29 +96,42 @@ longer number, there are four patterns:
 3. a comparison with a literal, `[<>]=?\s*N T`;
 4. the same with the literal first, `(?<![\w.#'\])@$])N\s*[<>]`.
 
-The patterns found 345 hits. `eps` (0.00049 px) does not match, and was
-left out on purpose. Every hit is either a row in this table or §1 (162),
-or one of these exclusions:
+The patterns find 350 literals (379 pattern matches: a literal that two
+patterns find, such as the `1` of `+.5u+1<=`, counts once). `eps` (0.00049
+px) does not match, and was left out on purpose. Each literal goes to the
+first of these categories that it fits, in this order, and none is left
+over (`tests/test_floor_ceiling_audit.py` checks both, and these counts):
 
-- 114: a pen angle in degrees, the second argument of `pos`/`penpos`
-  (`,-90)`, `,-180)` and the like);
-- 29: an angle in degrees elsewhere (`angle(…)±90`, `theta±90`,
-  `rotated (angle(…)-90)`, `theta=90-angle(…)`, romanl.mf:108's `>75`);
-- 10: a test against 0, which is a sign and not a pixel threshold (`if
-  jut<0`, `if dish>0`, `if y_<0`, `if charic<0`, `if b<=0`, romanl.mf:606);
-- 9: cmbase.mf:316–430, the math delimiter macros (`left_paren` …
-  `big_sqrt`), which no program in scope calls;
-- 7: proof marks (cmbase.mf:605–616, `makebox`/`maketicks`), which run
-  only with `proofing>0`;
-- 7: `ligs` level tests (roman.mf:6, 23–25; accent.mf `iff ligs>0`);
-- 4: loop bounds and label lists (punct.mf:134, 140);
-- 2: dimensionless ratios (cmbase.mf:234 `1+gamma_*gamma_`,
-  romand.mf:279 `superness-.5`);
-- 1: a sharp (pt) value (romsub.mf:20, `+.5 … flare#`, an italic
-  correction).
+- 160: a pen angle in degrees: the second argument of `pos`/`penpos`
+- 15: an angle in degrees elsewhere (`theta`, `angle`, `rotated`, `direction`)
+- 135: a row of the §1 or §2 table
+- 7: proof marks, cmbase.mf:605–616 (`makebox`/`maketicks`), run only with `proofing>0`
+- 7: a `ligs` level test
+- 11: a test against 0, a sign and not a pixel threshold
+- 8: cmbase.mf:316–430, the math delimiter macros, which no program in scope calls
+- 4: a loop bound or a label list
+- 2: a dimensionless ratio (`gamma_`, `superness`)
+- 1: a sharp (pt) value
 
-The rows below are therefore every pixel-literal hit of these patterns.
-Sans-only and monospace-only branches are included and marked "keep".
+Examples. Pen angles: `,-90)`, `,-180)`, `,-100)`, `theta+90)` and
+`angle(z2-z1)+90)` as the second argument. Other angles: `theta=angle(…)+90`,
+`theta_:=angle(…)-90`, `rotated (angle(…)-90)`, `theta=90-angle(…)` and
+romanl.mf:108's `>75`. Tests against 0: `if jut<0`, `if dish>0`, `if y_<0`,
+`if charic<0`, `if b<=0`, romanl.mf:606. `ligs`: roman.mf:6, 23–25 and
+accent.mf's `iff ligs>0`. Loops and labels: punct.mf:134, 140. Ratios:
+cmbase.mf:234 `1+gamma_*gamma_`, romand.mf:279 `superness-.5`. Sharp:
+romsub.mf:20, `+.5 … flare#`, an italic correction. A row is a line that a
+§1 or §2 row names (`pixel_literals.audit_rows`); the two hits of
+cmbase.mf:605, a §1 site in `makebox`, count as a row, so proof marks have
+7 of the 9 hits in 605–616. Angles are tried first, so a pen angle on a
+row's line is not counted as the row.
+
+One §2 row is not a hit: the W and w notch jogs (romanu.mf 617–624,
+romanl.mf 688–695) are `+.5left`, a coefficient of a direction, which the
+patterns leave out. It was found by reading the notch branches.
+
+The rows below therefore hold every pixel literal the patterns find, and
+the notch jogs. Sans-only and monospace-only branches are included and marked "keep".
 
 Recommendations: **scale** means k pixels of the 2000 px/em reference
 (k units at UPM 2000), which matches the loose reference and keeps every
@@ -256,11 +272,60 @@ that folder.
 | cmr5 | S (83) | 8.00 | romanu.mf:510 `±1` | 1.00 |
 | cmr5 | W (87) | 10.00 | romanu.mf:612 `floor` (the notch jogs at 617–624: no change) | 1.41 |
 | cmr5 | c, e (99, 101) | 7.00, 6.32 | romanl.mf:97, 158 `-.9` | 2.00, 1.41 |
-| cmr5 | f (102) | 7.00 | romanl.mf:187 `-1` | 4.47 (rest elsewhere, under 6) |
+| cmr5 | f (102) | 7.00 | romanl.mf:187 `-1` | 4.47; with romanl.mf:183's `+.5` (the bulb) as well, 1.41 |
 | cmr5 | g (103) | 8.00 | romanl.mf:226 `-1` | 1.41 |
-| cmr5 | i (105) | 9.22 | romanl.mf:306 `+1` | 5.83 (rest at the dot's side, under 6) |
+| cmr5 | i (105) | 9.22 | romanl.mf:306 `+1` | 5.83; with `change_width` (cmbase.mf:502–503) a no-op as well, 2.00 |
 | cmr5 | j (106) | 9.00 | romanl.mf:331 `floor` and :325 `+1` | 1.00 (the floor alone: 8.00, then the dot is worst) |
 | cmr5 | 4 (52) | 7.07 | romand.mf:121 `+1` | 1.00 |
+
+The two residuals are the same kind of site. f's is the bulb's rounding
+aid `+.5` (romanl.mf:183), which in MetaPost moves the bulb half a pixel.
+i's is `change_width`, which narrows i's `w` by one MetaPost pixel (§1):
+everything placed from `w` moves half a pixel, about 4 units of outline at
+cmr5, the dot and stem included, not only the advance.
+
+### The patch runs, recorded
+
+Each run copies `sources/knuth/` to a scratch directory, replaces text in
+the copy (never in `sources/knuth/`), runs `tools.mfrun.run.run_mp` on the
+copy (its `KNUTH` pointed there) and on the original, and measures
+ref_loose, the logged paint against `reference/<font>/<font>.gf` at 1 px
+per unit (`compare.boundary_distance` of `paint` and the GF bitmap, as
+`check_glyph` does). `f` is one reference pixel in MetaPost pixels,
+49.8 · design size / 2000: 0.249 at 10 pt, 0.1245 at 5 pt. A replacement
+turns a literal of k pixels into k·f, and drops a `floor`/`ceiling`. Rerun
+on 2026-12-25; every value matched the table above.
+
+| run | font, glyphs (ref_loose before → after) | file:line | text | replaced by |
+|---|---|---|---|---|
+| bulb | cmr10 a 8.00 → 2.00, c 7.62 → 1.41 (æ unchanged, 8.00); cmr5 c 7.00 → 2.00, e 6.32 → 1.41 | romanl.mf:20 | `y1=min(bh+.5flare+2vair+2,` | `y1=min(bh+.5flare+2vair+2*f,` |
+| | | romanl.mf:94 | `y1=min(bar_height+.5flare+2vair'+2,` | `…+2vair'+2*f,` |
+| | | romanl.mf:97, 158 | `.5bar_height-.9)` | `.5bar_height-.9*f)` |
+| ae | cmr10 æ 8.00 → 3.00 | romspl.mf:113 | `y1=min(bar_height+.5flare+2vair+2,` | `…+2vair+2*f,` |
+| B | cmr10 B 10.00 → 2.00; cmb10 B 10.00 → 2.00; cmr5 B 24.02 → 1.00 | romanu.mf:47 | `middle_weight=.6vair+.5;` | `middle_weight=.6vair+.5*f;` |
+| excl | cmr5 ¡ ¿ ! ? 7.62 → 1.00 each | punct.mf:20 | `bot y2=.25[top y4r,x_height]+1;` | `…+f;` |
+| | | punct.mf:36 | `top y2=.25[bot y4l,h-x_height]-1;` | `…-f;` |
+| | | romanp.mf:91 | `bot y6=1+.25[top y8r,x_height];` | `bot y6=f+.25[…];` |
+| | | romanp.mf:112 | `top y6=.25[bot y8l,h-x_height]-1;` | `…-f;` |
+| hash | cmr5 # 6.40 → 4.47 | punct.mf:58–61 | `+.5),y1)--(good.x(x15-.5)` and the same for x36, x27, x48 | `+.5*f),y1)--(good.x(x15-.5*f)` … |
+| hash2 | cmr5 # 6.40 → 1.41 | as hash, and cmbase.mf:303 | `spread:=2ceiling(spread#*hppp/2)+eps;` | `spread:=spread#*hppp+eps;` |
+| brackets | cmr5 [ 7.00 → 1.00, ] 7.00 → 0.00 | punct.mf:252 | `hround(2.5u-.5side_thickness)-1-eps` | `…-f-eps` |
+| | | punct.mf:256 | `ceiling(w-.4u)+eps` | `(w-.4u)+eps` |
+| | | punct.mf:271 | `hround(w-2.5u+.5side_thickness)+1+eps` | `…+f+eps` |
+| | | punct.mf:275 | `floor .4u-eps` | `.4u-eps` |
+| G | cmr5 G 7.00 → 1.00 | romanu.mf:174 | `y0=good.y(.1[bar_height,x_height]+1)` | `…+f)` |
+| S | cmr5 S 8.00 → 1.00 | romanu.mf:510 | `bot y1=vround 2/3h+1; top y8=vround 1/3h-1;` | `…+f; …-f;` |
+| Wfloor | cmr5 W 10.00 → 1.41 | romanu.mf:612 | `x4l-x1l=floor(x4l-x1l+.5(x5r+mid_corr-x4r));` | `x4l-x1l=(x4l-x1l+.5(x5r+mid_corr-x4r));` |
+| Wnotch | cmr5 W 10.00 → 10.00 | romanu.mf:617, 618, 620, 621, 623, 624 | `(x45,upper_notch)+.5left{up}` and the five like it | `+.5*f*left{up}` … |
+| fbar | cmr5 f 7.00 → 4.47 | romanl.mf:187 | `lft x3=hround .5u-1;` | `…-f;` |
+| fbar183 | cmr5 f 7.00 → 1.41 | as fbar, and romanl.mf:183 | `lft x2l=hround(w-.75u+.5) fi;` | `…+.5*f) fi;` |
+| gloop | cmr5 g 8.00 → 1.41 | romanl.mf:226 | `bot y13r=-d-oo-1;` | `…-f;` |
+| idot | cmr5 i 9.22 → 5.83 | romanl.mf:306, 325 | `top y4r=h+1;` | `top y4r=h+f;` |
+| idotcw | cmr5 i 9.22 → 2.00 | as idot, and cmbase.mf:503 | ` else: w:=w-1; r:=r-1; fi fi enddef;` | ` else: fi fi enddef;` |
+| jfloor | cmr5 j 9.00 → 8.00 | romanl.mf:331 | `rt x7l=floor .75u fi` | `rt x7l=.75u fi` |
+| jboth | cmr5 j 9.00 → 1.00 | as jfloor, and romanl.mf:306, 325 | `top y4r=h+1;` | `top y4r=h+f;` |
+| four | cmr5 4 7.07 → 1.00 | romand.mf:121 | `5/18[slab,h-light_stem]+1` | `…+f` |
+| rbulb | cmr5 r 5.10 → 3.16 | romanl.mf:519 | `rt x5r=hround(w-.5u+.5);` | `…+.5*f);` |
 
 ### The gaps, grouped by cause
 
