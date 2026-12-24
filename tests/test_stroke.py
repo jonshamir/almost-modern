@@ -119,6 +119,58 @@ def test_split_on_a_cusp_leaves_no_gap():
     assert sig(p) == [(("seg", 2), ("cap", 2), ("seg", 2), ("cap", 2))]
 
 
+def square_with_top_segment(*controls):
+    """The 100 square with one more cubic in its top edge, from (50, 100)."""
+    short = np.array(controls, float)
+    end = tuple(short[-1])
+    segs = polygon_segs([(0, 0), (100, 0), (100, 100), (50, 100), end, (0, 100)])
+    segs[3] = short
+    return segs
+
+
+def top_line(length):
+    return square_with_top_segment(*line_segs(50, 100, 50 - length, 100)[0])
+
+
+@pytest.mark.parametrize(
+    "segs, k",
+    [
+        (top_line(0.0015), 2),
+        (top_line(0.003), 4),
+        # under TINY and pointing backwards: it has no direction of its own
+        (top_line(-1e-7), 2),
+        # under TINY, but its derivative is over it, and points backwards
+        (
+            square_with_top_segment(
+                (50, 100), (50.0009, 100), (50.0009, 100), (49.9999999, 100)
+            ),
+            2,
+        ),
+    ],
+)
+def test_short_segment_is_offset_to_its_own_side(segs, k):
+    p = chained(filldraw_piece(segs, 5.0, k, 2, 0, "filldraw"))
+    assert sig(p) == sig(filldraw_piece(top_line(10), 5.0, k, 2, 0, "filldraw"))
+    assert p.contours[0].area() == pytest.approx(
+        100 * 100 + 4 * 100 * 5 + np.pi * 25, rel=1e-3
+    )
+    top = p.contours[0].elements[6]  # segment 3's offset
+    assert (top.kind, top.src) == ("seg", 3)
+    np.testing.assert_allclose(top.segs[..., 1], 105, atol=1e-6)
+
+
+def test_draw_of_a_short_line_keeps_its_dot():
+    p = chained(draw_piece(line_segs(7, 7, 7, 7 - 0.0015), 5.0, 2, 2, 0, "draw"))
+    assert p.contours[0].area() == pytest.approx(np.pi * 25, rel=1e-2)
+
+
+def test_null_pen_draw_keeps_structure():
+    segs = polygon_segs([(0, 0), (60, 0), (60, 60)])[:2]
+    a = chained(draw_piece(segs, 5.0, 2, 2, 0, "draw", cyclic=False))
+    b = chained(draw_piece(segs, 0.0, 2, 2, 0, "draw", cyclic=False))
+    assert sig(a) == sig(b)
+
+
 def test_concave_corner_does_not_punch_a_hole():
     segs = l_shape_segs()  # one concave knot
     assert concave_knots(segs) == [3]
@@ -132,7 +184,7 @@ def test_concave_corner_does_not_punch_a_hole():
 
 
 def test_outline_signature_and_polygons():
-    out = Outline(0, "o", 100.0, [fill_piece(square_segs(10), 2, "fill")])
+    out = Outline(0, "o", 100.0, [chained(fill_piece(square_segs(10), 2, "fill"))])
     assert out.signature() == ((2, ((("seg", 1),) * 4,)),)
     (poly,) = out.polygons(steps=4)
     assert poly.shape == (17, 2)

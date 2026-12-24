@@ -20,17 +20,25 @@ def _orientation(segs: Segs) -> int:
     return -1 if Contour([Element("seg", 0, segs)]).area() < 0 else 1
 
 
+def _has_direction(s: np.ndarray) -> bool:
+    """Whether a cubic reaches more than TINY from both its ends.
+
+    The same answer for the cubic reversed.
+    """
+    return all(np.hypot(*(s - end).T).max() > TINY for end in (s[0], s[3]))
+
+
 def _directions(
     segs: Segs, cyclic: bool, default: tuple[float, float] = (1.0, 0.0)
 ) -> list[np.ndarray | None]:
-    """For each segment of zero length, the direction of travel it inherits.
+    """For each segment too short to have one, the direction of travel it inherits.
 
     That is the end tangent of the last segment before it that has one (on an
     open path's first segments, the start tangent of the first one after), so
     the whole turn falls on the knot that follows. None for other segments.
     If no segment has a direction, all get `default`.
     """
-    real = [np.hypot(*(s - s[0]).T).max() > TINY for s in segs]
+    real = [_has_direction(s) for s in segs]
     n = len(segs)
     out: list[np.ndarray | None] = [None] * n
     for i in range(n):
@@ -82,6 +90,13 @@ def _close_gaps(segs: Segs) -> Segs:
     return segs
 
 
+def _translate(s: np.ndarray, d: np.ndarray, r: float, k: int) -> Segs:
+    """The chord of `s`, moved by r to the right of d, in k equal straight cubics."""
+    along = np.linspace(0, 1, 3 * k + 1)[:, None]
+    p = (1 - along) * s[0] + along * s[3] + r * np.array((d[1], -d[0]))
+    return np.array([p[3 * i : 3 * i + 4] for i in range(k)])
+
+
 def _offsets(
     segs: Segs,
     r: float,
@@ -89,9 +104,17 @@ def _offsets(
     cyclic: bool,
     default: tuple[float, float] = (1.0, 0.0),
 ) -> list[Segs]:
-    """Each segment offset by r to the right of travel (left if r < 0)."""
+    """Each segment offset by r to the right of travel (left if r < 0).
+
+    A segment with an inherited direction is only moved aside, so its own
+    tangents, which are noise at that size, play no part.
+    """
     return [
-        _close_gaps(fit_offset(s, r, k, d))
+        # fit_offset's parts can be shorter than TINY: they need the whole
+        # segment's direction to fall back on
+        _close_gaps(fit_offset(s, r, k, unit_tangent(s, 0.0)))
+        if d is None
+        else _translate(s, d, r, k)
         for s, d in zip(segs, _directions(segs, cyclic, default))
     ]
 
