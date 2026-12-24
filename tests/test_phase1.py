@@ -1,3 +1,4 @@
+import re
 import shutil
 from pathlib import Path
 
@@ -6,7 +7,8 @@ import pytest
 
 from tools.build.glyphs import PHASE1_SCOPE
 from tools.check import phase1
-from tools.check.compare import GlyphCheck
+from tools.check.compare import LOOSE_EXCEPTIONS, GlyphCheck
+from tools.check.make_reference import ROOT
 from tools.check.phase1 import (
     ALLOWED_FLIPS,
     FONTS,
@@ -23,6 +25,7 @@ from tools.check.phase1 import (
 from tools.geom.engine import EngineConfig
 from tools.geom.outline import Contour, Element, Outline, Piece
 
+DATA = ROOT / "notes" / "phase1-data.md"
 needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
 
 
@@ -236,6 +239,22 @@ def test_report_lists_reference_gaps_with_their_exceptions():
     gaps = report_markdown([rep]).split("### Reference gaps")[1].split("###")[0]
     assert "| cmr5 | 66 | The letter B | 24.02 | 24.02 | 26.02 |" in gaps
     assert "| cmr5 | 120 | The letter x | 7.50 | 7.50 | none: fails |" in gaps
+
+
+def _report_gaps(text: str) -> set[tuple[str, int]]:
+    section = text.split("### Reference gaps")[1].split("###")[0]
+    rows = re.findall(r"^\| (\w+) \| (\d+) \|", section, re.M)
+    return {(font, int(code)) for font, code in rows}
+
+
+def test_loose_exceptions_are_exactly_the_reference_gaps():
+    # the gaps measured by the last four-font run (notes/phase1-data.md), plus
+    # cmr10's ae (26), which is outside the Phase 1 scope: ref_loose 8.00
+    # (notes/phase1-floor-ceiling.md §4)
+    measured = _report_gaps(DATA.read_text()) | {("cmr10", 26)}
+    listed = {(f, code) for f, table in LOOSE_EXCEPTIONS.items() for code in table}
+    assert listed == measured
+    assert len(listed) == 23
 
 
 @tex
