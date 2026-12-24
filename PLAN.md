@@ -273,21 +273,21 @@ pushed.)
 
 Design: `docs/superpowers/specs/2026-12-24-phase1-outline-engine-design.md`.
 
-- [ ] Instrumented base that tags each piece when it is painted (operation,
+- [x] Instrumented base that tags each piece when it is painted (operation,
       paint order, ordinal per glyph; `erase` and `unfill` kept apart); log
       format; Python reader.
-- [ ] Explain Phase 0's open differences before building on the logger:
+- [x] Explain Phase 0's open differences before building on the logger:
       cmcsc10's `J` (1.8% of its ink away from edges), cmti10's slivers along
       slanted curves, and cmsl10's `h` (56 px), which feeds the roman slant
       axis. Compare at two resolutions: rounding effects shrink relative to
       the em as resolution grows, logger bugs do not.
-- [ ] Stroke expansion and curve fitting with fixed segment counts; null pens
+- [x] Stroke expansion and curve fitting with fixed segment counts; null pens
       as zero-radius circles; a concave-corner test.
-- [ ] Negative paint: holes, single-piece trims, and dish serifs as per-piece
+- [x] Negative paint: holes, single-piece trims, and dish serifs as per-piece
       trims along the base edge (section 5).
 - [x] Audit the `floor`/`ceiling` sites in the programs in scope.
-- [ ] Static check: one master at cmr10, against both references (section 8).
-- [ ] Extend to all of cmr10's glyphs, then to cmb10 and cmr5/cmr17.
+- [x] Static check: one master at cmr10, against both references (section 8).
+- [x] Extend to all of cmr10's glyphs, then to cmb10 and cmr5/cmr17.
 
 **Done when** a–z, A–Z, digits and punctuation at cmr10, cmb10, cmr5 and cmr17
 meet both anchor tolerances, with no reference feature missing, and with
@@ -313,6 +313,17 @@ construction arrives in Phase 2.
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
       build could use 1000.
 - [ ] Decide extrapolation ranges by eye.
+- [ ] Rulings 26–27 pass: zero or scale the pixel constants and floors in the
+      overlay (keep/zero/scale per `notes/phase1-floor-ceiling.md` §1–§2),
+      restore w = charwd, then drop `LOOSE_EXCEPTIONS`.
+- [ ] Structure scan of the three flagged sites: `cmbase.mf:502`
+      (`change_width` parity), `romanu.mf:612`, `romanl.mf:683`
+      (`notes/phase1-floor-ceiling.md` §1).
+- [ ] Choose each piece's direction across masters: `Contour.reversed` can
+      differ between fonts (cmr against cmss/cmtt; `notes/phase1-data.md`).
+- [ ] Crossing strokes: take the union of crossing segments over all
+      masters; the NEAR = 1 unit rule clears Q's near-knot hit by only 1.2
+      units (Task 11 report, Rulings 19–23).
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
 WOFF2 size budget you set here.
