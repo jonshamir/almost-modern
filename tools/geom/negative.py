@@ -15,6 +15,8 @@ source segment i and its cubics run against the source.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
 from tools.geom.bezier import (
@@ -43,9 +45,7 @@ SNAP = 0.05  # units of arc length; a transition this near an intersect() hit is
 INSIDE_STEPS = 256  # chords per cubic when testing points against a path
 TABLE_STEPS = 64  # chords per cubic in arc length tables
 FIT_STEPS = 16  # samples when one cubic is fitted over two of an element's
-SAME_Y = 1e-6  # units; knots this close in y share a chord (dishes)
 CORNER = 1e-3  # radians; a sharper turn of the cutter at a knot is a corner
-STRAIGHT = 1e-3  # units; controls this close to a cubic's chord leave it straight
 
 
 class CutError(ValueError):
@@ -84,36 +84,6 @@ def add_hole(piece: Piece, neg: Segs) -> None:
     if hole.area() * piece.contours[0].area() > 0:
         hole = hole.turned()
     piece.contours.append(hole)
-
-
-def _straight(s: np.ndarray) -> bool:
-    """Whether a cubic's controls lie on the line through its ends."""
-    chord = s[3] - s[0]
-    length = np.hypot(*chord)
-    if length <= TINY:
-        return bool(np.hypot(*(s - s[0]).T).max() <= STRAIGHT)
-    normal = np.array((-chord[1], chord[0])) / length
-    return bool(np.abs((s[1:3] - s[0]) @ normal).max() <= STRAIGHT)
-
-
-def looks_like_dish(segs: Segs) -> bool:
-    """Whether a path is a dish serif's lens (provisional; Task 8's as_dish).
-
-    A cyclic path of 3 segments, two of whose knots share a y within SAME_Y
-    and are joined by a straight segment (the chord), the third knot off the
-    chord. Knot order is not assumed. The way back over the third knot must
-    bend: Δ's counter is a triangle on a horizontal base, a hole, not a dish.
-    """
-    if len(segs) != 3 or not np.allclose(segs[-1, 3], segs[0, 0]):
-        return False
-    for i, s in enumerate(segs):
-        y = s[0, 1]
-        chord = abs(s[3, 1] - y) <= SAME_Y and np.all(abs(s[1:3, 1] - y) <= SAME_Y)
-        off = abs(segs[(i + 1) % 3, 3, 1] - y) > SAME_Y
-        bent = not all(_straight(segs[(i + d) % 3]) for d in (1, 2))
-        if chord and abs(s[3, 0] - s[0, 0]) > SAME_Y and off and bent:
-            return True
-    return False
 
 
 # --- paths as functions of arc length ---------------------------------------
@@ -178,6 +148,42 @@ class _Path:
         return j + float(u[0])
 
 
+def flips_along(
+    path: _Path, inside: Callable[[np.ndarray], np.ndarray]
+) -> tuple[list[tuple[float, bool]], bool]:
+    """Where a closed path passes into or out of a region, and whether all of
+    it lies inside.
+
+    Each flip is (arc length, inside before it). A point of the path counts as
+    in the region if the point SIDE to its left (the ink side) is:
+    inside(points) says which are. The path is sampled at most SPACING apart
+    (at least 1024 times) and each change bisected to fp precision.
+    """
+
+    def side(s: np.ndarray) -> np.ndarray:
+        s = np.atleast_1d(s)
+        return inside(path.points(s) + SIDE * path.left(s))
+
+    count = max(1024, int(np.ceil(path.length / SPACING)))
+    step = path.length / count
+    s = np.arange(count) * step
+    state = side(s)
+    flips = np.flatnonzero(state != np.roll(state, -1))
+    if not flips.size:
+        return [], bool(state[0])
+    out = []
+    for k in flips:
+        lo, hi, before = s[k], s[k] + step, bool(state[k])
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            if side(mid)[0] == before:
+                lo = mid
+            else:
+                hi = mid
+        out.append(((lo + hi) / 2, before))
+    return out, False
+
+
 def _transitions(
     contour: Contour, cutter: Segs
 ) -> tuple[list[tuple[float, float, bool]], bool]:
@@ -198,29 +204,16 @@ def _transitions(
     path, knife = _Path(segs), _Path(cutter)
     poly = flatten(cutter, INSIDE_STEPS)
 
-    def inside(s: np.ndarray) -> np.ndarray:
-        s = np.atleast_1d(s)
-        return _winding(poly, path.points(s) + SIDE * path.left(s)) != 0
+    def inside(pts: np.ndarray) -> np.ndarray:
+        return _winding(poly, pts) != 0
 
-    count = max(1024, int(np.ceil(path.length / SPACING)))
-    step = path.length / count
-    s = np.arange(count) * step
-    side = inside(s)
-    flips = np.flatnonzero(side != np.roll(side, -1))
-    if not flips.size:
-        return [], bool(side[0])
+    flips, all_inside = flips_along(path, inside)
+    if not flips:
+        return [], all_inside
     hits = [(i + ta, j + tb) for i, ta, j, tb in intersect(segs, cutter)]
     hit_s = np.array([path.length_at(g) for g, _ in hits])
     out = []
-    for k in flips:
-        lo, hi, before = s[k], s[k] + step, side[k]
-        for _ in range(60):
-            mid = (lo + hi) / 2
-            if inside(mid)[0] == before:
-                lo = mid
-            else:
-                hi = mid
-        at = (lo + hi) / 2
+    for at, before in flips:
         if len(hits):
             gap = np.abs((hit_s - at + path.length / 2) % path.length - path.length / 2)
             best = int(np.argmin(gap))
@@ -462,6 +455,28 @@ def _cut(
         raise CutError("cannot tell which stretch of the cutter is inside")
     span = ahead if forward > backward else -behind
 
+    return splice(
+        contour,
+        g_enter,
+        g_leave,
+        lambda p0, p1: _stretch(knife, k_enter, span, p0, p1, n),
+    )
+
+
+def splice(
+    contour: Contour,
+    g_enter: float,
+    g_leave: float,
+    part: Callable[[np.ndarray, np.ndarray], Segs],
+) -> Contour:
+    """The contour with its stretch from g_enter forward to g_leave (contour
+    parameters) replaced by one `cut` element, part(p_enter, p_leave).
+
+    Elements wholly in the stretch go; the two elements it ends in are
+    truncated there, each keeping its cubic count; the cut element goes in
+    between. Element order and the contour's orientation are kept, so the
+    structure depends only on which elements the stretch removes.
+    """
     e_leave, u_leave = _locate(contour, g_leave)
     e_enter, u_enter = _locate(contour, g_enter)
     els = contour.elements
@@ -475,7 +490,7 @@ def _cut(
     p_leave = _element_point(els[e_leave].segs, u_leave)
     p_enter = _element_point(els[e_enter].segs, u_enter)
 
-    knife_part = Element("cut", -1, _stretch(knife, k_enter, span, p_enter, p_leave, n))
+    knife_part = Element("cut", -1, part(p_enter, p_leave))
 
     def whole(i: int) -> Element:
         return els[i]

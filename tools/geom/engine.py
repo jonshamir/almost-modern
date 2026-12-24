@@ -11,8 +11,14 @@ overlaps: as a hole in a piece that contains it, else as a cut. An unfill
 inside one piece that overlaps others is left unresolved ("unfill-multi"): it
 subtracts one, so ink would remain where pieces overlap. (A ∪ B) − N =
 (A − N) ∪ (B − N) for pieces painted before N; pieces painted after it are left
-alone. Cuts that fail are listed in Outline.unresolved and leave their piece
-uncut. Dish serifs are not yet applied.
+alone. A negative is taken as contained in a piece only if it crosses none of
+the piece's contours, since overlap()'s grid can miss a sliver past an edge.
+
+A dish serif's lens (dish.as_dish) cuts each earlier piece it overlaps along
+its curve (dish.dish_cut, n_dish cubics). Where that fails, the lens is applied
+as an ordinary cut and (neg, piece, "dish→cut") is listed in
+Outline.unresolved. Cuts that fail are listed there too, with their reason, and
+leave their piece uncut.
 """
 
 from __future__ import annotations
@@ -21,8 +27,9 @@ from dataclasses import dataclass
 
 from tools.check.raster import NEG_OPS, SUBTRACT_OPS, units_per_px
 from tools.geom.bezier import knots_to_segs
-from tools.geom.negative import CutError, add_hole, cut_piece, looks_like_dish, overlap
-from tools.geom.outline import Outline, Piece
+from tools.geom.dish import Lens, as_dish, dish_cut
+from tools.geom.negative import CutError, add_hole, crossings, cut_piece, overlap
+from tools.geom.outline import Contour, Outline, Piece
 from tools.geom.stroke import draw_piece, fill_piece, filldraw_piece
 from tools.mfrun.spy import Char, Item
 
@@ -55,6 +62,12 @@ def _piece(item: Item, scale: float, cfg: EngineConfig) -> Piece:
     raise NotImplementedError(f"paint op {item.op!r}")
 
 
+def _dish_cut(piece: Piece, lens: Lens, n: int) -> list[Contour]:
+    if len(piece.contours) != 1:
+        raise CutError("a dish over a piece with holes")
+    return [dish_cut(piece.contours[0], lens, n)]
+
+
 def _apply_negative(
     item: Item,
     pieces: list[Piece],
@@ -65,14 +78,15 @@ def _apply_negative(
     if item.kind != "fill" or not item.cyclic or item.pen_shape()[0] != "null":
         raise NotImplementedError(f"negative stroke: {item.op!r}")
     segs = knots_to_segs(item.knots, True, scale)
-    if looks_like_dish(segs):
-        return  # Task 8
-    # ordinals are the paint order (Ruling 5); an item logged without one (-1)
-    # falls back to log order: every piece built so far came before it
+    lens = as_dish(segs)
+    # ordinals are the paint order (Ruling 5); an item not from the log
+    # (ordinal -1) falls back to log order: every piece built so far came first
     earlier = [p for p in pieces if item.ordinal < 0 or p.ordinal < item.ordinal]
     touched = []
     for p in earlier:
         overlaps, contained = overlap(p, segs)
+        if contained and any(crossings(c, segs) for c in p.contours):
+            contained = False  # the grid missed a sliver past the piece's edge
         if overlaps:
             touched.append((p, contained))
     holes = [p for p, contained in touched if contained]
@@ -84,6 +98,12 @@ def _apply_negative(
         if contained:  # erase clears all ink under it: a hole here, cuts elsewhere
             add_hole(p, segs)
             continue
+        if lens is not None:
+            try:
+                p.contours = _dish_cut(p, lens, cfg.n_dish)
+                continue
+            except CutError:
+                unresolved.append((item.ordinal, p.ordinal, "dish→cut"))
         try:
             p.contours = cut_piece(p, segs, cfg.n_cut)
         except CutError as e:

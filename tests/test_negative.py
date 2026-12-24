@@ -11,10 +11,10 @@ from tools.geom.negative import (
     add_hole,
     cut,
     cut_piece,
-    looks_like_dish,
     overlap,
 )
 from tools.geom.stroke import fill_piece, filldraw_piece
+from tools.mfrun.analysis import _winding
 from tools.mfrun.spy import Item
 
 tex = pytest.mark.tex
@@ -28,30 +28,17 @@ def chained(contour):
     return contour
 
 
+def winding_at(polys, pts):
+    """The summed winding number of the polygons at each point."""
+    return sum(np.asarray(_winding(p, pts)) for p in polys)
+
+
 def item_of(segs, op, sign):
     """A logged fill item whose path is the closed cubics `segs`."""
     knots = [
         (tuple(s[0]), tuple(segs[i - 1][2]), tuple(s[1])) for i, s in enumerate(segs)
     ]
     return Item(kind="fill", sign=sign, cyclic=True, knots=knots, op=op)
-
-
-def lens_segs(x0, x1, depth, reverse=False):
-    """A dish: the straight chord y = 0 from x0 to x1, back over a bump of `depth`."""
-    mid = (x0 + x1) / 2
-    h = (x1 - x0) / 6
-    segs = np.array(
-        [
-            [(x0, 0), (x0 + (x1 - x0) / 3, 0), (x0 + 2 * (x1 - x0) / 3, 0), (x1, 0)],
-            [(x1, 0), (x1 - h, depth * 0.66), (mid + h, depth), (mid, depth)],
-            [(mid, depth), (mid - h, depth), (x0 + h, depth * 0.66), (x0, 0)],
-        ],
-        float,
-    )
-    if reverse:  # the same cycle the other way, from another knot
-        segs = segs[::-1, ::-1].copy()
-        segs = np.roll(segs, 1, axis=0)
-    return segs
 
 
 # --- overlap ---------------------------------------------------------------
@@ -314,34 +301,6 @@ def test_unfill_inside_one_piece_over_others_is_unresolved():
     assert [p.contours[0].area() for p in out.pieces] == pytest.approx([1e4, 3000])
 
 
-# --- dishes ----------------------------------------------------------------
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-def test_dish_is_recognised_in_either_knot_order(reverse):
-    assert looks_like_dish(lens_segs(-10, 110, 3, reverse))
-
-
-@pytest.mark.parametrize(
-    "segs",
-    [
-        square_segs(100),
-        polygon_segs([(0, 0), (100, 1), (50, 50)]),  # no two knots share a y
-        polygon_segs([(0, 0), (100, 0), (50, 80)]),  # straight sides: Δ's counter
-        np.array(  # the two knots at y = 0 are joined by a curve
-            [
-                [(0, 0), (30, -5), (70, -5), (100, 0)],
-                [(100, 0), (90, 10), (60, 20), (50, 20)],
-                [(50, 20), (40, 20), (10, 10), (0, 0)],
-            ],
-            float,
-        ),
-    ],
-)
-def test_other_paths_are_not_dishes(segs):
-    assert not looks_like_dish(segs)
-
-
 # --- engine ----------------------------------------------------------------
 
 
@@ -395,12 +354,18 @@ def test_failed_cut_is_recorded_and_leaves_the_piece_uncut():
     assert (neg, piece) == (1, 0) and "4" in reason
 
 
-def test_dish_items_are_skipped():
-    lens = item_of(lens_segs(-10, 110, 3), "erase", -1)
-    ch = char_of([square_item(0, 0, 100, "fill", y1=50), lens])
-    out = build_outline(ch)
-    assert out.pieces[0].contours[0].area() == pytest.approx(5000)
-    assert not out.unresolved
+def test_contained_by_the_grid_but_crossing_is_cut_not_a_hole():
+    # a wedge that the overlap grid finds inside the square, its tip poking
+    # 0.3 to 1.4 units past the square's right edge
+    for x1 in (100.3, 100.6, 101.0, 101.4):
+        wedge = polygon_segs([(10, 10), (95, 10), (x1, 50), (95, 90), (10, 90)])
+        ch = char_of([square_item(0, 0, 100, "fill", y1=100), item_of(wedge, "erase", -1)])
+        out = build_outline(ch, EngineConfig(n_cut=5))  # 4 corners on the cut
+        assert not out.unresolved
+        polys = [flatten(c.segs()) for c in out.pieces[0].contours]
+        outside = np.array([[100.1, 50.0], [100.25, 50.0], [x1 - 0.05, 50.0], [100.1, 49.9]])
+        assert not winding_at(polys, outside).any()  # no ink outside the square
+        assert tight_distance(ch, out) <= 2.0
 
 
 # --- glyphs (unfiltered: negatives on both sides) --------------------------
