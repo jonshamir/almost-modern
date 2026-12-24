@@ -7,6 +7,8 @@ Contours follow the source's direction.
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 
 from tools.geom.bezier import TINY, Segs, arc, fit_offset, flatten, unit_tangent
@@ -110,9 +112,9 @@ def _offsets(
     tangents, which are noise at that size, play no part.
     """
     return [
-        # fit_offset's parts can be shorter than TINY: they need the whole
-        # segment's direction to fall back on
-        _close_gaps(fit_offset(s, r, k, unit_tangent(s, 0.0)))
+        # fit_offset's parts can be shorter than TINY: they fall back on the
+        # whole segment's direction at the same place
+        _close_gaps(fit_offset(s, r, k, partial(unit_tangent, s)))
         if d is None
         else _translate(s, d, r, k)
         for s, d in zip(segs, _directions(segs, cyclic, default))

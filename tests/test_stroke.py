@@ -9,7 +9,7 @@ from tests.shapes import (
     square_segs,
 )
 from tools.check.raster import pen_cover, winding
-from tools.geom.bezier import flatten
+from tools.geom.bezier import arc, flatten
 from tools.geom.outline import Outline
 from tools.geom.stroke import concave_knots, draw_piece, fill_piece, filldraw_piece
 
@@ -162,6 +162,28 @@ def test_short_segment_is_offset_to_its_own_side(segs, k):
 def test_draw_of_a_short_line_keeps_its_dot():
     p = chained(draw_piece(line_segs(7, 7, 7, 7 - 0.0015), 5.0, 2, 2, 0, "draw"))
     assert p.contours[0].area() == pytest.approx(np.pi * 25, rel=1e-2)
+
+
+def quarter_arc(centre, radius, a0=0.0):
+    return arc(centre, radius, a0, np.pi / 2, 1)
+
+
+@pytest.mark.parametrize("radius, k", [(0.0015, 2), (0.0015, 4), (0.0015, 8), (0.003, 8)])
+def test_draw_of_a_tiny_arc_keeps_its_dot(radius, k):
+    p = chained(draw_piece(quarter_arc((7, 7), radius), 5.0, k, 2, 0, "draw"))
+    assert p.contours[0].area() == pytest.approx(np.pi * 25, rel=1e-2)
+    assert sig(p) == sig(draw_piece(quarter_arc((7, 7), 10), 5.0, k, 2, 0, "draw"))
+
+
+@pytest.mark.parametrize("k", [2, 4, 8])
+def test_draw_of_a_line_ending_in_a_tiny_arc(k):
+    def path(radius):
+        end = quarter_arc((100, radius), radius, -np.pi / 2)
+        return np.concatenate([line_segs(0, 0, 100, 0), end])
+
+    p = chained(draw_piece(path(0.0015), 5.0, k, 2, 0, "draw"))
+    assert p.contours[0].area() == pytest.approx(100 * 10 + np.pi * 25, rel=1e-3)
+    assert sig(p) == sig(draw_piece(path(10), 5.0, k, 2, 0, "draw"))
 
 
 def test_null_pen_draw_keeps_structure():

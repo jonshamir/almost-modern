@@ -7,6 +7,8 @@ never by the geometry, so that font masters stay point-compatible.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
 from tools.mfrun.analysis import _dist_to_polyline
@@ -129,7 +131,10 @@ def _nearer_params(s: np.ndarray, q: np.ndarray, u: np.ndarray) -> np.ndarray:
 
 
 def fit_offset(
-    s: np.ndarray, r: float, k: int, fallback: np.ndarray | None = None
+    s: np.ndarray,
+    r: float,
+    k: int,
+    fallback: np.ndarray | Callable[[float], np.ndarray] | None = None,
 ) -> Segs:
     """`k` cubics offset from `s` by `r` to the right of travel.
 
@@ -141,22 +146,32 @@ def fit_offset(
     lies nearest the exact offset, measured both ways, is kept: a later one can
     overshoot between the samples while fitting them better. A length comes out negative where r exceeds the radius of curvature, as the
     exact offset runs backwards there. `fallback` is the direction of travel
-    to assume if `s` is a single point.
+    to assume where a piece is too short to have one: a single direction (if
+    `s` is a single point, say), or a function of the parameter of `s`.
     """
     out = np.empty((k, 4, 2))
     for i in range(k):
         part = subseg(s, i / k, (i + 1) / k)
-        d0 = unit_tangent(part, 0.0, fallback)
-        d1 = unit_tangent(part, 1.0, fallback)
+        if callable(fallback):
+            at0, at1 = fallback(i / k), fallback((i + 1) / k)
+        else:
+            at0 = at1 = fallback
+        d0 = unit_tangent(part, 0.0, at0)
+        d1 = unit_tangent(part, 1.0, at1)
+
+        def direction(t: float) -> np.ndarray:
+            """Of travel at t on the part."""
+            spare = fallback((i + t) / k) if callable(fallback) else d0
+            return unit_tangent(part, t, spare)
 
         def offset(t: float, d: np.ndarray) -> np.ndarray:
             return point(part, t) + r * np.array((d[1], -d[0]))
 
         q0, q3 = offset(0.0, d0), offset(1.0, d1)
         inner = np.linspace(0, 1, FIT_SAMPLES + 2)[1:-1]
-        q = np.array([offset(t, unit_tangent(part, t, d0)) for t in inner])
+        q = np.array([offset(t, direction(t)) for t in inner])
         dense = np.linspace(0, 1, CHECK_SAMPLES)
-        exact = np.array([offset(t, unit_tangent(part, t, d0)) for t in dense])
+        exact = np.array([offset(t, direction(t)) for t in dense])
         best_error = np.inf
         u = _chord_params(np.vstack([q0, q, q3]))[1:-1]
         for solve in range(OFFSET_SOLVES):
