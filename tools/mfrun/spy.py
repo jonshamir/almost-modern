@@ -17,6 +17,8 @@ class Item:
     cyclic: bool
     knots: list[Knot] = field(default_factory=list)
     pen: list[Knot] = field(default_factory=list)
+    op: str = ""  # the METAFONT command that painted it, "" if not logged
+    ordinal: int = -1  # position in the character's paint log, -1 if not logged
 
     def bbox(self) -> tuple[float, float, float, float]:
         """Box around all points and control points (contains the curve)."""

@@ -32,7 +32,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install "fonttools>=4.50" "numpy>=1.26" "pytest>=8"
+        run: pip install "fonttools>=4.50" "numpy>=1.26" "scipy>=1.13" "ufoLib2>=0.16" "pytest>=8"
 
       - name: Tests
         run: pytest -q
