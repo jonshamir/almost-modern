@@ -1,0 +1,506 @@
+"""Phase 1's check: the outline engine at cmr10, cmb10, cmr5 and cmr17.
+
+Every character of each font goes into a UFO; the Phase 1 scope gets every
+check of tools.check.compare, and its structure is compared with cmr10's.
+
+    python -m tools.check.phase1                    # four-font check and report
+    python -m tools.check.phase1 --sweep            # also choose k and m
+    python -m tools.check.phase1 --out notes/phase1-data.md --ufo-dir build/phase1
+
+It exits 1 if a glyph in scope is not ok, if a structure or direction flip
+remains (other than ALLOWED_FLIPS), or, with --sweep, if no (k, m) meets
+TIGHT_UNITS.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import statistics
+import sys
+import tempfile
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from tools.build.glyphs import PHASE1_SCOPE
+from tools.build.ufo import write_ufo
+from tools.check.compare import (
+    LOOSE_EXCEPTIONS,
+    LOOSE_UNITS,
+    TIGHT_UNITS,
+    GlyphCheck,
+    check_glyph,
+    reference_gf,
+    tight_distance,
+)
+from tools.check.gf import GFChar
+from tools.check.make_reference import ROOT
+from tools.check.raster import winding
+from tools.geom.bezier import TINY, flatten
+from tools.geom.engine import EngineConfig, build_outline
+from tools.geom.outline import Outline
+from tools.mfrun.run import run_mp
+from tools.mfrun.spy import Char, parse_spy
+
+FONTS = ["cmr10", "cmb10", "cmr5", "cmr17"]
+# cmb10's a takes another branch (a hook, 10 knots instead of 7); its second
+# construction arrives in Phase 2
+ALLOWED_FLIPS = {("cmb10", "The letter a")}
+BASE_FONT = "cmr10"
+
+SWEEP_FONTS = ["cmr5", "cmr10"]
+SWEEP_KS = [1, 2, 3, 4]
+SWEEP_MS = [1, 2, 3]
+
+# Task 5 added no remedy for concave corners (joins at a concave knot run
+# backwards, inside the shape), so none is ever applied
+CONCAVE_REMEDIES = 0
+
+OVERLAP_RES = 1.0  # pixels per unit for the overlapping-contour count
+
+
+@dataclass
+class OutlineStats:
+    points: int  # on- and off-curve points, as written to the UFO
+    zero_length: int  # cubics with all four points within TINY of each other
+    overlapping_contours: int  # pieces whose ink overlaps another piece's
+
+
+@dataclass
+class FontReport:
+    font: str
+    checks: dict[str, GlyphCheck]  # by cmchar name, the Phase 1 scope only
+    # by cmchar name: (Outline.signature(), each piece's contours' reversed flags)
+    signatures: dict[str, tuple]
+    zero_length: int  # in scope
+    overlapping_contours: int  # in scope
+    ufo: Path
+    points: int = 0  # in scope
+    glyphs: int = 0  # written to the UFO
+    points_all: int = 0  # every glyph in the UFO
+    errors: dict[str, str] = field(default_factory=dict)  # build failures, by name
+
+
+def outline_stats(out: Outline) -> OutlineStats:
+    """Point, zero-length cubic and overlapping-piece counts of one outline.
+
+    Two pieces overlap if some pixel centre at OVERLAP_RES is inked by both
+    (non-zero winding of each piece's own contours); pieces that only touch
+    do not. Every contour of an overlapping piece counts.
+    """
+    segs = [c.segs() for p in out.pieces for c in p.contours]
+    points = 3 * sum(len(s) for s in segs)
+    zero = sum(
+        int((np.hypot(*(s - s[:, :1]).transpose(2, 0, 1)).max(axis=1) <= TINY).sum())
+        for s in segs
+    )
+    overlapping = 0
+    if len(out.pieces) > 1:
+        flat = [[flatten(c.segs()) for c in p.contours] for p in out.pieces]
+        pts = np.vstack([q for piece in flat for q in piece]) * OVERLAP_RES
+        lo = np.floor(pts.min(axis=0)).astype(int) - 2
+        hi = np.ceil(pts.max(axis=0)).astype(int) + 2
+        box = (int(lo[0]), int(lo[1]), int(hi[0]), int(hi[1]))
+        inks = [winding(piece, OVERLAP_RES, box) != 0 for piece in flat]
+        total = np.sum(inks, axis=0)
+        for piece, ink in zip(out.pieces, inks):
+            if (ink & (total > 1)).any():
+                overlapping += len(piece.contours)
+    return OutlineStats(points, zero, overlapping)
+
+
+def _signature(out: Outline) -> tuple:
+    return (
+        out.signature(),
+        tuple(tuple(c.reversed for c in p.contours) for p in out.pieces),
+    )
+
+
+def flip_kinds(reports: list[FontReport]) -> dict[tuple[str, str], str]:
+    """(font, name) -> "structure" or "direction", for every flip against cmr10.
+
+    Only names in PHASE1_SCOPE present in both fonts count, and ALLOWED_FLIPS
+    never do. A structure flip changes Outline.signature(); a direction flip
+    keeps it but turns some contour round relative to cmr10's.
+    """
+    base = next((r for r in reports if r.font == BASE_FONT), reports[0])
+    flips: dict[tuple[str, str], str] = {}
+    for r in reports:
+        if r is base:
+            continue
+        for name in sorted(PHASE1_SCOPE & r.signatures.keys() & base.signatures.keys()):
+            if (r.font, name) in ALLOWED_FLIPS:
+                continue
+            ours, theirs = r.signatures[name], base.signatures[name]
+            if ours[0] != theirs[0]:
+                flips[(r.font, name)] = "structure"
+            elif ours != theirs:
+                flips[(r.font, name)] = "direction"
+    return flips
+
+
+def signature_flips(reports: list[FontReport]) -> list[tuple[str, str]]:
+    """(font, name) pairs whose structure or direction differs from cmr10's."""
+    return list(flip_kinds(reports))
+
+
+def load_chars(font: str, tmp: Path) -> list[Char]:
+    res = run_mp(font, tmp / f"mp-{font}")
+    if res.errors:
+        raise RuntimeError(f"{font}: MetaPost errors: {res.errors[:3]}")
+    return parse_spy(res.spy.read_text())
+
+
+def _workers() -> int:
+    return os.cpu_count() or 1
+
+
+def _glyph_job(
+    args: tuple[str, Char, GFChar | None, bool, EngineConfig],
+) -> tuple[Outline | None, GlyphCheck | None, OutlineStats | None, str]:
+    font, ch, gf, in_scope, cfg = args
+    try:
+        out = build_outline(ch, cfg)
+    except Exception as e:  # noqa: BLE001 — reported per glyph
+        error = f"{type(e).__name__}: {e}"
+        check = None
+        if in_scope:
+            nan = float("nan")
+            check = GlyphCheck(
+                ch.name, float("inf"), nan, nan, False, False, [], [], False
+            )
+        return None, check, None, error
+    if not in_scope:
+        return out, None, None, ""
+    return out, check_glyph(ch, out, gf, font=font), outline_stats(out), ""
+
+
+def check_font(
+    font: str,
+    cfg: EngineConfig,
+    tmp: Path,
+    out_dir: Path,
+    pool: ProcessPoolExecutor | None = None,
+) -> FontReport:
+    """Build every character of `font`, write `out_dir/<font>.ufo`, and check
+    the Phase 1 scope against both references."""
+    chars = load_chars(font, tmp)
+    gf = reference_gf(font, tmp)
+    jobs = [
+        (font, ch, gf.chars.get(ch.code), ch.name in PHASE1_SCOPE, cfg) for ch in chars
+    ]
+    if pool is None:
+        with ProcessPoolExecutor(_workers()) as own:
+            results = list(own.map(_glyph_job, jobs))
+    else:
+        results = list(pool.map(_glyph_job, jobs))
+    outlines, checks, signatures, errors = [], {}, {}, {}
+    zero = overlapping = points = 0
+    for ch, (out, check, stats, error) in zip(chars, results):
+        if error:
+            errors[ch.name] = error
+        if out is not None:
+            outlines.append(out)
+            if ch.name in PHASE1_SCOPE:
+                signatures[ch.name] = _signature(out)
+        if check is not None:
+            checks[ch.name] = check
+        if stats is not None:
+            zero += stats.zero_length
+            overlapping += stats.overlapping_contours
+            points += stats.points
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ufo = out_dir / f"{font}.ufo"
+    write_ufo(font, outlines, ufo)
+    points_all = sum(
+        3 * len(c.segs()) for o in outlines for p in o.pieces for c in p.contours
+    )
+    return FontReport(
+        font,
+        checks,
+        signatures,
+        zero,
+        overlapping,
+        ufo,
+        points=points,
+        glyphs=len(outlines),
+        points_all=points_all,
+        errors=errors,
+    )
+
+
+def _sweep_job(args: tuple[str, Char, EngineConfig]) -> tuple[float, int]:
+    font, ch, cfg = args
+    try:
+        out = build_outline(ch, cfg)
+    except Exception:  # noqa: BLE001 — a glyph that cannot be built fails
+        return float("inf"), 0
+    points = 3 * sum(len(c.segs()) for p in out.pieces for c in p.contours)
+    return tight_distance(ch, out), points
+
+
+def sweep_table(
+    fonts: list[str],
+    ks: list[int],
+    ms: list[int],
+    tmp: Path,
+    pool: ProcessPoolExecutor | None = None,
+) -> dict[tuple[int, int], dict[tuple[str, str], tuple[float, int]]]:
+    """(k, m) -> (font, name) -> (tight distance, points), for the scope only.
+
+    Only the tight reference is used: no GF, no UFO.
+    """
+    scope = {
+        font: [c for c in load_chars(font, tmp) if c.name in PHASE1_SCOPE]
+        for font in fonts
+    }
+    keys, jobs = [], []
+    for k in ks:
+        for m in ms:
+            cfg = EngineConfig(k=k, m=m)
+            for font in fonts:
+                for ch in scope[font]:
+                    keys.append((k, m, font, ch.name))
+                    jobs.append((font, ch, cfg))
+    if pool is None:
+        with ProcessPoolExecutor(_workers()) as own:
+            results = list(own.map(_sweep_job, jobs, chunksize=4))
+    else:
+        results = list(pool.map(_sweep_job, jobs, chunksize=4))
+    table: dict[tuple[int, int], dict[tuple[str, str], tuple[float, int]]] = {}
+    for (k, m, font, name), result in zip(keys, results):
+        table.setdefault((k, m), {})[(font, name)] = result
+    return table
+
+
+def sweep_rows(
+    table: dict[tuple[int, int], dict[tuple[str, str], tuple[float, int]]],
+) -> list[tuple[int, int, float, int]]:
+    return [
+        (k, m, max(t for t, _ in glyphs.values()), sum(p for _, p in glyphs.values()))
+        for (k, m), glyphs in sorted(table.items())
+    ]
+
+
+def sweep(
+    fonts: list[str], ks: list[int], ms: list[int], tmp: Path
+) -> list[tuple[int, int, float, int]]:
+    """(k, m, worst tight distance in scope, total point count), by (k, m)."""
+    return sweep_rows(sweep_table(fonts, ks, ms, tmp))
+
+
+def choose_defaults(rows: list[tuple[int, int, float, int]]) -> tuple[int, int] | None:
+    """The (k, m) with the fewest points whose worst tight distance meets
+    TIGHT_UNITS; None if none does."""
+    meeting = [r for r in rows if r[2] <= TIGHT_UNITS]
+    if not meeting:
+        return None
+    k, m, _, _ = min(meeting, key=lambda r: (r[3], r[2], r[0], r[1]))
+    return k, m
+
+
+# -- report -------------------------------------------------------------------
+
+
+def _why(c: GlyphCheck) -> str:
+    reasons = []
+    if not c.tight <= TIGHT_UNITS:
+        reasons.append(f"tight {c.tight:.2f}")
+    if not c.loose_ok:
+        reasons.append(f"loose {c.loose:.2f} (ref_loose {c.ref_loose:.2f})")
+    if not c.topo_ok:
+        reasons.append("topology")
+    if c.vanished:
+        reasons.append(f"vanished {c.vanished}")
+    if c.unresolved:
+        reasons.append(f"unresolved {c.unresolved}")
+    return "; ".join(reasons) or "build failed"
+
+
+def _stat(values: list[float], f) -> str:
+    finite = [v for v in values if np.isfinite(v)]
+    return f"{f(finite):.2f}" if finite else "–"
+
+
+def _worst(checks: dict[str, GlyphCheck], attr: str) -> str:
+    vals = [(getattr(c, attr), n) for n, c in checks.items()]
+    vals = [(v, n) for v, n in vals if not np.isnan(v)]
+    if not vals:
+        return "–"
+    v, n = max(vals)
+    return f"{v:.2f} ({n})"
+
+
+def report_markdown(
+    reports: list[FontReport],
+    sweep_rows: list[tuple[int, int, float, int]] | None = None,
+    chosen: tuple[int, int] | None = None,
+    sweep_failures: dict[tuple[int, int], list[tuple[str, str, float]]] | None = None,
+    cfg: EngineConfig | None = None,
+) -> str:
+    cfg = cfg or EngineConfig()
+    kinds = flip_kinds(reports) if reports else {}
+    lines = [
+        "# Phase 1 data: the outline engine at four fonts",
+        "",
+        "Generated by `python -m tools.check.phase1`; do not edit by hand.",
+        "",
+        f"Engine: k = {cfg.k}, m = {cfg.m}, n_cut = {cfg.n_cut}, "
+        f"n_dish = {cfg.n_dish}. Tolerances: tight {TIGHT_UNITS} units, "
+        f"loose {LOOSE_UNITS} units (UPM 2000). Scope: {len(PHASE1_SCOPE)} "
+        "cmchar names (tools.build.glyphs.PHASE1_SCOPE).",
+        "",
+    ]
+    if sweep_rows is not None:
+        lines += [
+            "## Segment-count sweep",
+            "",
+            "Tight distance only, over the scope of "
+            + ", ".join(SWEEP_FONTS)
+            + "; points are on- and off-curve points of both fonts' scope glyphs.",
+            "",
+            "| k | m | worst tight | points | over tight |",
+            "|---|---|---|---|---|",
+        ]
+        for k, m, worst, points in sweep_rows:
+            over = (sweep_failures or {}).get((k, m), [])
+            over_text = ", ".join(f"{f} {n} {d:.2f}" for f, n, d in over) or "–"
+            mark = " **(chosen)**" if chosen == (k, m) else ""
+            lines.append(f"| {k} | {m}{mark} | {worst:.2f} | {points} | {over_text} |")
+        lines.append("")
+        if chosen is None:
+            lines += [
+                f"No (k, m) meets the tight tolerance ({TIGHT_UNITS} units) for "
+                "every glyph in scope; the defaults are unchanged and the "
+                "tolerance is the maintainer's call (spec §4).",
+                "",
+            ]
+        else:
+            lines += [
+                f"Chosen: k = {chosen[0]}, m = {chosen[1]}, the fewest points that "
+                f"meet {TIGHT_UNITS} units.",
+                "",
+            ]
+    if reports:
+        lines += [
+            "## Per font",
+            "",
+            "| font | ok | worst tight | median tight | worst loose | median loose "
+            "| zero-length cubics | overlapping contours | concave remedies "
+            "| points (scope) | glyphs / points (UFO) |",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for r in reports:
+            ok = sum(c.ok for c in r.checks.values())
+            tights = [c.tight for c in r.checks.values()]
+            looses = [c.loose for c in r.checks.values()]
+            lines.append(
+                f"| {r.font} | {ok}/{len(r.checks)} | {_worst(r.checks, 'tight')} "
+                f"| {_stat(tights, statistics.median)} | {_worst(r.checks, 'loose')} "
+                f"| {_stat(looses, statistics.median)} | {r.zero_length} "
+                f"| {r.overlapping_contours} | {CONCAVE_REMEDIES} | {r.points} "
+                f"| {r.glyphs} / {r.points_all} |"
+            )
+        lines += ["", "### Failing glyphs", ""]
+        failing = [(r.font, n, c) for r in reports for n, c in sorted(r.checks.items())]
+        failing = [(f, n, c) for f, n, c in failing if not c.ok]
+        lines += [f"- {f} {n}: {_why(c)}" for f, n, c in failing] or ["None."]
+        lines += ["", "### Unresolved negative paint (scope)", ""]
+        for r in reports:
+            reasons = Counter(
+                reason for c in r.checks.values() for _, _, reason in c.unresolved
+            )
+            dish = reasons.get("dish→cut", 0)
+            others = ", ".join(f"{k} {v}" for k, v in sorted(reasons.items()))
+            lines.append(f"- {r.font}: dish→cut {dish}; all reasons: {others or 'none'}")
+        lines += ["", "### Flips against cmr10 (scope)", ""]
+        allowed = [
+            f"{f} {n}" for f, n in sorted(ALLOWED_FLIPS) if f in {r.font for r in reports}
+        ]
+        lines.append(f"Allowed: {', '.join(allowed) or 'none'}.")
+        lines.append("")
+        lines += [f"- {f} {n}: {kind}" for (f, n), kind in kinds.items()] or [
+            "No other flips."
+        ]
+        build_errors = [(r.font, n, e) for r in reports for n, e in sorted(r.errors.items())]
+        if build_errors:
+            lines += ["", "### Build failures", ""]
+            lines += [f"- {f} {n}: {e}" for f, n, e in build_errors]
+        exceptions = [
+            (f, code, allowed, why)
+            for f, table in sorted(LOOSE_EXCEPTIONS.items())
+            for code, (allowed, why) in sorted(table.items())
+        ]
+        lines += ["", "### Loose exceptions in force", ""]
+        lines += [
+            f"- {f} code {code}: allowed {allowed:.2f}; {why}"
+            for f, code, allowed, why in exceptions
+        ] or ["None."]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _failures(
+    table: dict[tuple[int, int], dict[tuple[str, str], tuple[float, int]]],
+) -> dict[tuple[int, int], list[tuple[str, str, float]]]:
+    return {
+        km: sorted(
+            (f, n, t) for (f, n), (t, _) in glyphs.items() if not t <= TIGHT_UNITS
+        )
+        for km, glyphs in table.items()
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--sweep", action="store_true", help="sweep k and m first")
+    ap.add_argument("--out", type=Path, default=ROOT / "notes" / "phase1-data.md")
+    ap.add_argument("--ufo-dir", type=Path, default=ROOT / "build" / "phase1")
+    ap.add_argument("--fonts", nargs="*", default=FONTS)
+    args = ap.parse_args(argv)
+    status = 0
+    rows = chosen = failures = None
+    cfg = EngineConfig()
+    with tempfile.TemporaryDirectory(prefix="phase1-") as tmp, ProcessPoolExecutor(
+        _workers()
+    ) as pool:
+        tmp = Path(tmp)
+        if args.sweep:
+            table = sweep_table(SWEEP_FONTS, SWEEP_KS, SWEEP_MS, tmp, pool)
+            rows, failures = sweep_rows(table), _failures(table)
+            chosen = choose_defaults(rows)
+            for k, m, worst, points in rows:
+                print(f"sweep k={k} m={m}: worst tight {worst:.2f}, {points} points")
+            if chosen is None:
+                print("no (k, m) meets the tight tolerance", file=sys.stderr)
+                status = 1
+            elif chosen != (cfg.k, cfg.m):
+                print(
+                    f"chosen k={chosen[0]} m={chosen[1]} differs from the "
+                    f"defaults k={cfg.k} m={cfg.m}",
+                    file=sys.stderr,
+                )
+                status = 1
+        reports = []
+        for font in args.fonts:
+            rep = check_font(font, cfg, tmp, args.ufo_dir, pool)
+            bad = [n for n, c in rep.checks.items() if not c.ok]
+            print(f"{font}: {len(rep.checks) - len(bad)}/{len(rep.checks)} ok")
+            reports.append(rep)
+            if bad:
+                status = 1
+    flips = signature_flips(reports)
+    if flips:
+        status = 1
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(report_markdown(reports, rows, chosen, failures, cfg))
+    print(f"report: {args.out}; flips: {len(flips)}; exit {status}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

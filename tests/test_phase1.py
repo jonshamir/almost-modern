@@ -1,0 +1,193 @@
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from tools.check.compare import GlyphCheck
+from tools.check.phase1 import (
+    ALLOWED_FLIPS,
+    FONTS,
+    FontReport,
+    check_font,
+    choose_defaults,
+    flip_kinds,
+    outline_stats,
+    report_markdown,
+    signature_flips,
+    sweep,
+)
+from tools.geom.engine import EngineConfig
+from tools.geom.outline import Contour, Element, Outline, Piece
+
+needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
+
+
+def tex(f):
+    return pytest.mark.tex(needs_tex(f))
+
+
+# stored signatures: (Outline.signature(), per-contour reversed flags)
+SIG_A = (((0, ((("seg", 1),),)),), ((False,),))
+SIG_B = (((0, ((("seg", 1), ("join", 2)),)),), ((False,),))
+SIG_A_TURNED = (SIG_A[0], ((True,),))
+
+
+def fake_report(font, signatures, checks=None) -> FontReport:
+    return FontReport(
+        font=font,
+        checks=checks or {},
+        signatures=signatures,
+        zero_length=0,
+        overlapping_contours=0,
+        ufo=Path("/nowhere"),
+    )
+
+
+def test_fonts_and_allowed_flips():
+    assert FONTS == ["cmr10", "cmb10", "cmr5", "cmr17"]
+    assert ALLOWED_FLIPS == {("cmb10", "The letter a")}
+
+
+def test_signature_flips_skip_missing_and_allowed():
+    # fake_report(font, {name: signature}) builds a FontReport with only signatures
+    r10 = fake_report("cmr10", {"The ligature ff": SIG_A, "The letter a": SIG_A})
+    r5 = fake_report("cmr5", {"Upward arrow": SIG_B})  # no ff in cmr5
+    rb = fake_report("cmb10", {"The ligature ff": SIG_A, "The letter a": SIG_B})
+    assert signature_flips([r10, r5, rb]) == []
+
+
+def test_signature_flips_find_structure_and_direction():
+    r10 = fake_report(
+        "cmr10", {"The letter b": SIG_A, "The letter c": SIG_A, "The letter d": SIG_A}
+    )
+    r17 = fake_report(
+        "cmr17",
+        {"The letter b": SIG_B, "The letter c": SIG_A_TURNED, "The letter d": SIG_A},
+    )
+    assert signature_flips([r10, r17]) == [
+        ("cmr17", "The letter b"),
+        ("cmr17", "The letter c"),
+    ]
+    assert flip_kinds([r10, r17]) == {
+        ("cmr17", "The letter b"): "structure",
+        ("cmr17", "The letter c"): "direction",
+    }
+
+
+def test_signature_flips_ignore_names_out_of_scope():
+    r10 = fake_report("cmr10", {"The ligature ff": SIG_A})
+    r17 = fake_report("cmr17", {"The ligature ff": SIG_B})
+    assert signature_flips([r10, r17]) == []
+
+
+def test_signature_flips_compare_with_cmr10_wherever_it_is_listed():
+    r17 = fake_report("cmr17", {"The letter b": SIG_B})
+    r5 = fake_report("cmr5", {"The letter b": SIG_B})
+    r10 = fake_report("cmr10", {"The letter b": SIG_A})
+    assert signature_flips([r17, r5, r10]) == [
+        ("cmr17", "The letter b"),
+        ("cmr5", "The letter b"),
+    ]
+
+
+def _line(a, b) -> np.ndarray:
+    a, b = np.array(a, float), np.array(b, float)
+    return np.array([a, a + (b - a) / 3, b - (b - a) / 3, b])
+
+
+def _square(x0, size, extra=None) -> Contour:
+    pts = np.array([(0, 0), (1, 0), (1, 1), (0, 1)], float) * size + (x0, 0)
+    elements = [
+        Element("seg", i, _line(pts[i], pts[(i + 1) % 4])[None]) for i in range(4)
+    ]
+    if extra is not None:  # a zero-length cubic at the first corner
+        elements.insert(1, Element("join", 1, np.repeat(pts[1][None], 4, 0)[None]))
+    return Contour(elements)
+
+
+def test_outline_stats_count_points_zero_length_and_overlaps():
+    out = Outline(
+        0,
+        "The letter b",
+        100.0,
+        [
+            Piece(0, "fill", [_square(0, 10, extra=True)]),
+            Piece(1, "fill", [_square(5, 10)]),  # overlaps piece 0
+            Piece(2, "fill", [_square(50, 10)]),  # alone
+        ],
+    )
+    stats = outline_stats(out)
+    assert stats.points == 3 * 13
+    assert stats.zero_length == 1
+    assert stats.overlapping_contours == 2
+
+
+def test_outline_stats_touching_is_not_overlapping():
+    out = Outline(
+        0,
+        "x",
+        100.0,
+        [Piece(0, "fill", [_square(0, 10)]), Piece(1, "fill", [_square(10, 10)])],
+    )
+    assert outline_stats(out).overlapping_contours == 0
+
+
+def test_choose_defaults_smallest_point_count_meeting_tight():
+    rows = [
+        (1, 1, 2.5, 100),  # too far
+        (2, 1, 1.5, 300),
+        (1, 2, 2.0, 200),  # meets (<= 2.0), fewest points
+        (3, 3, 0.5, 900),
+    ]
+    assert choose_defaults(rows) == (1, 2)
+    assert choose_defaults([(1, 1, 2.5, 100)]) is None
+
+
+def _check(name, ok=True, tight=0.5, loose=1.0, unresolved=()) -> GlyphCheck:
+    return GlyphCheck(
+        name=name,
+        tight=tight,
+        loose=loose,
+        ref_loose=1.0,
+        loose_ok=ok,
+        topo_ok=True,
+        vanished=[],
+        unresolved=list(unresolved),
+        ok=ok,
+    )
+
+
+def test_report_lists_failures_flips_and_unresolved():
+    checks = {
+        "The letter Q": _check("The letter Q", ok=False, tight=3.54),
+        "The letter b": _check("The letter b", unresolved=[(3, 1, "dish→cut")]),
+    }
+    r10 = fake_report("cmr10", {"The letter b": SIG_A}, checks)
+    r17 = fake_report("cmr17", {"The letter b": SIG_A_TURNED}, checks)
+    text = report_markdown([r10, r17], sweep_rows=[(2, 2, 3.54, 1000)], chosen=None)
+    assert "The letter Q" in text
+    assert "3.54" in text
+    assert "dish→cut" in text
+    assert "direction" in text
+    assert "No (k, m) meets" in text
+
+
+@tex
+def test_sweep_rows_are_k_m_worst_points(tmp_path):
+    rows = sweep(["cmr5"], [1, 2], [1], tmp_path)
+    assert [(k, m) for k, m, _, _ in rows] == [(1, 1), (2, 1)]
+    assert all(worst > 0 and points > 0 for _, _, worst, points in rows)
+    assert rows[1][3] > rows[0][3]  # more cubics per segment, more points
+
+
+@tex
+@pytest.mark.xfail(
+    strict=True,
+    reason="Q: filldraw over a self-crossing path, its outward offset lies on the "
+    "wrong side in the reversed lobe (tight 3.54); Task 11 BLOCKED, awaiting a ruling",
+)
+def test_cmr10_scope_passes(tmp_path):
+    rep = check_font("cmr10", EngineConfig(), tmp_path, tmp_path / "ufo")
+    bad = {n: c for n, c in rep.checks.items() if not c.ok}
+    assert bad == {}
