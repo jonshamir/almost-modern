@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from tools.mfrun.analysis import _dist_to_polyline
 from tools.mfrun.spy import Knot
 
 Segs = np.ndarray
@@ -16,9 +17,12 @@ Segs = np.ndarray
 TINY = 1e-3  # units; a shorter derivative or control vector has no direction
 FIT_SAMPLES = 16
 OFFSET_SOLVES = 5  # least squares solves per piece in fit_offset()
+CHECK_SAMPLES = 129  # points per curve when fit_offset() judges a solve
 FIT_PASSES = 100  # reparameterisations in fit_points()
 FLAT = 0.1  # units; intersect() subdivides until a piece is this close to its chord
-MERGE = 0.05  # units; intersect() hits this close along the same path are one
+MIN_SIZE = 0.01  # units; intersect() stops splitting nearly tangent pieces here
+OVERLAP = 2e-4  # units; unit-long stretches this close coincide (MetaPost: 6e-5)
+MERGE = 0.05  # units; intersect() hits farther apart than this are never one
 
 
 def knots_to_segs(knots: list[Knot], cyclic: bool, scale: float) -> Segs:
@@ -133,7 +137,9 @@ def fit_offset(
     the source's end tangent directions; the two handle lengths are a linear
     least squares fit to exact offset samples, at chord-length parameters first
     and then re-solved as the parameters move toward the samples' nearest points
-    on the fitted cubic (OFFSET_SOLVES solves in all). A length comes out negative where r exceeds the radius of curvature, as the
+    on the fitted cubic (OFFSET_SOLVES solves in all). The solve whose curve
+    lies nearest the exact offset, measured both ways, is kept: a later one can
+    overshoot between the samples while fitting them better. A length comes out negative where r exceeds the radius of curvature, as the
     exact offset runs backwards there. `fallback` is the direction of travel
     to assume if `s` is a single point.
     """
@@ -149,10 +155,13 @@ def fit_offset(
         q0, q3 = offset(0.0, d0), offset(1.0, d1)
         inner = np.linspace(0, 1, FIT_SAMPLES + 2)[1:-1]
         q = np.array([offset(t, unit_tangent(part, t, d0)) for t in inner])
+        dense = np.linspace(0, 1, CHECK_SAMPLES)
+        exact = np.array([offset(t, unit_tangent(part, t, d0)) for t in dense])
+        best_error = np.inf
         u = _chord_params(np.vstack([q0, q, q3]))[1:-1]
         for solve in range(OFFSET_SOLVES):
             if solve:
-                u = _nearer_params(out[i], q, u)
+                u = _nearer_params(fit, q, u)
             b = _bernstein(u)
             # q = (b0 + b1) q0 + (b2 + b3) q3 + (b1 d0) a0 - (b2 d1) a1
             matrix = np.column_stack(
@@ -160,7 +169,14 @@ def fit_offset(
             )
             rest = q - np.outer(b[0] + b[1], q0) - np.outer(b[2] + b[3], q3)
             a0, a1 = np.linalg.lstsq(matrix, rest.ravel(), rcond=None)[0]
-            out[i] = q0, q0 + a0 * d0, q3 - a1 * d1, q3
+            fit = np.array([q0, q0 + a0 * d0, q3 - a1 * d1, q3])
+            curve = point(fit, dense)
+            error = max(
+                _dist_to_polyline(exact, curve, False).max(),
+                _dist_to_polyline(curve, exact, False).max(),
+            )
+            if error < best_error:
+                out[i], best_error = fit, error
     return out
 
 
@@ -228,6 +244,58 @@ def _flatness(s: np.ndarray) -> float:
     return max(np.hypot(*(s[1] - s[0] - third)), np.hypot(*(s[3] - s[2] - third)))
 
 
+def _size(s: np.ndarray) -> float:
+    return max(np.hypot(*(c - s[0])) for c in s[1:])
+
+
+def _outside_fat_line(p: np.ndarray, q: np.ndarray, tol: float) -> bool:
+    """Whether q's controls all lie beyond the strip that holds p along its chord."""
+    chord = p[3] - p[0]
+    length = np.hypot(*chord)
+    if length == 0:
+        return False
+    normal = np.array((-chord[1], chord[0])) / length
+    dp, dq = (p - p[0]) @ normal, (q - p[0]) @ normal
+    return bool(dq.min() > dp.max() + tol or dq.max() < dp.min() - tol)
+
+
+def _heading(s: np.ndarray) -> tuple[float, float] | None:
+    """(angle, spread): every tangent is within `spread` of `angle` or its reverse.
+
+    None for a point. The derivative stays in the cone of the control polygon's
+    legs; if they do not fit in a half plane it may point anywhere.
+    """
+    legs = np.diff(s, axis=0)
+    legs = legs[np.hypot(*legs.T) > 1e-9]
+    if not len(legs):
+        return None
+    angles = np.arctan2(legs[:, 1], legs[:, 0])
+    turn = (angles - angles[0] + np.pi) % (2 * np.pi) - np.pi
+    low, high = turn.min(), turn.max()
+    spread = (high - low) / 2 if high - low < np.pi - 1e-9 else np.pi / 2
+    return float(angles[0] + (low + high) / 2), float(spread)
+
+
+def _may_cross_twice(p: np.ndarray, q: np.ndarray) -> bool:
+    """Two crossings need parallel tangents somewhere (mean value theorem)."""
+    a, b = _heading(p), _heading(q)
+    if a is None or b is None:
+        return False
+    between = (a[0] - b[0] + np.pi / 2) % np.pi - np.pi / 2
+    return bool(abs(between) <= a[1] + b[1] + 1e-9)
+
+
+def _lies_on(q: np.ndarray, a: np.ndarray, t0: float, t1: float, tol: float) -> bool:
+    """Whether the piece q runs along the cubic a, near a's parameters t0..t1."""
+    samples = point(q, np.linspace(0, 1, 5))
+    start, chord = point(a, t0), point(a, t1) - point(a, t0)
+    along = (samples - start) @ chord / max(chord @ chord, 1e-12)
+    u = np.clip(t0 + along * (t1 - t0), 0, 1)
+    for _ in range(8):
+        u = _nearer_params(a, samples, u)
+    return bool(np.hypot(*(point(a, u) - samples).T).max() <= tol)
+
+
 def _closest_on_chords(a: np.ndarray, b: np.ndarray) -> tuple[float, float, float]:
     """(distance, ta, tb) of the closest points of the chords of two cubics."""
     p, r = a[0], a[3] - a[0]
@@ -275,23 +343,36 @@ def _newton(
 
 
 def _crossings(a: np.ndarray, b: np.ndarray, tol: float) -> list[tuple[float, float]]:
-    """(ta, tb) candidates of two cubics, possibly with repeats."""
+    """(ta, tb) candidates of two cubics, possibly with repeats.
+
+    Pieces are split until both are nearly straight and, so that no leaf pair
+    holds two crossings, until their directions differ or they are tiny.
+    """
     out = []
     stack = [(a, 0.0, 1.0, b, 0.0, 1.0)]
     while stack:
         p, p0, p1, q, q0, q1 = stack.pop()
         if np.any(p.min(0) > q.max(0) + tol) or np.any(q.min(0) > p.max(0) + tol):
             continue
+        if _outside_fat_line(p, q, tol) or _outside_fat_line(q, p, tol):
+            continue
         fp, fq = _flatness(p), _flatness(q)
+        flat = fp <= FLAT and fq <= FLAT
+        parallel = flat and _may_cross_twice(p, q)
+        sp, sq = _size(p), _size(q)
+        # an overlapping stretch has no crossings; a long one may carry noise
+        within = max(tol, OVERLAP) if sq >= 1 else tol
+        if parallel and _lies_on(q, a, p0, p1, within):
+            continue
         # the t-width limit only guards against non-finite or huge input
         deep = max(p1 - p0, q1 - q0) < 1e-9
-        if (fp <= FLAT and fq <= FLAT) or deep:
+        if deep or (flat and (not parallel or max(sp, sq) <= MIN_SIZE)):
             dist, s, t = _closest_on_chords(p, q)
             if dist <= fp + fq + tol:
                 hit = _newton(a, b, p0 + s * (p1 - p0), q0 + t * (q1 - q0), tol)
                 if hit:
                     out.append(hit)
-        elif fp >= fq:
+        elif sp >= sq if flat else fp >= fq:
             m = (p0 + p1) / 2
             left, right = split(p, 0.5)
             stack += [(left, p0, m, q, q0, q1), (right, m, p1, q, q0, q1)]
@@ -300,6 +381,14 @@ def _crossings(a: np.ndarray, b: np.ndarray, tol: float) -> list[tuple[float, fl
             left, right = split(q, 0.5)
             stack += [(p, p0, p1, left, q0, m), (p, p0, p1, right, m, q1)]
     return out
+
+
+def _distance(s: np.ndarray, x: np.ndarray, t: float) -> float:
+    """Distance from x to the cubic s, searching from the parameter t."""
+    u, q = np.array([t]), x[None]
+    for _ in range(8):
+        u = _nearer_params(s, q, u)
+    return float(np.hypot(*(point(s, u) - q)[0]))
 
 
 def intersect(a: Segs, b: Segs, tol: float = 1e-6) -> list[tuple[int, float, int, float]]:
@@ -322,14 +411,25 @@ def intersect(a: Segs, b: Segs, tol: float = 1e-6) -> list[tuple[int, float, int
             d = min(d, len(segs) - d)
         return d < 0.5
 
-    out: list[tuple[int, float, int, float]] = []
-    for i, ta, j, tb in hits:
-        p = point(a[i], ta)
-        if not any(
-            np.hypot(*(p - point(a[k], tc))) < MERGE
+    def same(first: tuple, second: tuple) -> bool:
+        """One contact: close, and the curves do not part between the two hits."""
+        i, ta, j, tb = first
+        k, tc, m, td = second
+        p, q = point(a[i], ta), point(a[k], tc)
+        if not (
+            np.hypot(*(p - q)) < MERGE
             and near(i + ta, k + tc, a)
-            and near(j + tb, l + td, b)
-            for k, tc, l, td in out
+            and near(j + tb, m + td, b)
         ):
-            out.append((i, ta, j, tb))
+            return False
+        mid = (p + q) / 2
+        return (
+            min(_distance(a[i], mid, ta), _distance(a[k], mid, tc)) <= tol
+            and min(_distance(b[j], mid, tb), _distance(b[m], mid, td)) <= tol
+        )
+
+    out: list[tuple[int, float, int, float]] = []
+    for hit in hits:
+        if not any(same(hit, other) for other in out):
+            out.append(hit)
     return out

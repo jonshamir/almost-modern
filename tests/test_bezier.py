@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from shapes import line, quarter_circle
+from tools.geom import bezier
 from tools.geom.bezier import (
     arc,
     deriv,
@@ -180,3 +181,76 @@ def test_intersect_finds_close_pair_and_ignores_overlap():
     assert len(intersect(arch, line(0, 149.99, 300, 149.99)[None])) == 2
     assert intersect(arch, arch) == []
     assert intersect(line(0, 0, 10, 0)[None], line(2, 0, 20, 0)[None]) == []
+
+
+ARCH = np.array([(0, 0), (100, 200), (200, 200), (300, 0)], float)
+
+
+@pytest.mark.parametrize("t0, t1", [(0.0, 0.71), (0.1, 1.0), (0.0, 1.0)])
+@pytest.mark.parametrize("eps", [0.001, 0.01, 0.03, 0.05])
+def test_intersect_close_pair_away_from_split_points(eps, t0, t1):
+    s = subseg(ARCH, t0, t1)
+    cut = line(0, 150 - eps, 300, 150 - eps)
+    hits = intersect(s[None], cut[None])
+    assert len(hits) == 2
+    # the arch has y = 600 t (1 - t)
+    for (_, ta, _, tb), t in zip(hits, 0.5 + np.array([-1, 1]) * np.sqrt(eps / 600)):
+        assert np.linalg.norm(point(s, ta) - point(ARCH, t)) < 1e-5
+        assert np.linalg.norm(point(cut, tb) - point(ARCH, t)) < 1e-5
+
+
+def test_intersect_close_pair_of_two_curves():
+    a = subseg(ARCH, 0.0, 0.71)
+    b = (ARCH * (1, -1) + (0, 299.99))  # mirrored: the apexes overlap by 0.01
+    assert len(intersect(a[None], b[None])) == 2
+
+
+def test_intersect_shifted_overlap_reports_nothing():
+    a, b = subseg(ARCH, 0.0, 0.71), subseg(ARCH, 0.13, 0.94)
+    assert intersect(a[None], b[None]) == []
+    assert intersect(line(0, 0, 700, 700)[None], line(33, 33, 900, 900)[None]) == []
+    assert intersect(line(0, 0, 700, 700)[None], line(0, 0.01, 700, 700.01)[None]) == []
+
+
+def hausdorff_to_offset(s, r, k):
+    """Largest distance either way between fit_offset and the exact offset."""
+    t = np.linspace(0, 1, 2001)
+    d = deriv(s, t) / np.linalg.norm(deriv(s, t), axis=1)[:, None]
+    exact = point(s, t) + r * np.column_stack([d[:, 1], -d[:, 0]])
+    p = flatten(fit_offset(s, r, k), 1000)
+    gap = np.linalg.norm(p[:, None] - exact[None], axis=2)
+    return max(gap.min(axis=0).max(), gap.min(axis=1).max())
+
+
+def test_offset_reparameterising_never_makes_a_fit_worse(monkeypatch):
+    s = np.array(
+        [(23.85, 45.88), (77.61, 57.43), (75.44, 73.88), (37.72, 42.45)], float
+    )
+    got = hausdorff_to_offset(s, 10.0, 2)
+    monkeypatch.setattr(bezier, "OFFSET_SOLVES", 1)
+    assert got <= hausdorff_to_offset(s, 10.0, 2) + 0.05
+
+
+def test_intersect_both_sides_of_a_sharp_turn():
+    # the tangent swings through horizontal by more than a right angle here
+    s = np.array(
+        [
+            (1.137755, 131.354958),
+            (465.387872, 24.770694),
+            (276.572552, 454.838127),
+            (350.30147, 140.487297),
+        ]
+    )
+    y = 257.5753145246524  # 0.01 under the curve's local maximum
+    cut = line(-500, y, 1000, y)
+    hits = intersect(s[None], cut[None])
+    assert [round(ta, 3) for _, ta, _, _ in hits] == [0.72, 0.726]
+
+
+def test_intersect_coincident_but_for_noise_reports_nothing():
+    assert intersect(ARCH[None], (ARCH + (0, 1e-5))[None]) == []
+
+
+def test_intersect_tangential_touch_at_a_knot_is_not_doubled():
+    top = line(-600, 500, 600, 500)[None]
+    assert len(intersect(circle_segs(500.0), top)) <= 1
