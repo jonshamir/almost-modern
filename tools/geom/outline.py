@@ -23,6 +23,7 @@ class Element:
 @dataclass
 class Contour:
     elements: list[Element]
+    reversed: bool = False  # turned round from the source's direction
 
     def segs(self) -> Segs:
         return np.concatenate([e.segs for e in self.elements])

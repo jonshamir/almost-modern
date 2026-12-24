@@ -2,7 +2,8 @@
 
 One piece per logged paint item, in paint order, its origin at the reference
 point. Positive pieces are counter-clockwise, so that overlapping pieces add
-under non-zero winding.
+under non-zero winding. Turning a contour round leaves its first element first,
+so signature() does not depend on the direction of the source path.
 """
 
 from __future__ import annotations
@@ -27,16 +28,21 @@ class EngineConfig:
 
 
 def _reversed(c: Contour) -> Contour:
-    """The same curve travelled the other way, element by element."""
+    """The same closed curve travelled the other way, from the same element."""
+    order = c.elements[:1] + c.elements[:0:-1]
     return Contour(
-        [Element(e.kind, e.src, e.segs[::-1, ::-1].copy()) for e in c.elements[::-1]]
+        [Element(e.kind, e.src, e.segs[::-1, ::-1].copy()) for e in order],
+        reversed=True,
     )
 
 
 def _piece(item: Item, scale: float, cfg: EngineConfig) -> Piece:
     """The piece of a positive item, contours in the source's direction."""
     segs = knots_to_segs(item.knots, item.cyclic, scale)
-    r = item.pen_shape()[1] / 2 * scale  # major axis; 0 for a null pen
+    shape, major, _, _ = item.pen_shape()
+    if shape == "polygon":
+        raise NotImplementedError("polygonal pen")
+    r = major / 2 * scale  # 0 for a null pen
     if item.op in FILL_OPS:
         return fill_piece(segs, item.ordinal, item.op)
     if item.op == "filldraw":
@@ -55,6 +61,11 @@ def build_outline(ch: Char, cfg: EngineConfig = EngineConfig()) -> Outline:
         if item.sign < 0 or item.op in NEG_OPS:
             raise NotImplementedError(f"negative paint: {item.op!r}")
         piece = _piece(item, scale, cfg)
-        piece.contours = [_reversed(c) if c.area() < 0 else c for c in piece.contours]
+        # draw_piece's contour is counter-clockwise by construction (its area is
+        # 2rL + pi r^2); at r = 0 the sign of its area is only noise
+        if item.op != "draw":
+            piece.contours = [
+                _reversed(c) if c.area() < 0 else c for c in piece.contours
+            ]
         pieces.append(piece)
     return Outline(ch.code, ch.name, ch.w * scale, pieces)

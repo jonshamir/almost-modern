@@ -119,19 +119,73 @@ def test_clockwise_square_adds_to_an_overlapping_counter_clockwise_one():
     assert tight_distance(ch, out) <= 2.0
 
 
-def test_reversal_keeps_element_kinds_and_counts():
-    pts = [(0, 0), (0, 100), (100, 100), (100, 0)]  # clockwise
-    item = Item("fill", 1, True, line_knots(pts), round_pen(20), "filldraw", 0)
-    segs = knots_to_segs(item.knots, True, 1.0)
-    source = filldraw_piece(segs, 20.0, 2, 2, 0, "filldraw").contours[0]
-    turned = build_outline(synthetic(item)).pieces[0].contours[0]
-    assert source.area() < 0 < turned.area()
-    assert turned.area() == pytest.approx(-source.area())
-    assert [(e.kind, e.src, len(e.segs)) for e in turned.elements] == [
-        (e.kind, e.src, len(e.segs)) for e in reversed(source.elements)
-    ]
-    joined = turned.segs()
+def backwards(knots):
+    """The same cyclic path travelled the other way, from the same first knot."""
+    return [(p, post, pre) for p, pre, post in knots[:1] + knots[:0:-1]]
+
+
+@pytest.mark.parametrize("op, pen", [("filldraw", round_pen(20)), ("fill", [])])
+def test_source_direction_does_not_change_the_signature(op, pen):
+    knots = line_knots([(0, 0), (100, 0), (100, 100), (0, 100)])  # counter-clockwise
+    ccw, cw = (
+        build_outline(synthetic(Item("fill", 1, True, k, pen, op=op, ordinal=0)))
+        for k in (knots, backwards(knots))
+    )
+    assert cw.signature() == ccw.signature()
+    (a,), (b,) = ccw.pieces[0].contours, cw.pieces[0].contours
+    assert a.area() > 0
+    assert b.area() == pytest.approx(a.area())
+    assert (a.reversed, b.reversed) == (False, True)
+    assert (b.elements[0].kind, b.elements[0].src) == ("seg", 0)
+    joined = b.segs()
     assert np.allclose(joined[:, 3], np.roll(joined[:, 0], -1, axis=0))
+
+
+@pytest.mark.tex
+def test_direction_decided_by_noise_does_not_change_the_signature(cmr10):
+    ch = cmr10[ord("5")]
+    (item,) = [i for i in ch.items if i.ordinal == 2]
+    assert -1 < source_area(item, ch) < 0
+    other = dataclasses.replace(item, knots=backwards(item.knots))
+    built = [
+        build_outline(dataclasses.replace(ch, items=[i])) for i in (item, other)
+    ]
+    assert built[0].signature() == built[1].signature()
+    assert built[0].pieces[0].contours[0].area() > 0
+    assert built[0].pieces[0].contours[0].reversed
+
+
+@pytest.mark.parametrize("radius", [0, 10])
+@pytest.mark.parametrize("turn", [1, -1])
+def test_draw_pieces_are_never_reversed(radius, turn):
+    bend = line_knots([(0, 0), (100, 0), (100, 100 * turn)], cyclic=False)
+    item = Item("stroke", 1, False, bend, round_pen(radius), "draw", 0)
+    (contour,) = build_outline(synthetic(item)).pieces[0].contours
+    assert not contour.reversed
+    assert (contour.elements[0].kind, contour.elements[0].src) == ("seg", 0)
+    assert contour.area() > -1e-6
+
+
+@pytest.mark.parametrize("op", ["drawdot", "also"])
+def test_drawdot_and_also_are_filled_as_logged(op):
+    dot = Item("fill", 1, True, round_pen(30), op=op, ordinal=0)
+    (contour,) = build_outline(synthetic(dot)).pieces[0].contours
+    assert [e.kind for e in contour.elements] == ["seg"] * 8
+
+
+def test_cyclic_draw_is_not_implemented():
+    loop = line_knots([(0, 0), (100, 0), (100, 100)])
+    item = Item("stroke", 1, True, loop, round_pen(10), "draw", 0)
+    with pytest.raises(NotImplementedError, match="cyclic draw"):
+        build_outline(synthetic(item))
+
+
+def test_polygonal_pen_is_not_implemented():
+    pen = line_knots([(-5, -5), (5, -5), (5, 5), (-5, 5)])
+    item = square(0, 100, False, 0)
+    item.pen, item.op = pen, "filldraw"
+    with pytest.raises(NotImplementedError, match="polygonal pen"):
+        build_outline(synthetic(item))
 
 
 def test_draw_takes_the_logged_cyclic_flag_not_coincident_ends():
