@@ -86,3 +86,45 @@ the sans) therefore gets different piece counts: one piece against 1 + the
 crossing segments. `signature_flips` flags it as a structure flip; the fix
 is to add the strokes in every master, null or not, and accept their zero
 area (`tests/test_engine.py::test_null_pen_crossing_filldraw_gets_no_crossing_strokes`).
+
+**Knot snaps at cut crossings** (Task 7, `negative.splice`). A crossing
+within 1e-9 of an element's end counts as on the neighbouring element. A
+cutter that crosses a contour at a knot (the 7's erase shares an edge with
+piece 0) can land more than 1e-9 before the knot in one master, which
+keeps a sliver of the element before it, and on or past the knot in
+another, which drops that element: one master keeps an element the other
+drops. The element lists differ,
+and since the signature now records each element's src, `signature_flips`
+flags it as a structure flip. Fix: decide such crossings once across
+masters (snap with a window shared by all), not per master.
+
+**Corner joints along a cut** (Task 7, `negative._cut`). The stretch of a
+cutter inside a piece becomes one `cut` element of n_cut = 2 cubics, so at
+most one of the cutter's corners there stays sharp; which one is chosen by
+sharpness. Two masters whose corners rank differently put the cubic joint
+at different corners: the structure and the signature are the same (the
+cut's src is -1), but point i of the cut follows a different corner, and
+interpolation bends it. Fix: pick the kept corner from the cutter's knot
+index, the same in every master.
+
+**Dish tip jitter and the 0.5-unit snap** (Task 8, `dish._to_element_end`).
+At a dish's tips the curve has no depth, so a crossing there is moved onto
+the nearest element boundary within TIP_REACH = 0.5 units. Short elements
+near a tip (joins of arc length 0.0016–0.016 units) can still come and go
+with ±0.004 units of lens movement, which changes the element list between
+masters (a structure flip, now visible with src). The snap itself can put
+a cut's end up to 0.5 units off the lens curve: inside the tight
+tolerance, but by a different amount in each master, so an interpolated
+dish and a directly generated one can differ by it. Fix: group boundaries
+within a window when snapping, and recompute the dish height at the
+snapped point.
+
+**Noise-decided direction of near-zero-area paths** (Task 6,
+`engine.build_outline`). A positive piece is turned round when its contour
+runs clockwise, which follows the sign of the source path's own area.
+cmr10 '5' filldraw 2 has a source area of −0.60 square units, so its
+direction is decided by noise: another master can give +0.1 and leave the
+piece unturned. The signature is the same (it reads elements in the
+source's direction), but `Contour.reversed` differs, point i no longer
+corresponds, and `signature_flips` reports a direction flip. Fix: choose
+each piece's direction once across all masters (as for §2).

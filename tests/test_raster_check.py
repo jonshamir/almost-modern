@@ -27,9 +27,10 @@ def test_compare_at_2000_ppe_matches_cmr10(cmr10, cmr10_gf_mp_fit):
         d = compare(cmr10[code], cmr10_gf_mp_fit.chars[code], res=1.0)
         assert d.far <= 0.002 * d.ink and d.flipped < 0.06 * d.ink, (chr(code), d)
     # g has its own bound: its loop bottom is `bot y13r=-d-oo-1`
-    # (romanl.mf:226), a literal one-pixel constant, so it sits 3 units
-    # lower in MetaPost than at 2000 px/em (measured 1763 / 375785 = 0.47%;
-    # notes/phase1-resolution.md).
+    # (romanl.mf:226), a literal one-pixel constant. One MetaPost pixel is
+    # 4.02 units, so the loop sits about 3 units lower in MetaPost than at
+    # 2000 px/em, where the pixel is 1 unit (measured 2046 / 376445 = 0.54%,
+    # notes/phase1-resolution-data.md, cmr10 g, MP fit at 2000).
     d = compare(cmr10[ord("g")], cmr10_gf_mp_fit.chars[ord("g")], res=1.0)
     assert d.far <= 0.006 * d.ink and d.flipped < 0.06 * d.ink, ("g", d)
 

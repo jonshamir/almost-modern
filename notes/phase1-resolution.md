@@ -80,11 +80,23 @@ A, M, H, o and & drop to 0–2 pixels each. (That makes
 reference and leaves g out; see below.)
 
 **At the native scale with `shrink_fit` matched, MetaPost and METAFONT run
-the program on the same grid, so they make the same decisions.** The only
-thing left is METAFONT's own rounding. The worst glyph in each font is 56
-pixels (cmsl10 h), 13 (cmcsc10 J), 8 (cmr10 œ) and 2 (cmti10 fl). A logger
-bug (a missing component, a wrong transform, a pen left off) does not
-depend on resolution, so it would show here. None does.
+the program on the same grid, and almost every glyph comes out the same.**
+What is left is mostly METAFONT's own rounding. The worst glyph in each
+font is 56 pixels (cmsl10 h), 13 (cmcsc10 J), 8 (cmr10 œ) and 2 (cmti10
+fl). A logger bug (a missing component, a wrong transform, a pen left off)
+does not depend on resolution, so it would show here.
+
+Matching `shrink_fit` does not make every decision the same, though. In
+three glyphs it makes a native-scale difference that the run as is does
+not have: cmcsc10 "Two letters S" goes from 0 to 7 pixels (and stays
+"persistent" at 2000 px/em), and cmti10 W and ß from 0 to 1. These were
+not traced. The likely cause is a `hround` or `floor` whose argument moves
+with `w` and lands on the other side of a half pixel, a decision the
+matched run takes differently; that is a rounding outcome, not a logger
+one, but it is not demonstrated. In the data regenerated after Ruling 5
+(the update at the top of this note) there are more such glyphs, for
+example cmr10 G (0 → 19), ff (0 → 8) and R (0 → 6), and cmsl10 G, ff and
+R; they were not traced either.
 
 ### The shrink_fit test at 64 chords (Task 11, fix round 1)
 
@@ -126,8 +138,9 @@ The offsets come from `hround`, not from shrink_fit itself:
 
 Which total is smaller depends on how far MetaPost's curved edges sit inside
 those integers. At 16 chords, the chord sagitta pulled MetaPost's outer
-edges in by 0.1–0.13 units, towards the fit run's rounded-in edges, which
-tipped the totals to fit by 4 pixels. At 64 chords the sagitta is gone and
+edges in by 0.1–0.13 units, towards the fit run's rounded-in edges. That is
+a likely explanation of why the totals favoured the fit run by 4 pixels;
+it was not demonstrated. At 64 chords the sagitta is gone and
 the plain run's mixed offsets add up to fewer pixels. The o is a null-pen
 penstroke, so pen offsets play no part. Nothing in the totals points to a
 METAFONT-vs-MetaPost difference beyond rounding.
