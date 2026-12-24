@@ -226,6 +226,18 @@ def test_main_fails_on_a_missing_scope_glyph(tmp_path, monkeypatch):
     assert "Missing from the font: The letter Q" in out.read_text()
 
 
+def test_report_lists_reference_gaps_with_their_exceptions():
+    b = _check("The letter B", loose=24.02)
+    b.ref_loose = 24.02
+    x = _check("The letter x", ok=False, loose=7.5)
+    x.ref_loose = 7.5
+    rep = fake_report("cmr5", {}, {"The letter B": b, "The letter x": x})
+    rep.codes = {"The letter B": 66, "The letter x": 120}
+    gaps = report_markdown([rep]).split("### Reference gaps")[1].split("###")[0]
+    assert "| cmr5 | 66 | The letter B | 24.02 | 24.02 | 26.02 |" in gaps
+    assert "| cmr5 | 120 | The letter x | 7.50 | 7.50 | none: fails |" in gaps
+
+
 @tex
 def test_sweep_rows_are_k_m_worst_points(tmp_path):
     rows = sweep(["cmr5"], [1, 2], [1], tmp_path)

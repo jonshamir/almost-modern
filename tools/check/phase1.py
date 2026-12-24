@@ -88,6 +88,7 @@ class FontReport:
     crossing: dict[str, list] = field(default_factory=dict)
     # in scope, by name, where ref_loose > LOOSE_UNITS: reference_gap_spot()
     gap_spots: dict[str, tuple] = field(default_factory=dict)
+    codes: dict[str, int] = field(default_factory=dict)  # in scope, by name
 
 
 def outline_stats(out: Outline) -> OutlineStats:
@@ -209,7 +210,7 @@ def check_font(
         results = list(pool.map(_glyph_job, jobs))
     outlines, checks, signatures, errors = [], {}, {}, {}
     zero = overlapping = points = 0
-    crossing, spots = {}, {}
+    crossing, spots, codes = {}, {}, {}
     for ch, (out, check, stats, error, spot) in zip(chars, results):
         if error:
             errors[ch.name] = error
@@ -223,6 +224,7 @@ def check_font(
                     crossing[ch.name] = out.crossing_strokes
         if check is not None:
             checks[ch.name] = check
+            codes[ch.name] = ch.code
         if stats is not None:
             zero += stats.zero_length
             overlapping += stats.overlapping_contours
@@ -246,6 +248,7 @@ def check_font(
         errors=errors,
         crossing=crossing,
         gap_spots=spots,
+        codes=codes,
     )
 
 
@@ -505,6 +508,34 @@ def report_markdown(
         if build_errors:
             lines += ["", "### Build failures", ""]
             lines += [f"- {f} {n}: {e}" for f, n, e in build_errors]
+        lines += [
+            "",
+            f"### Reference gaps (ref_loose > {LOOSE_UNITS})",
+            "",
+            "The logged MetaPost paint against METAFONT's bitmap, in scope; each "
+            "needs a LOOSE_EXCEPTIONS entry (notes/phase1-floor-ceiling.md §4).",
+            "",
+        ]
+        gaps = [
+            (r, n, c)
+            for r in reports
+            for n, c in sorted(r.checks.items(), key=lambda nc: r.codes.get(nc[0], -1))
+            if not c.ref_loose <= LOOSE_UNITS and np.isfinite(c.ref_loose)
+        ]
+        if gaps:
+            lines += [
+                "| font | code | glyph | ref_loose | loose | allowed |",
+                "|---|---|---|---|---|---|",
+            ]
+            for r, n, c in gaps:
+                entry = LOOSE_EXCEPTIONS.get(r.font, {}).get(r.codes.get(n, -1))
+                allowed = f"{entry[0]:.2f}" if entry else "none: fails"
+                lines.append(
+                    f"| {r.font} | {r.codes.get(n, '–')} | {n} | {c.ref_loose:.2f} "
+                    f"| {c.loose:.2f} | {allowed} |"
+                )
+        else:
+            lines.append("None.")
         exceptions = [
             (f, code, allowed, why)
             for f, table in sorted(LOOSE_EXCEPTIONS.items())
