@@ -3,8 +3,8 @@
 A variable-font port of Donald Knuth's Computer Modern, generated from the
 original METAFONT programs.
 
-Status: Phase 0 done on branch `phase-0` (findings in `notes/`). Last
-updated 2026-12-22.
+Status: Phase 0 done (findings in `notes/`); Phase 1 in design. Last
+updated 2026-12-24.
 
 ---
 
@@ -55,7 +55,14 @@ updated 2026-12-22.
   (cmr5–cmr17, cmb10, cmbx5–cmbx12, cmsl8–cmsl12, cmbxsl10, and the italic,
   sans and typewriter sets in their own files).
 - **Tolerances (targets, to be confirmed in Phase 1):**
-  - Outline distance at Knuth anchors: 3 units per 1000 em or better.
+  - Outline distance at Knuth anchors, against two references (section 8):
+    tight against rasterised MetaPost geometry, the ideal shapes from the same
+    program (value set in Phase 1); loose, 3 units per 1000 em or better,
+    against METAFONT, whose bitmaps are grid-rounded and so legitimately
+    differ at edges.
+  - No feature present in a reference may vanish. The dish serifs are 1.6–3.9
+    units deep, the same size as the loose tolerance, so a distance check
+    alone would pass a glyph that lost them.
   - Outline distance elsewhere in the designspace: 10 units or better against
     direct generation with the same parameters.
   - Advance widths, kerns: exact after rounding to the chosen UPM.
@@ -141,26 +148,58 @@ Key engineering points:
 
 - **Instrumented base.** Redefine `fill`, `unfill`, `draw`, `undraw`,
   `filldraw`, `unfilldraw`, `erase`, `penstroke`, `pickup`, `cullit` and
-  `beginchar`/`endchar` so each paint operation is written to a log with its
-  path, pen and sign. Start from `mfplain`. (Verified in Phase 0: all fonts
+  `beginchar`/`endchar` so each paint operation is logged *when it is
+  painted*: the operation, its paint order and an ordinal within the glyph,
+  with its path, pen and sign. Keep `erase` and `unfill` apart: under
+  METAFONT `erase` culls before and after, `unfill` does not. The ordinal is
+  the piece's identity; negative-paint handling, the compatibility check and
+  debugging all key on it. (The Phase 0 logger walks the finished picture,
+  so it has neither.) Start from `mfplain`. (Verified in Phase 0: all fonts
   in scope run under it unchanged. See `notes/phase0-spike.md`.)
-- **Device rounding.** CM rounds to the pixel grid in many places (`good.x`,
-  `hround`, `define_whole_pixels`, …). For ideal shapes, either run at a very
-  large magnification so rounding is negligible, or redefine the rounding
-  macros as identities. Verify against TFM values either way.
+- **Device rounding.** Settled by `mfplain`: it makes `round`, `hround`,
+  `vround` and `good.*` identities and fixes `pt` whatever the resolution,
+  so MetaPost gives the ideal shapes. What remains is an audit of the
+  explicit `floor` and `ceiling` calls, which act on mfplain's fixed grid:
+  46 in Knuth's files, 42 of them outside comments, 15 in the programs in
+  scope (cmbase 8, romanl 2, romanu 1, romspl 1, punct 3). Verify against TFM
+  values either way.
 - **Pen strokes.** `filldraw` with a circular nib is the filled outline offset
   by the nib radius with round joins. Offsets of cubics are not cubics, so fit
   them with a fixed number of segments per source segment.
+  - Expand a null pen (a nib parameter of 0) as a zero-radius circle, so a
+    path filled without a pen in one master has the same structure as with a
+    pen in another (the "soft" flips: 67 glyphs in cmu10, 75 in the sans).
+  - At a concave corner the outward offset loops back on itself, and under
+    non-zero winding the reversed loop can punch a hole. Not yet seen in CM;
+    the engine gets a test for it.
 - **Compatibility by construction.** Do not merge overlapping pieces. The same
   program yields the same pieces with the same segment counts at every
   parameter setting, as long as no `if` branch flips. Variable TrueType allows
   overlapping contours.
-- **Negative paint.** An `unfill` that sits inside a single positive piece
-  becomes a reversed contour. One that crosses several pieces needs a real
-  boolean and a per-glyph strategy. Enumerate these cases early.
+- **Negative paint.** Every case is handled per piece, with no boolean across
+  pieces (counts per roman font from Phase 0):
+  - *Holes* (1: Δ; also cmvtt10's fl/ffl): an `unfill` wholly inside one
+    piece becomes a reversed contour.
+  - *Trims* (26, "erase excess"): a cut at one piece's edge, with a fixed
+    result structure across the designspace, checked per glyph.
+  - *Erases across several pieces* (92, all dish serifs) become several
+    single-piece trims, because (A ∪ B ∪ C) − L = (A − L) ∪ (B − L) ∪ (C − L).
+    This holds for pieces painted before the erase, which the paint order in
+    the log gives. The pieces stay separate.
+  - The dish is modelled in every master. Dropping it is not an option: every
+    master on the optical-size axis needs the same structure, and below 10 pt
+    the dish is deeper than the tolerance. Method: replace the affected
+    stretch of each piece's base edge with the matching part of the dish
+    curve, with a fixed point count. A generic boolean library would struggle
+    where the lens meets the base at zero depth, at the serif tips.
 - **Branch flips.** Record a structure signature (piece count, segment counts)
-  per glyph per master. Where it changes across the designspace, either limit
-  the axis range or swap glyphs with feature variations.
+  per glyph per master. Where it changes, both constructions must exist across
+  the whole designspace: a renamed overlay copy of the program with the branch
+  made a parameter, and feature variations that swap the two at a chosen
+  switch point. The roman has two: `a` (the test `hair#+.5stem#>1.5u#` in
+  `romanl.mf`, true in the bold fonts: the stem's base becomes a hook) and `7`
+  (a geometric test in cmbase's `arm` drops one knot from the beak's upward
+  extension in cmbx5–7).
 
 ---
 
@@ -232,14 +271,28 @@ pushed.)
 
 ### Phase 1: outline engine (XL)
 
-- [ ] Instrumented base; log format; Python reader.
-- [ ] Stroke expansion and curve fitting with fixed segment counts.
-- [ ] Negative-paint handling.
-- [ ] Static check: one master at cmr10, compared with the reference.
+Design: `docs/superpowers/specs/2026-12-24-phase1-outline-engine-design.md`.
+
+- [ ] Instrumented base that tags each piece when it is painted (operation,
+      paint order, ordinal per glyph; `erase` and `unfill` kept apart); log
+      format; Python reader.
+- [ ] Explain Phase 0's open differences before building on the logger:
+      cmcsc10's `J` (1.8% of its ink away from edges), cmti10's slivers along
+      slanted curves, and cmsl10's `h` (56 px), which feeds the roman slant
+      axis. Compare at two resolutions: rounding effects shrink relative to
+      the em as resolution grows, logger bugs do not.
+- [ ] Stroke expansion and curve fitting with fixed segment counts; null pens
+      as zero-radius circles; a concave-corner test.
+- [ ] Negative paint: holes, single-piece trims, and dish serifs as per-piece
+      trims along the base edge (section 5).
+- [ ] Audit the `floor`/`ceiling` sites in the programs in scope.
+- [ ] Static check: one master at cmr10, against both references (section 8).
 - [ ] Extend to all of cmr10's glyphs, then to cmb10 and cmr5/cmr17.
 
 **Done when** a–z, A–Z, digits and punctuation at cmr10, cmb10, cmr5 and cmr17
-meet the anchor tolerance, with identical structure across the four.
+meet both anchor tolerances, with no reference feature missing, and with
+identical structure across the four, except `a` in cmb10, whose second
+construction arrives in Phase 2.
 
 ### Phase 2: designspace (L)
 
@@ -247,7 +300,14 @@ meet the anchor tolerance, with identical structure across the four.
 - [ ] Master placement loop: generate, interpolate, compare with direct
       generation at test points, add masters where error exceeds tolerance,
       prune masters that add nothing.
-- [ ] Structure-signature scan for branch flips; decide per case.
+- [ ] Forced-branch overlays: a renamed overlay copy of each flipping
+      program with the branch made a parameter, so both constructions exist
+      across the whole designspace. Roman: `a` and `7`. The `7`'s branch is
+      in cmbase's `arm`, so its copy forces the branch for `7` alone.
+- [ ] Choose the switch points: `a` on the weight axis; `7` in the bold small
+      sizes (weight and optical size). Swap with feature variations.
+- [ ] Structure-signature scan of the whole designspace, for flips that the
+      Knuth instances do not show.
 - [ ] First variable TTF (four axes), unhinted.
 - [ ] UPM check: build the same font at 2000 and 1000 and report the glyf,
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
@@ -315,7 +375,9 @@ with real CM look right.
 
 | Check | Against | When |
 |---|---|---|
-| Outline distance at anchors | METAFONT high-resolution reference | Every build |
+| Outline distance at anchors, tight | Rasterised MetaPost geometry (ideal shapes, same program) | Every build |
+| Outline distance at anchors, loose | METAFONT high-resolution reference (grid-rounded; independent cross-check) | Every build |
+| No reference feature vanishes (dish, notch, counter) | Both references | Every build |
 | Outline distance off-anchor | Direct generation with the same parameters | Master placement, nightly |
 | Advance widths, kerns, ligatures | TFM files | Every build |
 | Structure signatures | Previous build | Every build |
@@ -356,11 +418,12 @@ Approach:
 
 | Risk | Mitigation |
 |---|---|
-| Negative paint and branch flips break compatibility | Enumerate in Phase 0; per-glyph strategies; feature variations |
+| Negative paint and branch flips break compatibility | Enumerated in Phase 0; per-piece trims; forced-branch overlays and feature variations |
+| FontBakery outline warnings in Google's review: overlapping contours and zero-length segments, both by-products of compatibility by construction | Set the overlap flag on glyphs that need it; avoid zero-length segments where structure allows and count them in CI; explain the rest in the submission |
 | File size with six axes | Sparse masters, pruning, budget in CI; avar2 later. Data point: DigitalKhatt CM, with three axes and 534 glyphs, is 1.3 MB as TTF and 544 KB as WOFF2. Consider a lean web build (fewer axes) next to a full build. |
 | Ugly shapes where Knuth never drew | Clamp ranges; mark extrapolated regions as experimental |
 | Thin default disappoints on screens | Faithful by decision; presets in "later tuning" |
-| Rounding error against TFM | UPM decision in Phase 0 |
+| Rounding error against TFM | UPM 2000, decided in Phase 0 |
 | Google Fonts never answers | GitHub and npm release do not depend on it |
 | New glyphs look foreign | Write them in the CM idiom; review against Latin Modern by eye, without copying |
 
