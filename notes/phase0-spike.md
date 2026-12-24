@@ -55,9 +55,9 @@ comparison for six cmr10 glyphs.
 49.8 pixels whatever the mode or `mag` says (`mag` only scales the output
 file), and defines `round`, `hround`, `vround` and `good.*` as identities.
 So MetaPost gives METAFONT's *ideal* shapes. The remaining device
-dependence is the explicit `floor`/`ceiling` calls (46 in all of Knuth's
-CM files, fewer in the programs in scope), which work on the 1/49.8 pt
-grid. The PLAN.md question under "Device rounding"
+dependence is the explicit `floor`/`ceiling` calls (46 in Knuth's CM
+files, 42 outside comments, 15 in the programs in scope), which work on the
+1/49.8 pt grid. The PLAN.md question under "Device rounding"
 is largely answered by mfplain itself. Phase 1 should still check the
 `floor`/`ceiling` sites.
 
@@ -174,11 +174,16 @@ pen as a zero-radius circle, the structure matches.
 
 For the roman designspace (weight, width, optical size, slant), only two
 glyphs flip: **the `a` between regular and bold, and the `7` in small
-bold sizes.** Each can be handled with a feature-variations swap or by
-constraining the parameter range.
+bold sizes.** The `a` follows `if hair#+.5stem#>1.5u#` in `romanl.mf`
+(the stem's base becomes a hook: 10 knots to 7). The `7` follows a
+geometric test in cmbase's `arm`, which drops one knot (7 to 6) from the
+beak's upward extension in cmbx5–7; `hefty`, the other branch in the
+program, is false in every font in scope. PLAN.md (Phase 2) handles both
+with forced-branch overlays and feature variations.
 
 ## Not done here
 
-- Writing to Amine Anane (DigitalKhatt CM) is left to the maintainer.
-- The CI workflow (`.github/workflows/reference.yml`) is written but has
-  not run: the branch has not been pushed.
+- Writing to Amine Anane (DigitalKhatt CM): moved to Phase 7, once the
+  project is complete.
+- The open differences in answer 2 (cmcsc10's J, cmti10's slivers,
+  cmsl10's h) move to Phase 1, before the logger is built on.
