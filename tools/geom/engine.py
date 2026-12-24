@@ -48,8 +48,11 @@ CROSSING_SLOTS = 1000  # more than any path's segment count
 
 @dataclass
 class EngineConfig:
-    k: int = 2  # offset cubics per source segment
-    m: int = 2  # arc cubics per join or cap
+    # k and m: the fewest points meeting the tight tolerance in every glyph
+    # of the Phase 1 scope at cmr10, cmb10, cmr5 and cmr17 (Task 11 sweep,
+    # notes/phase1-data.md); k = 2 leaves cmb10's 6 and 9 at 2.5 units
+    k: int = 3  # offset cubics per source segment
+    m: int = 1  # arc cubics per join or cap
     n_cut: int = 2
     n_dish: int = 4
 
