@@ -3,8 +3,9 @@
 A variable-font port of Donald Knuth's Computer Modern, generated from the
 original METAFONT programs.
 
-Status: Phase 0 done (findings in `notes/`); Phase 1 in design. Last
-updated 2026-12-24.
+Status: Phase 0 done; Phase 1 complete, 2026-12-24 (the outline engine at
+cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 is next. Last
+updated 2026-12-25.
 
 ---
 
@@ -265,34 +266,39 @@ Sizes are relative (S, M, L, XL), not calendar estimates.
   project is complete.
 
 **Done when** the reference set builds in CI and the spike report lists the
-pens, paint operations and negative-paint cases. (The workflow is written,
-`.github/workflows/reference.yml`, but has not run until the branch is
-pushed.)
+pens, paint operations and negative-paint cases. (The workflow,
+`.github/workflows/reference.yml`, runs the tests, builds the reference set
+and runs the Phase 1 check.)
 
 ### Phase 1: outline engine (XL)
 
 Design: `docs/superpowers/specs/2026-12-24-phase1-outline-engine-design.md`.
 
-- [ ] Instrumented base that tags each piece when it is painted (operation,
+- [x] Instrumented base that tags each piece when it is painted (operation,
       paint order, ordinal per glyph; `erase` and `unfill` kept apart); log
       format; Python reader.
-- [ ] Explain Phase 0's open differences before building on the logger:
+- [x] Explain Phase 0's open differences before building on the logger:
       cmcsc10's `J` (1.8% of its ink away from edges), cmti10's slivers along
       slanted curves, and cmsl10's `h` (56 px), which feeds the roman slant
       axis. Compare at two resolutions: rounding effects shrink relative to
       the em as resolution grows, logger bugs do not.
-- [ ] Stroke expansion and curve fitting with fixed segment counts; null pens
+- [x] Stroke expansion and curve fitting with fixed segment counts; null pens
       as zero-radius circles; a concave-corner test.
-- [ ] Negative paint: holes, single-piece trims, and dish serifs as per-piece
+- [x] Negative paint: holes, single-piece trims, and dish serifs as per-piece
       trims along the base edge (section 5).
-- [ ] Audit the `floor`/`ceiling` sites in the programs in scope.
-- [ ] Static check: one master at cmr10, against both references (section 8).
-- [ ] Extend to all of cmr10's glyphs, then to cmb10 and cmr5/cmr17.
+- [x] Audit the `floor`/`ceiling` sites in the programs in scope.
+- [x] Static check: one master at cmr10, against both references (section 8).
+- [x] Extend to all of cmr10's glyphs, then to cmb10 and cmr5/cmr17.
 
 **Done when** a–z, A–Z, digits and punctuation at cmr10, cmb10, cmr5 and cmr17
 meet both anchor tolerances, with no reference feature missing, and with
 identical structure across the four, except `a` in cmb10, whose second
-construction arrives in Phase 2.
+construction arrives in Phase 2. The loose tolerance is met with 23
+documented `LOOSE_EXCEPTIONS` (Ruling 26): glyphs whose logged MetaPost
+paint is itself more than 6 units from METAFONT's bitmap, each traced to a
+pixel constant or a floor on MetaPost's grid
+(`notes/phase1-floor-ceiling.md` §4). The Phase 2 constants pass below
+removes them.
 
 ### Phase 2: designspace (L)
 
@@ -313,6 +319,26 @@ construction arrives in Phase 2.
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
       build could use 1000.
 - [ ] Decide extrapolation ranges by eye.
+- [ ] Ruling 26 pass: zero or scale the pixel constants and floors in the
+      overlay (keep/zero/scale per `notes/phase1-floor-ceiling.md` §1–§2),
+      make `change_width` a no-op so that w = charwd again (the advance is
+      already the TFM width, Ruling 28, but i, l and dotless i are still
+      drawn half a MetaPost pixel off centre), then drop `LOOSE_EXCEPTIONS`.
+      The same pass must clear seven out-of-scope cmr5 gaps of the same
+      kind: Θ 8.06, dotless j 9.00, ß 8.00, æ 6.32, œ 6.32, dot accent
+      8.00, umlaut 8.00 (`notes/phase1-carryover.md` §1).
+- [ ] Structure scan of the three flagged sites: `cmbase.mf:502`
+      (`change_width` parity), `romanu.mf:612`, `romanl.mf:683`
+      (`notes/phase1-floor-ceiling.md` §1).
+- [ ] Choose each piece's direction across masters: `Contour.reversed` can
+      differ between fonts (cmr10 against cmss10 in S, s and $, against
+      cmtt10 in L and T; `notes/phase1-carryover.md` §2).
+- [ ] Crossing strokes: take the union of crossing segments over all
+      masters; the NEAR = 1 unit rule keeps Q's segment set by only 0.77
+      units in cmb10 (`notes/phase1-carryover.md` §3).
+- [ ] The cross-master risks of `notes/phase1-carryover.md` §4: knot-snap
+      and corner-joint changes along cuts, dish tip jitter, noise-decided
+      direction of near-zero-area paths, and the null-pen crossing gate.
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
 WOFF2 size budget you set here.

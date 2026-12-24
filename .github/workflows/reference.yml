@@ -2,6 +2,8 @@ name: reference
 
 # Phase 0: run the tests and build METAFONT's reference output (GF bitmaps
 # and TFM files) for every font in scope from the pristine sources.
+# Phase 1: check the outline engine at cmr10, cmb10, cmr5 and cmr17 against
+# both references and upload the report and UFOs.
 
 on:
   push:
@@ -15,6 +17,7 @@ permissions:
 jobs:
   reference:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -32,7 +35,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install "fonttools>=4.50" "numpy>=1.26" "pytest>=8"
+        run: pip install "fonttools>=4.50" "numpy>=1.26" "scipy>=1.13" "ufoLib2>=0.16" "pytest>=8"
 
       - name: Tests
         run: pytest -q
@@ -44,4 +47,16 @@ jobs:
         with:
           name: reference
           path: reference/
+          retention-days: 30
+
+      - name: Phase 1 check (four fonts)
+        run: python -m tools.check.phase1 --out phase1-data.md --ufo-dir build/phase1
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: phase1
+          path: |
+            phase1-data.md
+            build/phase1
           retention-days: 30
