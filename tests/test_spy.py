@@ -7,12 +7,12 @@ from tools.mfrun.spy import classify_pen, parse_spy
 SAMPLE = """\
 CHAR 65 0.5 0.6 0 0.01 100 50 10
 NAME The letter A
-ITEM fill + 1 2
+ITEM fill + 1 2 penstroke 0
 K 0 0 0 0 10 0
 K 10 10 10 0 0 10
 PEN 1
 K 0 0 0 0 0 0
-ITEM fill - 0 1
+ITEM fill - 0 1 erase 1
 K 1 1 1 1 2 2
 K 3 3 2 2 3 3
 PEN 1
@@ -39,6 +39,7 @@ def test_parse_chars_items_knots_and_culls():
     assert (first.kind, first.sign, first.cyclic) == ("fill", +1, True)
     assert first.knots[1] == ((10, 10), (10, 0), (0, 10))
     assert (second.sign, second.cyclic, len(second.knots)) == (-1, False, 2)
+    assert [(i.op, i.ordinal) for i in a.items] == [("penstroke", 0), ("erase", 1)]
     assert chars[1].items == []
 
 

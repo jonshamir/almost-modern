@@ -21,7 +21,7 @@ Box = tuple[int, int, int, int]
 # negative paint that lowers the pixel count by one; `erase` instead culls
 SUBTRACT_OPS = {"unfill", "undraw", "unfilldraw", "undrawdot"}
 NEG_OPS = SUBTRACT_OPS | {"erase"}
-POS_OPS = {"fill", "filldraw", "draw", "penstroke", "drawdot", "also"}
+POS_OPS = {"fill", "filldraw", "draw", "penstroke", "drawdot", "cutdraw", "also"}
 
 
 def units_per_px(ch: Char) -> float:

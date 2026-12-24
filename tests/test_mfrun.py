@@ -46,6 +46,22 @@ def test_metapost_draws_with_shrink_fit_zero(cmr10):
     assert min(xs) + max(xs) == pytest.approx(o.w, abs=1e-4)  # x2r + x4r = w
 
 
+def test_ops_and_ordinals_cmr10(cmr10):
+    for ch in cmr10.values():
+        assert [i.ordinal for i in ch.items] == list(range(len(ch.items)))
+        assert all(i.op for i in ch.items)
+    delta = cmr10[1]
+    assert [(i.op, i.sign) for i in delta.items] == [("fill", 1), ("unfill", -1)]
+    o = cmr10[ord("o")]
+    assert [i.op for i in o.items] == ["penstroke"]
+    negs = [i for ch in cmr10.values() for i in ch.items if i.sign < 0]
+    assert len(negs) == 119 and sum(i.op == "erase" for i in negs) == 118
+    draws = [i for ch in cmr10.values() for i in ch.items if i.op == "draw"]
+    assert len(draws) == 10 and all(i.kind == "stroke" for i in draws)
+    I = cmr10[ord("I")]
+    assert [i.op for i in I.items if i.sign < 0] == ["erase", "erase"]
+
+
 def test_metapost_tfm_metrics_equal_metafont(tmp_path):
     from fontTools.tfmLib import TFM
 

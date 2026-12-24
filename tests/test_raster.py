@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from tests.shapes import char_of, square_item
-from tools.check.raster import paint, pen_cover, winding
+from tools.check.raster import NEG_OPS, POS_OPS, paint, pen_cover, winding
 
 
 def test_winding_square_and_reversed_hole():
@@ -52,3 +52,9 @@ def test_negative_without_op_defaults_to_erase():
     p = paint(char_of([a, b, neg]), res=1.0, box=(0, 0, 15, 10))
     assert not p.ink[:, 5:10].any()
     assert p.ink[:, :5].all() and p.ink[:, 10:].all()
+
+
+def test_paint_knows_every_op_the_logger_writes():
+    # the ops of sources/overlay/almspy.mp's ITEM records
+    logged = "fill filldraw draw unfill undraw unfilldraw erase penstroke drawdot undrawdot cutdraw also"
+    assert POS_OPS | NEG_OPS == set(logged.split())

@@ -17,8 +17,8 @@ class Item:
     cyclic: bool
     knots: list[Knot] = field(default_factory=list)
     pen: list[Knot] = field(default_factory=list)
-    op: str = ""  # the METAFONT command that painted it, "" if not logged
-    ordinal: int = -1  # position in the character's paint log, -1 if not logged
+    op: str = ""  # the paint macro that added it (almspy.mp), "" if not logged
+    ordinal: int = -1  # its index in the character's picture, -1 if not logged
 
     def bbox(self) -> tuple[float, float, float, float]:
         """Box around all points and control points (contains the curve)."""
@@ -60,8 +60,9 @@ def parse_spy(text: str) -> list[Char]:
         elif tag == "NAME":
             chars[-1].name = line[5:]
         elif tag == "ITEM":
-            kind, sign, cyclic, _length = rest
-            item = Item(kind, +1 if sign == "+" else -1, cyclic == "1")
+            kind, sign, cyclic, _length, op, ordinal = rest
+            sgn = +1 if sign == "+" else -1
+            item = Item(kind, sgn, cyclic == "1", op=op, ordinal=int(ordinal))
             chars[-1].items.append(item)
             target = item.knots
         elif tag == "PEN":
