@@ -27,6 +27,11 @@ updated 2026-12-25.
 | Optical-size scale | Honest point sizes; revisit under "later tuning" |
 | First public pre-release | When the roman has all six axes (end of Phase 4) |
 | Units per em | 2000 (decided 2026-12-23 from the Phase 0 measurement, `notes/phase0-upm.md`). Phase 2 measures the file-size cost against 1000 and reports. |
+| Spacing | No raster spacing tweak: `shrink_fit = 0`, glyphs centred in their advance (Ruling 5, confirmed in the Phase 1 review, 2026-12-25) |
+| Construction switches | A glyph whose construction changes across the designspace (bold `a`, bold small `7`) may switch through feature variations instead of blending (2026-12-25) |
+| Point budget | As few points per glyph as compatibility allows: no zero-length cubics where every master has them; straight segments as lines; cubics per segment chosen per segment, not globally (2026-12-25; `notes/phase2-points.md`) |
+| Checked glyphs | From Phase 2, every glyph the fonts ship is held to the tolerances, not only the 91 names of the Phase 1 scope (2026-12-25) |
+| Evidence | Every figure and table a note relies on comes from a committed script and lives under `notes/evidence/` (2026-12-25) |
 
 ### Open
 
@@ -35,7 +40,13 @@ updated 2026-12-25.
 2. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
    separate true italic is unusual; ask the Google Fonts team before
    submitting.
-3. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
+3. **Pixel constants: zero or scale.** Removing Knuth's MetaPost-pixel
+   constants is agreed in principle; the measured comparison is
+   `notes/phase2-pixel-constants.md`. Waiting on the choice between zero
+   (the resolution-free shape) and scale (one pixel at 2000 px/em).
+4. **One designspace for roman, sans and mono?** Wanted if feasible; the
+   risks and a spike to settle it are in `notes/phase2-shared-designspace.md`.
+5. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
    once Almost Modern is complete (decided 2026-12-23; see Phase 7). Poem
    Editions (their unrelated family is called "Almost").
 
@@ -339,6 +350,18 @@ removes them.
 - [ ] The cross-master risks of `notes/phase1-carryover.md` §4: knot-snap
       and corner-joint changes along cuts, dish tip jitter, noise-decided
       direction of near-zero-area paths, and the null-pen crossing gate.
+
+- [ ] Point budget (`notes/phase2-points.md`): drop joins that are
+      zero-length in every master; write segments that are straight in every
+      master as lines; choose cubics per segment as the fewest that meet the
+      tight tolerance in every master. Re-run the k/m sweep on the result.
+- [ ] Overlaps: keep them in the variable font with the overlap flags set;
+      remove them when static instances are cut (`notes/phase2-points.md`).
+- [ ] Hold every shipped glyph to the tolerances, not only the 91 names;
+      a glyph that fails to build fails the build instead of being left out.
+- [ ] Evidence: `tools/check/pixel_variants.py` and `pixel_figures.py`
+      regenerate `notes/evidence/pixel-constants/`; keep each later study's
+      figures the same way.
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
 WOFF2 size budget you set here.
