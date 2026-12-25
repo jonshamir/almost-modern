@@ -32,6 +32,8 @@ updated 2026-12-25.
 | Point budget | As few points per glyph as compatibility allows: no zero-length cubics where every master has them; straight segments as lines; cubics per segment chosen per segment, not globally (2026-12-25; `notes/phase2-points.md`) |
 | Checked glyphs | From Phase 2, every glyph the fonts ship is held to the tolerances, not only the 91 names of the Phase 1 scope (2026-12-25) |
 | Evidence | Every figure and table a note relies on comes from a committed script and lives under `notes/evidence/` (2026-12-25) |
+| Pixel constants | **Zero**: every MetaPost-pixel constant the audit marks "scale" is removed, and its "drop" floors and ceilings go (2026-12-25; `notes/phase2-pixel-constants.md`) |
+| Companion files | Three files for 1.0 (roman, sans, mono). Revisit one shared designspace after Phase 2 with a serif-axis spike (2026-12-25; `notes/phase2-shared-designspace.md`) |
 
 ### Open
 
@@ -40,13 +42,7 @@ updated 2026-12-25.
 2. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
    separate true italic is unusual; ask the Google Fonts team before
    submitting.
-3. **Pixel constants: zero or scale.** Removing Knuth's MetaPost-pixel
-   constants is agreed in principle; the measured comparison is
-   `notes/phase2-pixel-constants.md`. Waiting on the choice between zero
-   (the resolution-free shape) and scale (one pixel at 2000 px/em).
-4. **One designspace for roman, sans and mono?** Wanted if feasible; the
-   risks and a spike to settle it are in `notes/phase2-shared-designspace.md`.
-5. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
+3. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
    once Almost Modern is complete (decided 2026-12-23; see Phase 7). Poem
    Editions (their unrelated family is called "Almost").
 
@@ -330,8 +326,10 @@ removes them.
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
       build could use 1000.
 - [ ] Decide extrapolation ranges by eye.
-- [ ] Ruling 26 pass: zero or scale the pixel constants and floors in the
-      overlay (keep/zero/scale per `notes/phase1-floor-ceiling.md` §1–§2),
+- [ ] Ruling 26 pass: in the overlay, zero the pixel constants and drop the
+      floors (decided 2026-12-25: every "scale" row of
+      `notes/phase1-floor-ceiling.md` §2 goes to zero, "keep" rows stay;
+      the site list is `PATCHES` in `tools/check/pixel_variants.py`),
       make `change_width` a no-op so that w = charwd again (the advance is
       already the TFM width, Ruling 28, but i, l and dotless i are still
       drawn half a MetaPost pixel off centre), then drop `LOOSE_EXCEPTIONS`.
@@ -362,6 +360,10 @@ removes them.
 - [ ] Evidence: `tools/check/pixel_variants.py` and `pixel_figures.py`
       regenerate `notes/evidence/pixel-constants/`; keep each later study's
       figures the same way.
+
+- [ ] Shared-designspace spike: a serif axis on H, n, a, e
+      (`notes/phase2-shared-designspace.md`); decide whether the sans
+      joins the roman's designspace.
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
 WOFF2 size budget you set here.
