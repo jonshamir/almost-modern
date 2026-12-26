@@ -71,9 +71,11 @@ updated 2026-12-25.
   - No feature present in a reference may vanish. The dish serifs are 1.6–3.9
     units deep, the same size as the loose tolerance, so a distance check
     alone would pass a glyph that lost them.
-  - Outline distance elsewhere in the designspace: 10 units or better against
-    direct generation with the same parameters.
-  - Advance widths, kerns: exact after rounding to the chosen UPM.
+  - Outline distance elsewhere in the designspace: 10 units per 1000 em or
+    better (20 at UPM 2000) against direct generation with the same
+    parameters (decided 2026-12-26).
+  - Advance widths, kerns: exact after rounding to the chosen UPM, at all
+    21 Knuth roman anchors; anchors win over the size budget (2026-12-26).
 - **Not promised:** identical line breaks in TeX. This is a new family with a
   new name, not a drop-in replacement for `cmr10`.
 
