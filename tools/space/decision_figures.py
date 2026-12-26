@@ -173,6 +173,92 @@ def clamp_option() -> Path:
     return path
 
 
+# the y's bulb, instrumented: Knuth's bulb macro (cmbase.mf:123) with its two
+# construction paths and the crossing time written to the log
+_DUMP = r"""
+def alm_dump_(expr name, p) = message "ALMP " & name;
+ for i=0 upto length p: message "ALMK " & decimal xpart point i of p
+  & " " & decimal ypart point i of p & " " & decimal xpart precontrol i of p
+  & " " & decimal ypart precontrol i of p & " " & decimal xpart postcontrol i of p
+  & " " & decimal ypart postcontrol i of p; endfor enddef;
+"""
+_NEAR = " path_.r:=z$$$l{0,y$r-y$$r}..z$$$r{0,y$$r-y$r}; % near-circle\n"
+_HOOK = (' if charcode=121: alm_dump_("l",path_.l); alm_dump_("r",path_.r);'
+         ' message "ALMT " & decimal xpart(path_.r intersectiontimes path_.l); fi\n')  # fmt: skip
+
+
+def bulb_paths(loc: Location):
+    """(link's inner edge, near-circle, crossing time) of the y's bulb, in MetaPost
+    pixels, from an instrumented run (time -1: no crossing)."""
+    from tools.mfrun.run import OVERLAY
+
+    d = Path(tempfile.mkdtemp())
+    base = (OVERLAY / "almbase.mf").read_text()
+    assert _NEAR in base
+    (d / "almbase.mf").write_text(_DUMP + base.replace(_NEAR, _NEAR + _HOOK))
+    (d / "almprobe.mf").write_text(driver_text(params_at(loc), "overlay"))
+    run_mp("almprobe", d, search=[d])
+    log = (d / "almprobe.log").read_text(errors="replace").replace("\n", "")
+    log = log[log.find("ALMP l", log.rfind("[120]")):]
+    t = float(re.search(r"ALMT (-?[\d.]+)", log).group(1))
+    paths = []
+    for name in "lr":
+        body = log.split(f"ALMP {name}")[1].split("ALMP")[0].split("ALMT")[0]
+        ks = [list(map(float, m.split())) for m in re.findall(r"ALMK ([-\d.]+(?: [-\d.]+){5})", body)]
+        paths.append([((k[0], k[1]), (k[2], k[3]), (k[4], k[5])) for k in ks])
+    return paths[0], paths[1], t
+
+
+def _bez(segs, n=40):
+    t = np.linspace(0, 1, n)[:, None]
+    return np.vstack([(1 - t) ** 3 * s[0] + 3 * (1 - t) ** 2 * t * s[1]
+                      + 3 * (1 - t) * t ** 2 * s[2] + t ** 3 * s[3] for s in segs])  # fmt: skip
+
+
+def y_cut() -> Path:
+    sizes = [6.9, 6.95, 7, 8]
+    fig, axes = plt.subplots(1, len(sizes), figsize=(4.6 * len(sizes), 5.6))
+    for ax, s in zip(axes, sizes):
+        loc = Location(700, 100, s, 0)
+        ch = chars_at(loc)[ord("y")]
+        k = units_per_px(ch)
+        out = build_outline(ch)
+        link, circle, t = bulb_paths(loc)
+        _fill(ax, [out.polygons(48)], colour="#d9d9d9")
+        L = knots_to_segs(link, False, k)
+        C = knots_to_segs(circle, False, k)
+        cl, cc = _bez(L), _bez(C)
+        ax.plot(cc[:, 0], cc[:, 1], "--", color="#7f8c8d", lw=1.5, label="Knuth's near-circle")
+        ax.plot(cl[:, 0], cl[:, 1], color="#2471a3", lw=2.2, label="inner edge of the stroke")
+        ax.plot(*np.array(C[0][0]), "o", color="#7f8c8d", ms=7)
+        ax.plot(*np.array(L[-1][3]), "s", color="#2471a3", ms=7)
+        if t >= 0:
+            seg = C[0]
+            p = ((1 - t) ** 3 * seg[0] + 3 * (1 - t) ** 2 * t * seg[1]
+                 + 3 * (1 - t) * t ** 2 * seg[2] + t ** 3 * seg[3])  # fmt: skip
+            ax.plot(*p, "o", color="#c0392b", ms=10, label="crossing: the cut point")
+            msg = f"crossing at {t:.2f} of the circle -> 3 knots"
+        else:
+            msg = "no crossing -> cut at the start -> 2 knots"
+        pts = np.vstack([cc, cl])
+        cx, cy = pts.mean(axis=0)
+        r = np.ptp(pts, axis=0).max() * 0.75
+        ax.set_xlim(cx - r, cx + r)
+        ax.set_ylim(cy - r, cy + r)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_title(f"opsz {s:g}\n{msg}", fontsize=12, color="#c0392b" if t < 0 else "black")
+    axes[0].legend(loc="lower right", fontsize=9)
+    fig.suptitle("The y's bulb at wght 700. Knuth cuts the circle where the stroke's inner edge "
+                 "(blue, ending at the square) crosses it", fontsize=13)  # fmt: skip
+    fig.tight_layout()
+    path = OUT / "y-cut.png"
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return path
+
+
 def _item_knots(ch):
     scale = units_per_px(ch)
     return [
@@ -240,6 +326,9 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:] == ["clamp"]:
         print(clamp_option())
+        return 0
+    if sys.argv[1:] == ["cut"]:
+        print(y_cut())
         return 0
     for f in (light_end, y_bulb, clamp_option):
         print(f())
