@@ -2,9 +2,15 @@
 
 A location's parameters (params_at) are written as a driver file alm_<key>.mf
 and run under MetaPost through the overlay (chars_at: the outlines' geometry)
-or under METAFONT from Knuth's pristine sources (reference_at: bitmaps and
-advance widths). The key covers the driver, the overlay and the code that runs
+or under METAFONT from Knuth's pristine sources with the overlay's `bulb`
+redefined after cmbase loads (reference_at: bitmaps and advance widths of the
+shipped design). The key covers the driver, the overlay and the code that runs
 and reads TeX, so each result is computed once, in CACHE/<key>/.
+
+`omit` leaves out deliberate departures from Knuth's shapes by id
+(tools/space/deviations.py): the hairline floor (params_at) and the bulb
+deviations (the overlay, and the knuth driver's prelude). With every one
+left out, both runs are Knuth's design with the pixel constants at zero.
 
 A run works in its own directory and its files are renamed into place when it
 is done, the one that marks a good result (chars.pkl, ref.gf) last. A run
@@ -30,7 +36,8 @@ from tools.check.make_reference import ROOT, MetafontError, run_mf
 from tools.check.raster import UPM
 from tools.mfrun.run import OVERLAY, MetaPostError, run_mp
 from tools.mfrun.spy import Char, parse_spy
-from tools.space.axes import Location, params_at
+from tools.space.axes import HAIRLINE_FLOOR, Location, params_at
+from tools.space.overlay import BULB_DEVIATIONS, render_overlay
 from tools.space.params import Params, driver_text
 
 CACHE = ROOT / "build" / "cache"
@@ -42,16 +49,47 @@ CODE_FILES = [
     Path(__file__).resolve(),
 ]
 TIMEOUT = 300.0  # seconds for one TeX run; a normal one takes under 1
+DEVIATIONS = frozenset({HAIRLINE_FLOOR, *BULB_DEVIATIONS})  # the ones `omit` takes
 
 
 class GenerationError(RuntimeError):
     pass
 
 
-def cache_key(params: Params, base: str, forced: dict[str, int]) -> str:
-    """16 hex digits of the driver text, the overlay (almspy.mp too), CODE_FILES
-    and UPM."""
-    h = hashlib.sha256(driver_text(params, base, forced).encode("latin-1"))
+def _split(omit: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
+    """(parameter deviations, bulb deviations) of `omit`."""
+    omit = frozenset(omit)
+    if omit - DEVIATIONS:
+        raise ValueError(f"not a deviation: {sorted(omit - DEVIATIONS)}")
+    return omit & {HAIRLINE_FLOOR}, omit & set(BULB_DEVIATIONS)
+
+
+def overlay_variant(omit: frozenset[str]) -> dict[str, str]:
+    """The overlay files that differ from sources/overlay when the bulb
+    deviations in `omit` are left out, by name; a run puts them first on
+    its search path."""
+    bulb = _split(omit)[1]
+    if not bulb:
+        return {}
+    return {
+        name: text
+        for name, text in render_overlay(bulb).items()
+        if (OVERLAY / name).read_text(encoding="latin-1") != text
+    }
+
+
+def cache_key(
+    params: Params,
+    base: str,
+    forced: dict[str, int],
+    omit: frozenset[str] = frozenset(),
+) -> str:
+    """16 hex digits of the driver text, the overlay (almspy.mp too) and its
+    variant without `omit`'s bulb deviations, CODE_FILES and UPM. (`params`
+    already has or lacks the floor.)"""
+    bulb = _split(omit)[1]
+    text = driver_text(params, base, forced, bulb if base == "knuth" else frozenset())
+    h = hashlib.sha256(text.encode("latin-1"))
     overlay = [
         p for p in sorted(OVERLAY.iterdir()) if p.is_file() and p.name[0] != "."
     ]
@@ -59,6 +97,11 @@ def cache_key(params: Params, base: str, forced: dict[str, int]) -> str:
         data = path.read_bytes()
         h.update(f"\0{path.name}\0{len(data)}\0".encode())
         h.update(data)
+    if base == "overlay":
+        for name, variant in sorted(overlay_variant(bulb).items()):
+            data = variant.encode("latin-1")
+            h.update(f"\0variant {name}\0{len(data)}\0".encode())
+            h.update(data)
     h.update(f"\0upm {UPM}".encode())
     return h.hexdigest()[:16]
 
@@ -87,17 +130,25 @@ def _write_driver(work: Path, job: str, text: str) -> None:
     (work / f"{job}.mf").write_text(text, encoding="latin-1")
 
 
-def chars_at(loc: Location, forced: dict[str, int] | None = None) -> dict[int, Char]:
+def chars_at(
+    loc: Location,
+    forced: dict[str, int] | None = None,
+    omit: frozenset[str] = frozenset(),
+) -> dict[int, Char]:
     """The characters at `loc` by code, as MetaPost paints them through the
-    overlay; `forced` sets the overlay's branch hooks."""
-    params = params_at(loc)
-    key = cache_key(params, "overlay", forced or {})
+    overlay; `forced` sets the overlay's branch hooks, `omit` leaves out
+    deviations."""
+    floor, bulb = _split(omit)
+    params = params_at(loc, floor)
+    key = cache_key(params, "overlay", forced or {}, bulb)
     cached = CACHE / key / "chars.pkl"
     if cached.exists():
         return pickle.loads(cached.read_bytes())
     job = f"alm_{key}"
     with _run_dir(key, cached.name) as work:
         _write_driver(work, job, driver_text(params, "overlay", forced))
+        for name, text in overlay_variant(bulb).items():
+            (work / name).write_text(text, encoding="latin-1")
         try:
             res = run_mp(job, work, overlay=OVERLAY, search=[work], timeout=TIMEOUT)
         except subprocess.TimeoutExpired as e:
@@ -119,16 +170,31 @@ def chars_at(loc: Location, forced: dict[str, int] | None = None) -> dict[int, C
     return chars
 
 
-def reference_at(loc: Location) -> tuple[GFFont, dict[int, float]]:
-    """METAFONT's bitmaps at `loc`, at UPM pixels per em, from Knuth's sources,
-    and its TFM widths by code, in font units."""
-    params = params_at(loc)
-    key = cache_key(params, "knuth", {})
+def reference_at(
+    loc: Location, omit: frozenset[str] = frozenset()
+) -> tuple[GFFont, dict[int, float]]:
+    """METAFONT's bitmaps at `loc`, at UPM pixels per em, from Knuth's sources
+    with the deviations other than `omit`, and its TFM widths by code, in
+    font units."""
+    floor, bulb = _split(omit)
+    return reference_of(params_at(loc, floor), bulb, str(loc))
+
+
+def reference_of(
+    params: Params, omit: frozenset[str] = frozenset(), label: str = ""
+) -> tuple[GFFont, dict[int, float]]:
+    """reference_at for given parameters (`omit`: bulb deviations only;
+    `label` names the run in errors)."""
+    loc = label or f"{params.design_size:g}pt"
+    floor, bulb = _split(omit)
+    if floor:
+        raise ValueError("the floor is in the parameters, not in reference_of's omit")
+    key = cache_key(params, "knuth", {}, bulb)
     gf, tfm = CACHE / key / "ref.gf", CACHE / key / "ref.tfm"
     if not (gf.exists() and tfm.exists()):
         job = f"alm_{key}"
         with _run_dir(key, gf.name) as work:
-            _write_driver(work, job, driver_text(params, "knuth"))
+            _write_driver(work, job, driver_text(params, "knuth", omit=bulb))
             try:
                 res = run_mf(job, work, ppe=UPM, search=[work], timeout=TIMEOUT)
             except subprocess.TimeoutExpired as e:

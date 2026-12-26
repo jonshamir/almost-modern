@@ -4,6 +4,7 @@ import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tools.check.compare import reference_widths
@@ -140,3 +141,61 @@ def test_timeout_names_location(generator, fresh_cache, monkeypatch):
         generator(DEFAULT)
     assert not list(fresh_cache.glob("*/chars.pkl"))
     assert not list(fresh_cache.glob("*/ref.gf"))
+
+
+# --- omitting deviations (tools/space/deviations.py) ---
+
+from tools.space.axes import HAIRLINE_FLOOR  # noqa: E402
+from tools.space.generate import DEVIATIONS, overlay_variant  # noqa: E402
+from tools.space.overlay import BULB_DEVIATIONS, render_overlay  # noqa: E402
+
+NO_BULB = frozenset(BULB_DEVIATIONS)
+
+
+def test_cache_key_changes_with_omit():
+    p = params_at(DEFAULT)
+    keys = {cache_key(p, base, {}, omit) for base in ("overlay", "knuth")
+            for omit in (frozenset(), frozenset({"bulb-cut"}), NO_BULB)}  # fmt: skip
+    assert len(keys) == 6
+
+
+def test_overlay_variant_is_the_faithful_almbase():
+    assert overlay_variant(frozenset()) == {}
+    assert overlay_variant(frozenset({HAIRLINE_FLOOR})) == {}
+    assert overlay_variant(NO_BULB) == {"almbase.mf": render_overlay(NO_BULB)["almbase.mf"]}
+    with pytest.raises(ValueError):
+        overlay_variant(frozenset({"no-such-deviation"}))
+    assert DEVIATIONS == {HAIRLINE_FLOOR, *BULB_DEVIATIONS}
+
+
+@pytest.mark.tex
+def test_omit_gives_knuths_bulb_in_both_runs():
+    loc = ANCHORS["cmb10"]
+    y, o = ord("y"), ord("o")
+    shipped, faithful = chars_at(loc), chars_at(loc, omit=NO_BULB)
+    assert len(shipped[y].items) == len(faithful[y].items) + 1  # the nick fill
+    assert shipped[o] == faithful[o]
+    (gf, widths), (gf_k, widths_k) = reference_at(loc), reference_at(loc, omit=NO_BULB)
+    assert widths == widths_k
+    a, b = gf.chars[y], gf_k.chars[y]
+    assert a.bitmap.sum() > b.bitmap.sum()  # METAFONT fills the nick too
+    assert np.array_equal(gf.chars[o].bitmap, gf_k.chars[o].bitmap)
+
+
+# Task 6's failure list (notes/evidence/phase2/branches.md, before the floor):
+# Knuth's "bad pos" at every wdth of the grid
+FAILED_BEFORE_FLOOR = [
+    Location(w, d, s, 0)
+    for d in (90, 97.5, 100, 107.5, 115, 122.5, 125)
+    for w, sizes in ((300, (5.5, 6, 6.5, 8)), (325, (6,)))
+    for s in sizes
+]
+
+
+@pytest.mark.tex
+def test_floor_lets_the_light_end_generate():
+    assert len(FAILED_BEFORE_FLOOR) == 35
+    with pytest.raises(GenerationError, match="bad pos"):
+        chars_at(Location(300, 100, 6, 0), omit=frozenset({HAIRLINE_FLOOR}))
+    for loc in FAILED_BEFORE_FLOOR:
+        assert ord("J") in chars_at(loc), loc
