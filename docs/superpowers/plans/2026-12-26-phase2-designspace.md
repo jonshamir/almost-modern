@@ -252,7 +252,7 @@ def test_forcing_arm_flip_touches_only_seven(tmp_path):
   - `@dataclass(frozen=True) Location: wght: float; wdth: float; opsz: float; slnt: float`.
   - `DEFAULT = Location(400, 100, 10, 0)`.
   - `SLNT_SL = -math.degrees(math.atan(1/6))` (−9.4623…).
-  - `AXES = {"wght": (400, 700), "wdth": (100, 115), "opsz": (5, 17.28), "slnt": (SLNT_SL, 0)}`.
+  - `AXES = {"wght": (300, 800), "wdth": (90, 125), "opsz": (5, 24), "slnt": (-12.0, 0)}` (Jon, 2026-12-26; originally the Knuth span 400–700/100–115/5–17.28/SLNT_SL).
   - `ANCHORS: dict[str, Location]`, one per Knuth font:
     - cmr<s> = (400, 100, s, 0), with cmr17 at opsz 17.28;
     - cmb10 = (700, 100, 10, 0);
@@ -488,6 +488,7 @@ Rename the existing test `tests/test_engine.py::test_null_pen_crossing_filldraw_
   - **k:** for each segment of each pen item, the smallest k in 1..`K_MAX` whose `fit_offset` is within `K_ERROR` of the k = 8 offset (64 samples per cubic) in every master.
   - **crossing:** the union over masters of `crossing_segments`, applied whatever the pen size (strokes of zero area are accepted).
   - **lines and drop:** build every master with the planned k and crossings, then mark elements `straight` (0.25 units) or `zero_length` in every master.
+  - **never delete (Jon, 2026-12-26):** wherever the engine removes an element today because it is degenerate (a dish or cut stretch of no length, a join of no turn, a cut sliver below the 1e-9 knot snap), it keeps it as a zero-length element instead, so every master has the same elements; test: a glyph whose dish depth or serif jut goes to 0 between two masters keeps its signature (the spike's n top-left join is the case: notes/phase2-shared-designspace.md). The plan's drop rule below then removes elements zero-length in every master.
   - **turn:** decide each contour's direction from the master with the largest |area| for it, and apply it to all. (spec §1c; cmr10's 5 has a source area of −0.60, so its own sign is noise there).
   - **knot_snaps:** a cut crossing within `SNAP_WINDOW` of a knot in any master goes on the same element in every master.
   - **cut_corners:** the corner kept sharp is the one the default master keeps, by cutter knot index.

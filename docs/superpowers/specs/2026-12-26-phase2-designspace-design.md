@@ -143,6 +143,11 @@ master's raw outlines and applied when writing every master. It records:
   unless the contour is clockwise in the master where its area is largest
   (Jon, 2026-12-26; the default master's sign can be noise, as in cmr10's 5);
 - the crossing-segment set: the union over masters;
+- degenerate elements: the engine never deletes an element; one that shrinks
+  to nothing stays as a zero-length element, so a glyph's structure doesn't
+  depend on its parameters (Jon, 2026-12-26; the serif-axis spike's rule,
+  which also keeps the door open for a serif axis after 1.0). The plan's
+  drop rule still removes elements zero-length in every master;
 - the calls of `notes/phase1-carryover.md` §4 (knot snaps, corner choice,
   dish tips, null pens, noise-decided direction), each made from all
   masters at once.
@@ -181,12 +186,12 @@ and written back in points at the location's design size.
 
 **Axes:**
 
-| axis | range in Phase 2 | anchors | parameters |
+| axis | range (Jon, 2026-12-26) | anchors | parameters |
 |---|---|---|---|
-| `wght` | 400–700 | 400 = R(s), 700 = B(s) | linear between R(s) and B(s) |
-| `wdth` | 100–115 | 100 = as is, 115 = cmbx width | the four width parameters multiplied by ratio^t, t from 0 to 1, with ratio = cmbx10/cmb10 for each (u: 23/20 = 1.15) |
-| `opsz` | 5–17.28 | Knuth's sizes | the whole set, piecewise linear |
-| `slnt` | −9.46°–0 | 0 = upright, −9.46° = slant 1/6 | `slant = tan(−slnt)` |
+| `wght` | 300–800 | 400 = R(s), 700 = B(s) | linear between R(s) and B(s) |
+| `wdth` | 90–125 | 100 = as is, 115 = cmbx width | the four width parameters multiplied by ratio^t, t from 0 to 1, with ratio = cmbx10/cmb10 for each (u: 23/20 = 1.15) |
+| `opsz` | 5–24 | Knuth's sizes | the whole set, piecewise linear |
+| `slnt` | −12°–0 | 0 = upright, −9.46° = slant 1/6 | `slant = tan(−slnt)` |
 
 The order of composition is opsz (choose R(s), B(s)), then weight, then
 width, then slant. cmsl and cmbxsl differ from cmr and cmbx only in

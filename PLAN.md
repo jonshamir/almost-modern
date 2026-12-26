@@ -33,16 +33,16 @@ updated 2026-12-25.
 | Checked glyphs | From Phase 2, every glyph the fonts ship is held to the tolerances, not only the 91 names of the Phase 1 scope (2026-12-25) |
 | Evidence | Every figure and table a note relies on comes from a committed script and lives under `notes/evidence/` (2026-12-25) |
 | Pixel constants | **Zero**: every MetaPost-pixel constant the audit marks "scale" is removed, and its "drop" floors and ceilings go (2026-12-25; `notes/phase2-pixel-constants.md`) |
-| Companion files | Three files for 1.0 (roman, sans, mono). Revisit one shared designspace after Phase 2 with a serif-axis spike (2026-12-25; `notes/phase2-shared-designspace.md`) |
+| Companion files | Three files for 1.0 (roman, sans, mono). Serif-axis spike done (2026-12-26): a serif axis is feasible after 1.0 only with a "roman-construction sans", not cmss10 itself (`notes/phase2-shared-designspace.md`) |
+| Axis ranges | wght 300–800, wdth 90–125, opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly. Watch point: wght 300 × opsz 24 hairlines (2026-12-26; `notes/evidence/phase2/extrapolation/`) |
+| Degenerate elements | The engine never deletes an element: a piece that shrinks to nothing stays as a zero-length element, so structure doesn't change with parameters. The structure plan still drops elements zero-length in every master (2026-12-26) |
 
 ### Open
 
-1. **Axis ranges beyond Knuth's anchors.** How far to extrapolate weight and
-   width before the shapes turn ugly. Decide by eye after Phase 2.
-2. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
+1. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
    separate true italic is unusual; ask the Google Fonts team before
    submitting.
-3. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
+2. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
    once Almost Modern is complete (decided 2026-12-23; see Phase 7). Poem
    Editions (their unrelated family is called "Almost").
 
