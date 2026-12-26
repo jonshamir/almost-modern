@@ -2,7 +2,7 @@
 weight axis, where Knuth's programs stop with "bad pos", and the y's bulb,
 whose source path loses a knot in small bold sizes.
 
-python -m tools.space.decision_figures  ->  notes/evidence/phase2/decisions/
+python -m tools.space.decision_figures [clamp]  ->  notes/evidence/phase2/decisions/
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from tools.space.params import driver_text  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "notes" / "evidence" / "phase2" / "decisions"
-TEXT = "JUMP Hamburg 1234"
+TEXT = "JUMP Hamburg 12345"
 WEIGHTS = [300, 325, 350, 400]
 SIZES = [5, 6, 8, 10, 24]
 Y_SIZES = [5, 5.5, 6, 6.5, 7, 8, 10]
@@ -104,6 +104,75 @@ def light_end() -> Path:
     return path
 
 
+HAIRS = ("hair#", "cap_hair#", "vair#", "thin_join#")
+MARGIN_UNITS = 4.0  # the narrowest gap Knuth's programs get at wght 350
+
+
+def clamped(loc: Location):
+    """params_at with every hairline held at least MARGIN_UNITS wider than the
+    tiny pen (the clamp option for a wght 300 light end)."""
+    from dataclasses import replace
+
+    p = params_at(loc)
+    v = dict(p.values)
+    floor = v["tiny#"] + MARGIN_UNITS / 2000
+    for k in HAIRS:
+        v[k] = max(v[k], floor)
+    return replace(p, values=v)
+
+
+def _line(ax, chars, loc, title):
+    x = 0.0
+    space = 6 * params_at(loc).values["u#"] * 2000
+    for c in TEXT:
+        if c == " ":
+            x += space
+            continue
+        out = build_outline(chars[ord(c)])
+        _fill(ax, [out.polygons(24)], x)
+        x += out.advance
+    ax.set_xlim(-50, x + 50)
+    ax.set_ylim(-500, 1600)
+    ax.set_title(title, fontsize=11, color="#555")
+
+
+def clamp_option() -> Path:
+    import tools.space.generate as gen
+
+    rows = [("300, extrapolated", 300, False), ("300, hairlines clamped", 300, True),
+            ("350 (= 300 if remapped)", 350, False), ("400 Regular (cmr)", 400, False)]  # fmt: skip
+    sizes = [5, 6, 7, 8, 10, 24]
+    fig, axes = plt.subplots(len(rows), len(sizes), figsize=(4.0 * len(sizes), 1.6 * len(rows) + 1))
+    for i, (name, w, clamp) in enumerate(rows):
+        for j, s in enumerate(sizes):
+            ax = axes[i][j]
+            ax.set_axis_off()
+            ax.set_aspect("equal")
+            loc = Location(w, 100, s, 0)
+            title = f"{name}, opsz {s}"
+            saved = gen.params_at
+            gen.params_at = clamped if clamp else params_at
+            try:
+                chars = chars_at(loc)
+            except GenerationError:
+                ax.text(0.5, 0.5, f"{title}\nMetaPost stops: bad pos", ha="center",
+                        va="center", color="#c0392b", fontsize=11, transform=ax.transAxes)  # fmt: skip
+                continue
+            finally:
+                gen.params_at = saved
+            _line(ax, chars, loc, title)
+    fig.suptitle(
+        f"Clamp option: hairlines held {MARGIN_UNITS:g} units wider than the tiny pen "
+        "(hair, cap_hair, vair, thin_join), against plain extrapolation and 350",
+        fontsize=13,
+    )
+    fig.tight_layout()
+    path = OUT / "light-clamp.png"
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return path
+
+
 def _item_knots(ch):
     scale = units_per_px(ch)
     return [
@@ -166,8 +235,13 @@ def y_bulb() -> Path:
 
 
 def main() -> int:
+    import sys
+
     OUT.mkdir(parents=True, exist_ok=True)
-    for f in (light_end, y_bulb):
+    if sys.argv[1:] == ["clamp"]:
+        print(clamp_option())
+        return 0
+    for f in (light_end, y_bulb, clamp_option):
         print(f())
     return 0
 
