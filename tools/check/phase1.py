@@ -2,8 +2,10 @@
 
 Each font runs under MetaPost through the zero overlay (sources/overlay/:
 Knuth's parameters, the pixel constants at 0, Ruling 26). Every character goes
-into a UFO, gets every check of tools.check.compare against Knuth's own
-METAFONT output, and has its structure compared with cmr10's. There is no
+into a UFO, gets every check of tools.check.compare against METAFONT running
+the shipped design (Knuth's sources with the registered bulb deviations,
+notes/deviations.md; tools.space.generate.reference_of, cached), and has its
+structure compared with cmr10's. There is no
 scope and there are no exceptions.
 
     python -m tools.check.phase1                    # four-font check and report
@@ -40,11 +42,9 @@ from tools.check.compare import (
     GlyphCheck,
     check_glyph,
     reference_gap_spot,
-    reference_gf,
-    reference_widths,
     tight_distance,
 )
-from tools.check.gf import GFChar
+from tools.check.gf import GFChar, GFFont
 from tools.check.make_reference import ROOT
 from tools.check.raster import winding
 from tools.geom.bezier import TINY, flatten
@@ -52,6 +52,7 @@ from tools.geom.engine import EngineConfig, build_outline
 from tools.geom.outline import Outline
 from tools.mfrun.run import run_mp
 from tools.mfrun.spy import Char, parse_spy
+from tools.space.generate import reference_of
 from tools.space.params import driver_text, read_params
 
 FONTS = ["cmr10", "cmb10", "cmr5", "cmr17"]
@@ -207,6 +208,13 @@ def load_chars(font: str, tmp: Path) -> list[Char]:
     return parse_spy(res.spy.read_text())
 
 
+def shipped_reference(font: str) -> tuple[GFFont, dict[int, float]]:
+    """METAFONT's bitmaps (2000 px/em) and TFM widths (units) of `font`:
+    Knuth's driver parameters and sources, with the overlay's bulb redefined
+    after cmbase loads (the registered deviations, notes/deviations.md)."""
+    return reference_of(read_params(font), label=font)
+
+
 def _workers() -> int:
     return os.cpu_count() or 1
 
@@ -237,10 +245,9 @@ def check_font(
 ) -> FontReport:
     """Build every character of `font` (through the overlay), write
     `out_dir/<font>.ufo`, and check every one against both references:
-    MetaPost's paint and Knuth's pristine METAFONT bitmaps."""
+    MetaPost's paint and METAFONT's bitmaps of the shipped design."""
     chars = load_chars(font, tmp)
-    gf = reference_gf(font, tmp)
-    tfm = reference_widths(font, tmp)
+    gf, tfm = shipped_reference(font)
     jobs = [(ch, gf.chars.get(ch.code), cfg) for ch in chars]
     if pool is None:
         with ProcessPoolExecutor(_workers()) as own:
@@ -475,8 +482,9 @@ def report_markdown(
         f"Engine: k = {cfg.k}, m = {cfg.m}, n_cut = {cfg.n_cut}, "
         f"n_dish = {cfg.n_dish}. Tolerances: tight {TIGHT_UNITS} units, "
         f"loose {LOOSE_UNITS} units (UPM 2000). Every glyph, run through the "
-        "zero overlay (sources/overlay/, Ruling 26), against Knuth's own "
-        "METAFONT output; no exceptions.",
+        "zero overlay (sources/overlay/, Ruling 26), against METAFONT running the "
+        "shipped design (Knuth's sources plus the registered bulb deviations, "
+        "notes/deviations.md); no exceptions.",
         "",
     ]
     if sweep_rows is not None:
@@ -576,7 +584,7 @@ def report_markdown(
             "### Metrics: advance against TFM width",
             "",
             "Every glyph in the UFO: its advance rounded to a whole unit against "
-            "METAFONT's TFM width (reference/<font>/<font>.tfm) times 2000, "
+            "METAFONT's TFM width (the shipped design's run) times 2000, "
             "rounded (spec §4).",
             "",
             "| font | equal | mismatches |",

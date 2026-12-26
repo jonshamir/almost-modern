@@ -461,3 +461,15 @@ def test_committed_report_carries_the_sweep_and_chosen_defaults():
     assert "## Segment-count sweep" in text
     cfg = EngineConfig()
     assert f"Chosen: k = {cfg.k}, m = {cfg.m}" in text
+
+
+@pytest.mark.tex
+def test_phase1_reference_is_the_shipped_design(tmp_path):
+    # METAFONT with the overlay's bulb: the nick between the y's ball and
+    # tail is filled at cmb10, and the widths are still Knuth's
+    gf, widths = phase1.shipped_reference("cmb10")
+    knuth = compare.reference_gf("cmb10", tmp_path)
+    y, o = ord("y"), ord("o")
+    assert gf.chars[y].bitmap.sum() > knuth.chars[y].bitmap.sum()
+    assert np.array_equal(gf.chars[o].bitmap, knuth.chars[o].bitmap)
+    assert widths == pytest.approx(compare.reference_widths("cmb10", tmp_path))
