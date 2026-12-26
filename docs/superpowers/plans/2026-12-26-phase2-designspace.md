@@ -46,6 +46,7 @@ already used by the study tools).
 - Failures that more masters can't fix stop the work for Jon. Two examples: an anchor whose own direct generation fails the loose check, and a third construction flip. Don't extend `PATCHES` or add a forced branch without his decision.
 - Evidence: every figure or table a note relies on comes from a committed script, into `notes/evidence/phase2/`. Send figures to Jon as soon as they exist (SendUserFile).
 - Tests that need TeX Live are marked `@pytest.mark.tex` (existing marker).
+- **Parallel by default** (Jon, 2026-12-26): independent work (locations, glyphs, fonts, with/without builds, figures, test files) runs concurrently on about 12 of the 14 cores, through `tools/space/pool.py`. Outline building is the expensive step; skip glyphs whose spy items didn't change.
 
 ## Review Focus
 
