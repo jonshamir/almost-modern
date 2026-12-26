@@ -60,7 +60,8 @@ OVERLAY_FILES: dict[str, str] = {
 
 # (Knuth file, line, old, new): the branch hooks.
 _A_TEST = "if hair#+.5stem#>1.5u#:"  # the drawing (:38) and the advance (:16)
-_A_HOOK = "if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:"
+_A_HOOK = ("if if known alm_a_foot: alm_a_foot>0 else: "
+           + _A_TEST.removeprefix("if ").removesuffix(":") + " fi:")  # fmt: skip
 _ARM_TEST = "if (y$$>y$) <> (ypart precontrol 1 of p_ > ypart postcontrol 1 of p_):"
 # Only the beak's upward extension: Knuth's tests for the 7's two arms are
 # (romand.mf:227, :230) = (F, F) at cmr5, cmr10, cmb10, cmbx12 and (F, T) at
