@@ -154,7 +154,7 @@ def test_knuth_driver_reproduces_cmr10(tmp_path):
   - `write_overlay(dest: Path = OVERLAY) -> None`.
   - Hooks, read only when known:
     - `alm_a_foot` (1 = the foot, 0 = the hook) replaces the test at `romanl.mf:38`;
-    - `alm_arm_flip` (1/0) replaces the test at `cmbase.mf:110`, for the 7's two `arm` calls only (`romand.mf:227`, `:230`).
+    - `alm_arm_flip` (1/0) replaces the test at `cmbase.mf:110`, for the 7's second `arm` call only (`romand.mf:230`, the beak's upward extension; `:227` keeps Knuth's test, which never flips at the anchors).
   - CLI: `python -m tools.space.overlay` (rewrites the files).
 
 - [ ] **Step 1: Write the failing tests**
@@ -203,7 +203,7 @@ def test_forcing_arm_flip_touches_only_seven(tmp_path):
   2. Rename `input <part>` to `input alm<part>`, and `cmbase:=1` / `unknown cmbase` to `almbase`.
   3. Insert the hooks:
      - `romanl.mf:38` becomes `if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:`.
-     - For the 7, set a flag `alm_seven_:=1;` before the two `arm` calls in almromand and `alm_seven_:=0;` after them.
+     - For the 7, set a flag `alm_seven_:=1;` before the second `arm` call (`romand.mf:230`) in almromand and `alm_seven_:=0;` after it.
      - In almbase's `arm`, test `if if (known alm_arm_flip) and (alm_seven_=1): alm_arm_flip>0 else: <Knuth's test> fi:`, with `alm_seven_:=0` set at the top of almbase.
   4. Put a header comment saying the file is generated, from which Knuth file, and by which command.
 
