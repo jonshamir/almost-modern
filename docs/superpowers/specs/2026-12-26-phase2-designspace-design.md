@@ -215,6 +215,26 @@ pipeline. Runs are cached by a hash of the parameter set, and a location
 that equals a Knuth font's parameters must produce that font's outlines
 exactly (a test).
 
+**Deliberate departures from Knuth's shapes** (amended 2026-12-26, Task
+6b). Jon decided three: a floor on `hair#` and `cap_hair#` (at least 4
+units above the `tiny` pen, at every location; Knuth's own gap is at
+least 5.5 units at every anchor, so it changes no anchor's parameters),
+and two changes to cmbase's `bulb` macro, the cut fix and the nick fill.
+The bulb changes reach every caller of `bulb`, not only the y. All of
+them, and the Phase 1 decision that pixel constants go to zero, are
+listed in one register, `tools/space/deviations.py`, which measures each
+one against Knuth's design and writes `notes/deviations.md` for Jon's
+review. The a/7 switch rules and the `alm_*` hooks are not departures:
+they select Knuth's own branches.
+
+**What "anchors exact" means** (amended 2026-12-26). At an anchor, our
+outlines reproduce METAFONT running the *shipped* design: Knuth's sources,
+unedited, plus the registered deviations (the knuth driver redefines
+`bulb` after `cmbase` loads, from the same text as the overlay). The
+Phase 1 tight, loose and vanish checks and the exact advance widths are
+held against that. How far the shipped design is from Knuth's original is
+what the register measures and lists, not a tolerance.
+
 ### 3. Master placement (`tools/space/`)
 
 - **Test points:**
@@ -241,7 +261,8 @@ construction flip. Don't extend the patch list or add a forced branch
 without his decision.
 
 **If the budget and the anchor tolerances cannot both hold, the anchors
-win** (Jon, 2026-12-26). All 21 stay exact, with Phase 1's tolerances and
+win** (Jon, 2026-12-26). All 21 stay exact (in §2's sense: against
+METAFONT running the shipped design), with Phase 1's tolerances and
 exact advance widths. The loop reports how far over budget that puts the
 font. Expect a master at nearly every Knuth size on both the regular and
 the bold side, because the parameters, and so the advances, bend at each
@@ -297,7 +318,9 @@ Figures go to Jon as soon as they exist.
 - The four-axis variable roman builds from the `.mf` sources with one
   command.
 - At all 21 Knuth anchors every glyph passes the tight and loose checks with
-  no exceptions, nothing vanishes, and advance widths are exact.
+  no exceptions, nothing vanishes, and advance widths are exact, against
+  METAFONT running the shipped design (§2, "What anchors exact means";
+  departures from Knuth in `notes/deviations.md`).
 - Every test point is within 20 units (UPM 2000) of direct generation.
 - The structure scan over the designspace finds no flips beyond the
   switched `a` and `7`.
