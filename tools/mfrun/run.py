@@ -44,10 +44,15 @@ class MPResult:
 
 
 def run_mp(
-    font: str, outdir: Path, knuth: Path | None = None, overlay: Path | None = None
+    font: str,
+    outdir: Path,
+    knuth: Path | None = None,
+    overlay: Path | None = None,
+    search: list[Path] | None = None,
 ) -> MPResult:
     """Run `font`; `knuth` and `overlay` replace the source and overlay
-    directories (tools/check/pixel_variants.py runs patched copies)."""
+    directories (tools/check/pixel_variants.py runs patched copies). `search`
+    lists extra input directories, searched before both."""
     mpost = shutil.which("mpost")
     if mpost is None:
         raise MetaPostError("mpost not found on PATH (install TeX Live)")
@@ -56,9 +61,10 @@ def run_mp(
     env = dict(os.environ)
     # MetaPost looks up .mp files on MPINPUTS but .mf files on MFINPUTS; the
     # trailing separator keeps TeX Live's path last (for mfplain.mp).
-    search = os.pathsep.join([str(overlay or OVERLAY), str(knuth or KNUTH)]) + os.pathsep
-    env["MPINPUTS"] = search
-    env["MFINPUTS"] = search
+    dirs = [*(search or []), overlay or OVERLAY, knuth or KNUTH]
+    inputs = os.pathsep.join(str(d) for d in dirs) + os.pathsep
+    env["MPINPUTS"] = inputs
+    env["MFINPUTS"] = inputs
     cmd = [
         mpost,
         "-mem=mfplain",
