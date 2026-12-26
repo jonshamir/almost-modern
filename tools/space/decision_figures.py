@@ -267,7 +267,9 @@ _PATCHED_CUT = """ alm_t_:=xpart(path_.r intersectiontimes path_.l);
  if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes
   ((z$l-(x$$r-x$r,0))--z$l)); fi
  filldraw subpath(0,alm_t_) of path_.r
-  --z$$r{0,y$$r-y$r}..cycle; % bulb"""
+  --z$$r{0,y$$r-y$r}..cycle; % bulb
+ filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle; % the nick: the rest
+  % of the circle, overlapping the ball and the tail instead of abutting them"""
 
 
 def patched_y(loc: Location):
@@ -372,6 +374,51 @@ def y_notch() -> Path:
     return path
 
 
+def _raster(out, x0: float, y0: float, size: float = 560, n: int = 400) -> np.ndarray:
+    xs, ys = np.linspace(x0, x0 + size, n), np.linspace(y0, y0 + size, n)
+    pts = np.c_[[a.ravel() for a in np.meshgrid(xs, ys)]].T
+    ink = np.zeros(len(pts), bool)
+    for poly in out.polygons(64):
+        ink |= MPath(poly).contains_points(pts)
+    return ink.reshape(n, n)
+
+
+def y_fixes() -> Path:
+    """Both bulb fixes (the cut and the nick) against Knuth's code, as the ink
+    they add (red) or remove (blue), at Knuth's fonts and two extrapolated corners."""
+    from tools.space.axes import ANCHORS
+
+    locs = [(n, ANCHORS[n]) for n in ["cmr10", "cmr5", "cmr17", "cmb10", "cmbx10", "cmbx5", "cmsl10"]]
+    locs += [("wght 700 opsz 6", Location(700, 100, 6, 0)), ("wght 300 opsz 24", Location(300, 90, 24, 0))]
+    fig, axes = plt.subplots(2, len(locs), figsize=(2.6 * len(locs), 5.8))
+    for j, (name, loc) in enumerate(locs):
+        a = build_outline(chars_at(loc)[ord("y")])
+        b = build_outline(patched_y(loc))
+        ra, rb = _raster(a, -60, -580), _raster(b, -60, -580)
+        img = np.ones(ra.shape + (3,))
+        img[ra & rb] = 0.15
+        img[rb & ~ra] = (0.85, 0.1, 0.1)
+        img[ra & ~rb] = (0.1, 0.3, 0.9)
+        ax = axes[0][j]
+        ax.imshow(img, origin="lower")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_title(f"{name}\nadded {int((rb & ~ra).sum())} px, removed {int((ra & ~rb).sum())}", fontsize=9)
+        ax = axes[1][j]
+        ax.set_axis_off()
+        _fill(ax, [b.polygons(64)])
+        ax.set_xlim(-60, 500)
+        ax.set_ylim(-580, -20)
+        ax.set_aspect("equal")
+    fig.suptitle("The y's ball with both fixes. Top: change against Knuth's code (red = added ink). "
+                 "Bottom: the result", fontsize=12)  # fmt: skip
+    fig.tight_layout()
+    path = OUT / "y-fixes.png"
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
+    return path
+
+
 def _item_knots(ch):
     scale = units_per_px(ch)
     return [
@@ -439,6 +486,9 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:] == ["clamp"]:
         print(clamp_option())
+        return 0
+    if sys.argv[1:] == ["fixes"]:
+        print(y_fixes())
         return 0
     if sys.argv[1:] == ["notch"]:
         print(y_notch())
