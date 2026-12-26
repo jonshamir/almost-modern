@@ -51,6 +51,12 @@ def _numbers(font: str) -> tuple[float, Numbers]:
     return p.design_size, {k: v for k, v in p.values.items() if isinstance(v, float)}
 
 
+@cache
+def _template() -> Params:
+    """cmr10's parameters: the names, order and booleans of every location."""
+    return read_params("cmr10")
+
+
 def _lerp(a: Numbers, b: Numbers, t: float) -> Numbers:
     """From `a` (t = 0) to `b` (t = 1), exact at both ends."""
     return {k: v if v == b[k] else v * (1 - t) + b[k] * t for k, v in a.items()}
@@ -94,5 +100,5 @@ def params_at(loc: Location) -> Params:
     numbers["slant"] = math.tan(math.radians(-loc.slnt))
     numbers["ligs"] = 2  # cmr5's 1 would change the glyph set
     # booleans are the same in every font of the family
-    values = {k: numbers.get(k, v) for k, v in read_params("cmr10").values.items()}
+    values = {k: numbers.get(k, v) for k, v in _template().values.items()}
     return Params(values, loc.opsz)
