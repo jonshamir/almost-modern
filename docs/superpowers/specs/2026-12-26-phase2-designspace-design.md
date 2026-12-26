@@ -192,8 +192,11 @@ The order of composition is opsz (choose R(s), B(s)), then weight, then
 width, then slant. cmsl and cmbxsl differ from cmr and cmbx only in
 `slant`, so they fall out exactly.
 
-**Beyond 12 pt** there is no cmbx. B(s) and BX(s) for s > 12 keep the
-per-em difference from R that they have at 12 pt (builder-check call).
+**Beyond 12 pt** there is no cmbx. B(s) for s > 12 keeps the per-em
+difference from R that it has at 12 pt (builder-check call), and the width
+axis applies its ratios over B there as everywhere, so BX(s) = B(s) widened.
+(This differs from "BX keeps its own 12 pt difference" by at most about 4
+units at 17.28 pt, where no Knuth font exists.)
 
 **Extrapolation** past these ranges is decided by eye after the first
 font (PLAN open item 1). The parameter space must allow it.
