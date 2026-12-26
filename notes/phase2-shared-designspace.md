@@ -76,3 +76,148 @@ a later merge isn't ruled out:
 Then a spike after Phase 2 can test a serif axis on a few glyphs (H, n, a,
 e) before anything is committed. Inside the mono family, the cmtt10 to
 cmvtt10 width axis is the cheaper win and fits Phase 6 directly.
+
+## Spike: serif axis (2026-12-26)
+
+Spec §5. A throwaway test: can H, n, a and e run from cmr10 to a sans
+inside one designspace? Findings only, no product code. The scratch code is
+in `evidence/shared-designspace/spike/` (`run_spike.py`, `count_all.py`,
+`sans_gap.py`, shared code in `common.py`). It patches a scratch copy of the
+zero overlay and never edits Knuth's files. Its tables are `results.md`,
+`count_all.md` and `sans_gap.md` there. The axis used: t = 0 is cmr10; t = 1
+is cmss10's numbers with cmr10's switches (`serifs`, `square_dots`, `hefty`);
+in between, all numbers are linear per em.
+
+![H n a e from t = 0 to 1, and Knuth's cmss10](evidence/shared-designspace/serif-axis-spike.png)
+
+### 1. Which branches decide the structure
+
+| glyph | cmr10 against cmss10 | cmr10 against cmsxa10 (`serifs:=true`) |
+|---|---|---|
+| H | `romanu.mf:230` `if serifs`: four `dish_serif`s (:233–236), 8 serif pieces and 4 dishes. 11 pieces against 3. | `cmbase.mf:54` `if dish>0`: at `dish#=0` the erase is skipped, so the stems keep a straight base where cmr10's have a dish cut. |
+| n | `romanl.mf:429` `if serifs`: `sloped_serif.l` and two `dish_serif`s (:433–434). 9 pieces against 4. `cmbase.mf:548` `stem_shift#` (position only). | `cmbase.mf:54` as for H. Also, with `tiny#=0`, the corner join at the top left of the stem is eaten by the sloped serif's cut. That is a zero-size pen, not a branch. |
+| a | `romanl.mf:18` `if serifs`: `bulb` (two pieces) against `term` (:22–25, one piece). `romanl.mf:37` `if serifs`: hook or foot against a plain stem (:52–55). `romanl.mf:38`: foot against hook. Sans numbers pick the foot (28 + 14 > 30). | `cmbase.mf:128` in `bulb`: `subpath(0, t)` to where the near-circle meets the link. At sans numbers `flare#` (25/36) is less than `hair#` (28/36), so they never meet, t = 0, and the bulb loses a segment. Also `romanl.mf:38` flips to the foot. |
+| e | `romanl.mf:157` `if serifs`: left bowl and terminal as one stroke against bowl plus a separate `term` stroke (:162–167). 3 pieces against 4. `romanl.mf:146` (numbers only). | Same structure already. |
+
+Inside `serif` there is one more trap. `cmbase.mf:36` `if jut<0` picks the
+side from the sign of `jut`, but the left serif is passed `-left_jut`. At
+`jut#=0` that is `-0 = 0`, so the left serif takes the right-hand branch.
+It is drawn on the stem's right half and cannot shrink onto the left edge.
+The structure is the same, but the geometry cannot interpolate.
+
+### 2. What makes them the same
+
+All four reach the same signature as cmr10, and t = 0 still reproduces
+cmr10 exactly (0.000 units). It takes:
+
+- **Overlay patches** (`common.S2`, against the zero overlay's line numbers):
+  - `cmbase.mf:36/52/63`: `dish_serif` and `nodish_serif` tell `serif` which side it is on (`alm_left_`), instead of the sign of `jut`;
+  - `cmbase.mf:54` `if dish>0` → `>=0`, and `cmbase.mf:71/83` `if drop>0` → `>=0`: the erases always happen;
+  - `cmbase.mf:128`: the bulb's arc is written with explicit controls, so at t = 0 it stays one segment, of zero length.
+- **A forced branch:** the a's hook (`alm_a_foot=0`, the overlay's existing hook) all along the axis.
+- **Floors at 1e-4 em** (0.2 units) on `dish#`, `jut#`, `cap_jut#` and `tiny#`. These stand in for engine work. A dish of zero depth is a lens of zero area, which `dish.as_dish` and `negative.overlap` don't see. A zero jut puts the lens tips exactly on the stem's corners, so noise decides whether a sliver of base survives. A zero `tiny` gives corners of radius 0, and the cuts eat them. `crisp#` must not be floored: it is 0 in cmr10 too, and flooring it breaks H.
+- **Engine: never delete an element, shrink it.** A cut that removes an element in one master is given that element back at zero length, where it vanished (`common.pad`). The n's top-left join needs this from t = 0.625 on. Even with `tiny#` floored, the sloped serif's cut there crosses the side below the corner arc, not the arc itself. This is the structure plan's "joins zero-length in every master are dropped" run the other way: an element that exists in any master is kept in all of them.
+
+The proper engine versions, not tried: a zero-depth lens becomes a flat cut
+of `n_dish` cubics on the base; lens tips on a corner snap the same way in
+every master; and padding goes into the structure plan.
+
+**All 128 glyphs** (`count_all.md`), comparing the sans end with cmr10:
+
+| | same | + zero-length joins | + other zero-length elements | pieces or contours differ |
+|---|---:|---:|---:|---:|
+| cmsxb10 (switches only) | 52 | 3 | 34 | 39 |
+| spike's sans end | 83 | 16 | 24 | 5 |
+
+The 5 left (6, 9, Q, g, r) differ only in their crossing strokes, the
+extra draw pieces of self-crossing filldraws. Spec §1c already takes the
+union of those over masters. Most of the 24 are the `arm` branch
+(`cmbase.mf:110`, E F L T Z z 7 and Greek caps): it flips at sans numbers
+(`beak_jut#=0`, `beak_darkness=0`), so `alm_arm_flip` would have to cover
+every arm, not only the 7's. That is inferred from the pattern: in E F L Z z
+2 5 7, Ξ Σ Ω Æ Œ the arm piece loses two elements. It was not checked glyph
+by glyph. Most of the rest are diagonals with dish cuts (A V W Y v w y Δ Λ)
+whose cut keeps a different run of edges, the same corner problem as H's.
+So structurally the sans end can join: with the structure plan, a general
+arm hook and the corner fix, every glyph should be compatible. That last
+step is a prediction, not measured.
+
+### 3. In-between shapes
+
+The shapes are sensible all along (figure above). The serifs and dishes
+shrink into the stems, and the bulbs shrink. Direct generation against a
+linear blend of masters, measured on the visible outline (font units, UPM
+2000; Phase 2's tolerance between anchors is 20):
+
+| glyph | masters t = 0, 1 | masters t = 0, .5, 1 |
+|---|---:|---:|
+| H | 14 | 8 |
+| n | 12 | 8 |
+| a | 14 | 10 |
+| e | 8 | 6 |
+
+The worst point is t ≈ 0.375 in every glyph. In H and n the likely cause
+is that `bracket#` (20/36 → 0) falls below `slab#` (11/36 → 23/36) at
+t ≈ 0.28. From there `serif`'s clamp `if y@1>y@2` (`cmbase.mf:29/33`)
+holds, which puts a kink in the path. Inside the ink, the hidden
+serif contours are up to 45 units off. That is invisible with overlap
+flags, but it means the visible margin depends on the pieces overlapping.
+
+![direct generation against blends of 2 and 3 masters](evidence/shared-designspace/serif-axis-spike-blend.png)
+
+### 4. What's left
+
+- **The sans end is not Knuth's cmss10.** It keeps the serif branches'
+  constructions at sans numbers. Measured on the visible outline against
+  cmss10 itself: H 0 units, n 16 (the `stem_shift#` of `cmbase.mf:548`),
+  e 85 (the roman's terminal), a 188 (bulb and hook instead of the sans
+  terminal and plain stem; the advance is 28 units narrower too, from
+  `romanl.mf:16`). That line repeats the foot test in `adjust_fit`, and
+  `alm_a_foot` doesn't reach it, which matters for Phase 2's a rule too.
+  Over all 128 glyphs (`sans_gap.md`): 42 are within 20 units of cmss10,
+  30 are 20–60 off (mostly the dots, round here because `square_dots` is
+  cmr10's), and 56 are more than 60 off. Those 56 are the glyphs with
+  bulbs, flags and sans terminals (a c e f j r s t y 2 3 5 6 7 9 ? C G J S
+  and so on), the arms and beaks (E F K R Y), and the diagonals (v x X N).
+  14 advance widths differ. Reaching Knuth's sans there needs
+  either an alternate glyph swapped by a feature-variation rule along the
+  axis (a jump, like the a and 7 rules), or a superset construction that
+  draws both terminals with one shrunk to zero inside the other (not
+  tried; it means rewriting each terminal).
+- **Other switches.** `hefty` only chooses between two numbers
+  (`cmbase.mf:568`, `romanl.mf:66` and others), so it can become a
+  per-axis mix. `square_dots` (`cmbase.mf:140/147/165`) gives 4 lines
+  against 4 curves on the same knots. That probably blends, since a line
+  is a cubic with its controls on the chord, but the squarish dot also
+  adds a `pos$'`. Not tried; it affects i j ! ; : . , and the accents.
+  `monospace` stays out (the mono family).
+- **Effort for all 128** (a rough guess). About 2–3 days on top of Phase 2: the engine
+  changes above (zero-depth lens, corner snaps, padding in the structure
+  plan), a general `arm` hook, then a placement run on a 5-axis box. Add
+  1–2 days per terminal family if the sans end has to be Knuth's own
+  terminals.
+- **Point and size cost.** The default master (cmr10) carries no extra
+  points: the zero-size pieces are its own serifs. The cost is gvar. Every
+  sans-side master stores deltas for all the roman's points. For these
+  four glyphs that is 1914 points against 912 in a separate cmss10 file
+  (H 672 against 108). A serif axis needs at least one master at the sans
+  end per opsz and weight region the sans should cover. A midpoint master
+  helps where the visible margin is tight (14 → 8 units). With Phase 2
+  already expecting 15–17 masters, a rough guess (not measured) is 30–60%
+  more gvar.
+  That likely breaks the 2.5 KB/glyph budget unless the sans side is
+  sparse, say only at 10 pt regular.
+
+### 5. Recommendation
+
+**Not in 1.0. Possible after 1.0, as a "serif" axis whose sans end is
+Knuth's sans numbers drawn with the roman's constructions** (a sans with
+roman terminals, between cmsxb10 and cmss10), plus feature-variation
+alternates for the bulb and terminal glyphs if the end must match cmss10.
+Phase 2 can keep this open at no cost by building what it needs anyway:
+- the structure plan pads elements instead of dropping them;
+- the engine accepts zero-depth dishes and corner-tip lenses;
+- forced-branch hooks are general (every `arm`, the side of `serif`).
+
+The spike's overlay patches are all branch-forcing of the kind §1b already
+does. Knuth's sans as a separate file (Phase 6) stays the exact one.
