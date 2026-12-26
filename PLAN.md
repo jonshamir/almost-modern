@@ -34,7 +34,7 @@ updated 2026-12-25.
 | Evidence | Every figure and table a note relies on comes from a committed script and lives under `notes/evidence/` (2026-12-25) |
 | Pixel constants | **Zero**: every MetaPost-pixel constant the audit marks "scale" is removed, and its "drop" floors and ceilings go (2026-12-25; `notes/phase2-pixel-constants.md`) |
 | Companion files | Three files for 1.0 (roman, sans, mono). Serif-axis spike done (2026-12-26): a serif axis is feasible after 1.0 only with a "roman-construction sans", not cmss10 itself (`notes/phase2-shared-designspace.md`) |
-| Axis ranges | wght 300–800, wdth 90–125, opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly. Watch point: wght 300 × opsz 24 hairlines (2026-12-26; `notes/evidence/phase2/extrapolation/`) |
+| Axis ranges | wght 300–800, wdth 90–125, opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly, except that past Knuth's range the hairlines (`hair#`, `cap_hair#`, `vair#`, `thin_join#`) are held at least 4 units (at 2000 UPM) wider than the `tiny` pen, so Knuth's "bad pos" check passes at wght 300 (Jon, 2026-12-26; `notes/evidence/phase2/decisions/light-clamp.png`). Watch point: wght 300 × opsz 24 hairlines |
 | Degenerate elements | The engine never deletes an element: a piece that shrinks to nothing stays as a zero-length element, so structure doesn't change with parameters. The structure plan still drops elements zero-length in every master (2026-12-26) |
 
 ### Open
