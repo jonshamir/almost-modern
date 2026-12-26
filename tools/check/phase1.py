@@ -56,8 +56,15 @@ from tools.space.params import driver_text, read_params
 
 FONTS = ["cmr10", "cmb10", "cmr5", "cmr17"]
 # cmb10's a takes another branch (a hook, 10 knots instead of 7); its second
-# construction arrives in Phase 2
-ALLOWED_FLIPS = {("cmb10", "The letter a")}
+# construction arrives in Phase 2. cmb10's fl and ffl: a knot snap at a cut
+# crossing (notes/phase1-carryover.md §4; the erase that cuts the f ends just
+# before knot 0, leaving a join cmr10 lacks), to be made compatible by the
+# Phase 2 structure plan. ALLOWED_FLIPS is deleted once masters are planned.
+ALLOWED_FLIPS = {
+    ("cmb10", "The letter a"),
+    ("cmb10", "The ligature fl"),
+    ("cmb10", "The ligature ffl"),
+}
 BASE_FONT = "cmr10"
 
 SWEEP_FONTS = FONTS  # Ruling 21

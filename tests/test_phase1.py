@@ -57,7 +57,11 @@ def fake_report(font, signatures, checks=None) -> FontReport:
 
 def test_fonts_and_allowed_flips():
     assert FONTS == ["cmr10", "cmb10", "cmr5", "cmr17"]
-    assert ALLOWED_FLIPS == {("cmb10", "The letter a")}
+    assert ALLOWED_FLIPS == {
+        ("cmb10", "The letter a"),
+        ("cmb10", "The ligature fl"),
+        ("cmb10", "The ligature ffl"),
+    }
 
 
 def test_signature_flips_skip_missing_and_allowed():
