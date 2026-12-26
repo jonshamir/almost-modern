@@ -1,3 +1,4 @@
+import dataclasses
 import shutil
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
@@ -100,5 +101,42 @@ def test_failed_run_is_not_cached(generator, fresh_cache):
     for _ in range(2):  # the second call must run and fail again
         with pytest.raises(GenerationError, match="wght=4000"):
             generator(bad)
+    assert not list(fresh_cache.glob("*/chars.pkl"))
+    assert not list(fresh_cache.glob("*/ref.gf"))
+
+
+@pytest.mark.parametrize("name", ["spy.py", "run.py", "make_reference.py", "generate.py"])
+def test_cache_key_changes_with_code(name, tmp_path, monkeypatch):
+    p = params_at(DEFAULT)
+    k1 = cache_key(p, "overlay", {})
+    copies = [Path(shutil.copy(path, tmp_path)) for path in generate.CODE_FILES]
+    monkeypatch.setattr(generate, "CODE_FILES", copies)
+    assert cache_key(p, "overlay", {}) == k1  # same bytes, same key
+    changed = tmp_path / name
+    changed.write_text(changed.read_text() + "\n# changed\n")
+    assert cache_key(p, "overlay", {}) != k1
+
+
+@pytest.mark.tex
+def test_killed_metapost_run_is_not_cached(fresh_cache, monkeypatch):
+    real = generate.run_mp
+
+    def killed(*args, **kwargs):
+        res = real(*args, **kwargs)
+        assert res.returncode == 0  # a clean run
+        return dataclasses.replace(res, returncode=-9)
+
+    monkeypatch.setattr(generate, "run_mp", killed)
+    with pytest.raises(GenerationError, match=r"wght=400,.*exit code -9"):
+        chars_at(DEFAULT)
+    assert not list(fresh_cache.glob("*/chars.pkl"))
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("generator", [chars_at, reference_at])
+def test_timeout_names_location(generator, fresh_cache, monkeypatch):
+    monkeypatch.setattr(generate, "TIMEOUT", 0.001)
+    with pytest.raises(GenerationError, match=r"wght=400,.*timed out"):
+        generator(DEFAULT)
     assert not list(fresh_cache.glob("*/chars.pkl"))
     assert not list(fresh_cache.glob("*/ref.gf"))

@@ -107,12 +107,14 @@ def run_mf(
     ppe: float = DEFAULT_PPE,
     search: list[Path] | None = None,
     prelude: str = "",
+    timeout: float | None = None,
 ) -> RunResult:
     """Run METAFONT on one font; return the GF, TFM and log paths.
 
     `search` lists extra input directories, searched before sources/knuth.
     `prelude` is METAFONT code run after the mode and `mag` are set and
-    before the font's driver file is input.
+    before the font's driver file is input. After `timeout` seconds the run
+    is killed (subprocess.TimeoutExpired).
     """
     mf = shutil.which("mf")
     if mf is None:
@@ -131,7 +133,12 @@ def run_mf(
         f'\\smode="{mode}"; mag:={mag:.6f}; {prelude} input {font}',
     ]
     proc = subprocess.run(
-        cmd, cwd=outdir, env=mf_env(search), capture_output=True, text=True
+        cmd,
+        cwd=outdir,
+        env=mf_env(search),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
     )
     log = outdir / f"{font}.log"
     log_text = log.read_text(encoding="latin-1") if log.exists() else proc.stdout

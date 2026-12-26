@@ -41,6 +41,7 @@ class MPResult:
     tfm: Path
     log: Path
     errors: list[str]
+    returncode: int
 
 
 def run_mp(
@@ -49,10 +50,12 @@ def run_mp(
     knuth: Path | None = None,
     overlay: Path | None = None,
     search: list[Path] | None = None,
+    timeout: float | None = None,
 ) -> MPResult:
     """Run `font`; `knuth` and `overlay` replace the source and overlay
     directories (tools/check/pixel_variants.py runs patched copies). `search`
-    lists extra input directories, searched before both."""
+    lists extra input directories, searched before both. After `timeout`
+    seconds the run is killed (subprocess.TimeoutExpired)."""
     mpost = shutil.which("mpost")
     if mpost is None:
         raise MetaPostError("mpost not found on PATH (install TeX Live)")
@@ -73,10 +76,12 @@ def run_mp(
         "-numbersystem=scaled",
         f'\\relax smode="almmode.mp"; input almspy; input {font}',
     ]
-    proc = subprocess.run(cmd, cwd=outdir, env=env, capture_output=True, text=True)
+    proc = subprocess.run(
+        cmd, cwd=outdir, env=env, capture_output=True, text=True, timeout=timeout
+    )
     log = outdir / f"{font}.log"
     errors = errors_in_log(log.read_text(encoding="latin-1")) if log.exists() else []
     spy, tfm = outdir / f"{font}.spy", outdir / f"{font}.tfm"
     if not spy.exists():
         raise MetaPostError(f"{font}: no spy log\n{proc.stdout[-2000:]}")
-    return MPResult(font, spy, tfm, log, errors)
+    return MPResult(font, spy, tfm, log, errors, proc.returncode)
