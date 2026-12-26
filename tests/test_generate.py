@@ -9,6 +9,7 @@ import pytest
 
 from tools.check.compare import reference_widths
 from tools.check.phase1 import load_chars
+from tools.check.raster import UPM
 from tools.geom.engine import build_outline
 from tools.space import generate
 from tools.space.axes import ANCHORS, DEFAULT, Location, params_at
@@ -199,3 +200,31 @@ def test_floor_lets_the_light_end_generate():
         chars_at(Location(300, 100, 6, 0), omit=frozenset({HAIRLINE_FLOOR}))
     for loc in FAILED_BEFORE_FLOOR:
         assert ord("J") in chars_at(loc), loc
+
+
+# --- the a's foot hook reaches its advance (romanl.mf:16) ---
+
+
+def _a_advance(loc, forced=None) -> float:
+    """The a's TFM width from the MetaPost run, in font units."""
+    a = chars_at(loc, forced=forced)[ord("a")]
+    return a.wd / a.design_size * UPM
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("font", ["cmr10", "cmb10", "cmbx10"])
+def test_unforced_a_advance_is_knuths(font):
+    _, widths = reference_at(ANCHORS[font])
+    # the spy log and the TFM round differently, by far less than 0.1 unit
+    assert _a_advance(ANCHORS[font]) == pytest.approx(widths[ord("a")], abs=0.1)
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("font, forced, sign", [("cmr10", 1, -1), ("cmbx10", 0, 1)])
+def test_forced_a_advance_moves_by_a_quarter_u(font, forced, sign):
+    # the foot takes .25u off the right side bearing; cmr10 is Knuth's hook,
+    # cmbx10 his foot
+    loc = ANCHORS[font]
+    quarter_u = 0.25 * params_at(loc).values["u#"] * UPM
+    moved = _a_advance(loc, {"alm_a_foot": forced}) - _a_advance(loc)
+    assert moved == pytest.approx(sign * quarter_u, abs=0.1)
