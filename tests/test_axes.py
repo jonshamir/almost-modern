@@ -22,7 +22,7 @@ def test_anchor_params_are_knuths(font):
 
 def test_axes_and_anchors():
     assert SLNT_SL == pytest.approx(-9.462322208025617)
-    assert AXES == {"wght": (400, 700), "wdth": (100, 115), "opsz": (5, 17.28), "slnt": (SLNT_SL, 0)}
+    assert AXES == {"wght": (300, 800), "wdth": (90, 125), "opsz": (5, 24), "slnt": (-12.0, 0)}
     assert DEFAULT == Location(400, 100, 10, 0) == ANCHORS["cmr10"]
     assert len(ANCHORS) == 21
 

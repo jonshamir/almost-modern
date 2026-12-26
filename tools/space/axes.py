@@ -26,7 +26,7 @@ class Location:
 
 DEFAULT = Location(400, 100, 10, 0)
 SLNT_SL = -math.degrees(math.atan(1 / 6))  # cmsl's slant
-AXES = {"wght": (400, 700), "wdth": (100, 115), "opsz": (5, 17.28), "slnt": (SLNT_SL, 0)}
+AXES = {"wght": (300, 800), "wdth": (90, 125), "opsz": (5, 24), "slnt": (-12.0, 0)}
 
 # one per Knuth font; 17.28 is cmr17's design size
 ANCHORS: dict[str, Location] = {
