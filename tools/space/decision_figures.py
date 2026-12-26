@@ -328,6 +328,50 @@ def y_patch() -> Path:
     return path
 
 
+def y_notch() -> Path:
+    """The nick where the y's ball meets its tail, in our outlines and in
+    METAFONT's own bitmaps at the anchors (1 pixel = 1 font unit)."""
+    from tools.space.axes import ANCHORS
+    from tools.space.generate import reference_at
+
+    a = chars_at(Location(700, 100, 5, 0))[ord("y")]
+    b = chars_at(Location(700, 100, 8, 0))[ord("y")]
+    bulb = next(i for i, (x, y) in enumerate(zip(a.items, b.items))
+                if len(x.knots) != len(y.knots))  # fmt: skip
+    names = ["cmr10", "cmb10", "cmbx10", "cmbx5", "cmr17"]
+    fig, axes = plt.subplots(2, len(names), figsize=(3.6 * len(names), 7.6))
+    for j, name in enumerate(names):
+        loc = ANCHORS[name]
+        ch = chars_at(loc)[ord("y")]
+        out = build_outline(ch)
+        it = ch.items[bulb]
+        k = units_per_px(ch)
+        x0, y0, x1, y1 = (v * k for v in it.bbox())
+        cx, cy, r = (x0 + x1) / 2 + 0.15 * (x1 - x0), (y0 + y1) / 2 - 0.2 * (y1 - y0), 0.75 * max(x1 - x0, y1 - y0)
+        gf = reference_at(loc)[0].chars[ord("y")]
+        for row in (0, 1):
+            ax = axes[row][j]
+            if row == 0:
+                _fill(ax, [out.polygons(64)], colour="black")
+                ax.set_title(f"{name}: our outline", fontsize=11)
+            else:
+                ax.imshow(gf.bitmap, cmap="Greys", interpolation="nearest",
+                          extent=(gf.min_m, gf.max_m + 1, gf.min_n, gf.max_n + 1))  # fmt: skip
+                ax.set_title(f"{name}: METAFONT's bitmap", fontsize=11)
+            ax.set_xlim(cx - r, cx + r)
+            ax.set_ylim(cy - r, cy + r)
+            ax.set_aspect("equal")
+            ax.set_xticks([])
+            ax.set_yticks([])
+    fig.suptitle("Where the y's ball meets its tail, at Knuth's own fonts: "
+                 "the nick is in Knuth's design, not ours", fontsize=13)  # fmt: skip
+    fig.tight_layout()
+    path = OUT / "y-notch.png"
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return path
+
+
 def _item_knots(ch):
     scale = units_per_px(ch)
     return [
@@ -395,6 +439,9 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:] == ["clamp"]:
         print(clamp_option())
+        return 0
+    if sys.argv[1:] == ["notch"]:
+        print(y_notch())
         return 0
     if sys.argv[1:] == ["patch"]:
         print(y_patch())
