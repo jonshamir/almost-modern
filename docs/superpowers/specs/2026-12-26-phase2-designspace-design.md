@@ -140,7 +140,8 @@ master's raw outlines and applied when writing every master. It records:
 - cubics per segment: the fewest that meet the tight tolerance in every
   master, replacing the global k = 3;
 - the direction of each piece, by one rule: keep the source direction
-  unless the contour is clockwise in the default master;
+  unless the contour is clockwise in the master where its area is largest
+  (Jon, 2026-12-26; the default master's sign can be noise, as in cmr10's 5);
 - the crossing-segment set: the union over masters;
 - the calls of `notes/phase1-carryover.md` §4 (knot snaps, corner choice,
   dish tips, null pens, noise-decided direction), each made from all

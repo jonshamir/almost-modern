@@ -488,7 +488,7 @@ Rename the existing test `tests/test_engine.py::test_null_pen_crossing_filldraw_
   - **k:** for each segment of each pen item, the smallest k in 1..`K_MAX` whose `fit_offset` is within `K_ERROR` of the k = 8 offset (64 samples per cubic) in every master.
   - **crossing:** the union over masters of `crossing_segments`, applied whatever the pen size (strokes of zero area are accepted).
   - **lines and drop:** build every master with the planned k and crossings, then mark elements `straight` (0.25 units) or `zero_length` in every master.
-  - **turn:** decide each contour's direction from the master with the largest |area| for it, and apply it to all. *Ruling to ledger:* the spec says "clockwise in the default master". The largest |area| is used because cmr10's 5 has a source area of −0.60, so its own sign is noise there (carryover §4).
+  - **turn:** decide each contour's direction from the master with the largest |area| for it, and apply it to all. (spec §1c; cmr10's 5 has a source area of −0.60, so its own sign is noise there).
   - **knot_snaps:** a cut crossing within `SNAP_WINDOW` of a knot in any master goes on the same element in every master.
   - **cut_corners:** the corner kept sharp is the one the default master keeps, by cutter knot index.
   - **dish_tips:** boundaries within `TIP_REACH` are grouped across masters, and the dish height is recomputed at the snapped parameter.
