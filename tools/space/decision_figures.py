@@ -2,7 +2,12 @@
 weight axis, where Knuth's programs stop with "bad pos", and the y's bulb,
 whose source path loses a knot in small bold sizes.
 
-python -m tools.space.decision_figures [clamp]  ->  notes/evidence/phase2/decisions/
+python -m tools.space.decision_figures [clamp|fixes|notch|patch|cut|g]
+    ->  notes/evidence/phase2/decisions/ (g: .../deviations/g-ear.png)
+
+Both are now deliberate departures from Knuth's shapes (notes/deviations.md).
+The figures of Knuth's behaviour run with them left out (`omit`), the "with
+the fix" sides with the shipped design.
 """
 
 from __future__ import annotations
@@ -22,8 +27,9 @@ from matplotlib.path import Path as MPath  # noqa: E402
 from tools.geom.bezier import knots_to_segs  # noqa: E402
 from tools.geom.engine import build_outline, units_per_px  # noqa: E402
 from tools.mfrun.run import run_mp  # noqa: E402
-from tools.space.axes import Location, params_at  # noqa: E402
+from tools.space.axes import HAIRLINE_FLOOR, Location, params_at  # noqa: E402
 from tools.space.generate import GenerationError, chars_at  # noqa: E402
+from tools.space.overlay import BULB_DEVIATIONS, render_overlay  # noqa: E402
 from tools.space.params import driver_text  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,6 +38,8 @@ TEXT = "JUMP Hamburg 12345"
 WEIGHTS = [300, 325, 350, 400]
 SIZES = [5, 6, 8, 10, 24]
 Y_SIZES = [5, 5.5, 6, 6.5, 7, 8, 10]
+NO_FLOOR = frozenset({HAIRLINE_FLOOR})  # Knuth's extrapolated hairlines
+KNUTH_BULB = frozenset(BULB_DEVIATIONS)  # Knuth's own bulb macro
 
 
 def _fill(ax, outlines, x0=0.0, colour="black"):
@@ -48,7 +56,7 @@ def _fill(ax, outlines, x0=0.0, colour="black"):
 def failing_glyphs(loc: Location) -> list[str]:
     """Characters whose program stops with "bad pos" at `loc`, and the line."""
     d = Path(tempfile.mkdtemp())
-    (d / "almprobe.mf").write_text(driver_text(params_at(loc), "overlay"))
+    (d / "almprobe.mf").write_text(driver_text(params_at(loc, NO_FLOOR), "overlay"))
     run_mp("almprobe", d, search=[d])
     log = (d / "almprobe.log").read_text(errors="replace")
     found, last = [], None
@@ -73,7 +81,7 @@ def light_end() -> Path:
             loc = Location(w, 100, s, 0)
             title = f"wght {w}, opsz {s}"
             try:
-                chars = chars_at(loc)
+                chars = chars_at(loc, omit=NO_FLOOR)
             except GenerationError:
                 bad = failing_glyphs(loc)
                 ax.text(0.5, 0.5, f"{title}\nMetaPost stops: bad pos\nin {' '.join(bad)}",
@@ -104,21 +112,10 @@ def light_end() -> Path:
     return path
 
 
-HAIRS = ("hair#", "cap_hair#", "vair#", "thin_join#")
-MARGIN_UNITS = 4.0  # the narrowest gap Knuth's programs get at wght 350
-
-
 def clamped(loc: Location):
-    """params_at with every hairline held at least MARGIN_UNITS wider than the
-    tiny pen (the clamp option for a wght 300 light end)."""
-    from dataclasses import replace
-
-    p = params_at(loc)
-    v = dict(p.values)
-    floor = v["tiny#"] + MARGIN_UNITS / 2000
-    for k in HAIRS:
-        v[k] = max(v[k], floor)
-    return replace(p, values=v)
+    """The parameters with the hairline floor, as shipped: params_at itself
+    (tools.space.axes: hair# and cap_hair# held FLOOR_UNITS above tiny#)."""
+    return params_at(loc)
 
 
 def _line(ax, chars, loc, title):
@@ -137,7 +134,7 @@ def _line(ax, chars, loc, title):
 
 
 def clamp_option() -> Path:
-    import tools.space.generate as gen
+    from tools.space.axes import FLOOR_UNITS, FLOORED
 
     rows = [("300, extrapolated", 300, False), ("300, hairlines clamped", 300, True),
             ("350 (= 300 if remapped)", 350, False), ("400 Regular (cmr)", 400, False)]  # fmt: skip
@@ -150,20 +147,16 @@ def clamp_option() -> Path:
             ax.set_aspect("equal")
             loc = Location(w, 100, s, 0)
             title = f"{name}, opsz {s}"
-            saved = gen.params_at
-            gen.params_at = clamped if clamp else params_at
             try:
-                chars = chars_at(loc)
+                chars = chars_at(loc, omit=frozenset() if clamp else NO_FLOOR)
             except GenerationError:
                 ax.text(0.5, 0.5, f"{title}\nMetaPost stops: bad pos", ha="center",
                         va="center", color="#c0392b", fontsize=11, transform=ax.transAxes)  # fmt: skip
                 continue
-            finally:
-                gen.params_at = saved
             _line(ax, chars, loc, title)
     fig.suptitle(
-        f"Clamp option: hairlines held {MARGIN_UNITS:g} units wider than the tiny pen "
-        "(hair, cap_hair, vair, thin_join), against plain extrapolation and 350",
+        f"Hairline floor: {' and '.join(k.rstrip('#') for k in FLOORED)} held "
+        f"{FLOOR_UNITS:g} units wider than the tiny pen, against plain extrapolation and 350",
         fontsize=13,
     )
     fig.tight_layout()
@@ -190,10 +183,8 @@ _HOOK = (' if charcode=121: alm_dump_("l",path_.l); alm_dump_("r",path_.r);'
 def bulb_paths(loc: Location):
     """(link's inner edge, near-circle, crossing time) of the y's bulb, in MetaPost
     pixels, from an instrumented run (time -1: no crossing)."""
-    from tools.mfrun.run import OVERLAY
-
     d = Path(tempfile.mkdtemp())
-    base = (OVERLAY / "almbase.mf").read_text()
+    base = render_overlay(KNUTH_BULB)["almbase.mf"]
     assert _NEAR in base
     (d / "almbase.mf").write_text(_DUMP + base.replace(_NEAR, _NEAR + _HOOK))
     (d / "almprobe.mf").write_text(driver_text(params_at(loc), "overlay"))
@@ -220,7 +211,7 @@ def y_cut() -> Path:
     fig, axes = plt.subplots(1, len(sizes), figsize=(4.6 * len(sizes), 5.6))
     for ax, s in zip(axes, sizes):
         loc = Location(700, 100, s, 0)
-        ch = chars_at(loc)[ord("y")]
+        ch = chars_at(loc, omit=KNUTH_BULB)[ord("y")]
         k = units_per_px(ch)
         out = build_outline(ch)
         link, circle, t = bulb_paths(loc)
@@ -259,37 +250,20 @@ def y_cut() -> Path:
     return path
 
 
-# the proposed fix: where the stroke's inner edge misses the circle, extend the
-# edge backwards along the direction it starts in and cut where that meets it
-_KNUTH_CUT = """ filldraw subpath(0,xpart(path_.r intersectiontimes path_.l)) of path_.r
-  --z$$r{0,y$$r-y$r}..cycle; % bulb"""
-_PATCHED_CUT = """ alm_t_:=xpart(path_.r intersectiontimes path_.l);
- if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes
-  ((z$l-(x$$r-x$r,0))--z$l)); fi
- filldraw subpath(0,alm_t_) of path_.r
-  --z$$r{0,y$$r-y$r}..cycle; % bulb
- filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle; % the nick: the rest
-  % of the circle, overlapping the ball and the tail instead of abutting them"""
-
-
 def patched_y(loc: Location):
-    """The y at `loc` with the bulb fix (a throwaway run, not cached)."""
-    from tools.mfrun.run import OVERLAY
-    from tools.mfrun.spy import parse_spy
+    """The y at `loc` with both bulb fixes: the shipped overlay
+    (tools.space.overlay.bulb_lines, deviations bulb-cut and bulb-nick)."""
+    return chars_at(loc)[ord("y")]
 
-    d = Path(tempfile.mkdtemp())
-    base = (OVERLAY / "almbase.mf").read_text()
-    assert _KNUTH_CUT in base
-    (d / "almbase.mf").write_text(base.replace(_KNUTH_CUT, _PATCHED_CUT))
-    (d / "almpatch.mf").write_text(driver_text(params_at(loc), "overlay"))
-    res = run_mp("almpatch", d, search=[d])
-    assert not res.errors, res.errors[:1]
-    return {c.code: c for c in parse_spy(res.spy.read_text())}[ord("y")]
+
+def knuth_y(loc: Location):
+    """The y at `loc` from Knuth's own bulb macro (both deviations left out)."""
+    return chars_at(loc, omit=KNUTH_BULB)[ord("y")]
 
 
 def y_patch() -> Path:
     sizes = [5, 6, 6.5, 6.9, 6.95, 7, 8]
-    knuth = [chars_at(Location(700, 100, s, 0))[ord("y")] for s in sizes]
+    knuth = [knuth_y(Location(700, 100, s, 0)) for s in sizes]
     fixed = [patched_y(Location(700, 100, s, 0)) for s in sizes]
     a, b = knuth[0], knuth[-1]
     bulb = next(i for i, (x, y) in enumerate(zip(a.items, b.items))
@@ -336,21 +310,21 @@ def y_notch() -> Path:
     from tools.space.axes import ANCHORS
     from tools.space.generate import reference_at
 
-    a = chars_at(Location(700, 100, 5, 0))[ord("y")]
-    b = chars_at(Location(700, 100, 8, 0))[ord("y")]
+    a = knuth_y(Location(700, 100, 5, 0))
+    b = knuth_y(Location(700, 100, 8, 0))
     bulb = next(i for i, (x, y) in enumerate(zip(a.items, b.items))
                 if len(x.knots) != len(y.knots))  # fmt: skip
     names = ["cmr10", "cmb10", "cmbx10", "cmbx5", "cmr17"]
     fig, axes = plt.subplots(2, len(names), figsize=(3.6 * len(names), 7.6))
     for j, name in enumerate(names):
         loc = ANCHORS[name]
-        ch = chars_at(loc)[ord("y")]
+        ch = knuth_y(loc)
         out = build_outline(ch)
         it = ch.items[bulb]
         k = units_per_px(ch)
         x0, y0, x1, y1 = (v * k for v in it.bbox())
         cx, cy, r = (x0 + x1) / 2 + 0.15 * (x1 - x0), (y0 + y1) / 2 - 0.2 * (y1 - y0), 0.75 * max(x1 - x0, y1 - y0)
-        gf = reference_at(loc)[0].chars[ord("y")]
+        gf = reference_at(loc, omit=KNUTH_BULB)[0].chars[ord("y")]
         for row in (0, 1):
             ax = axes[row][j]
             if row == 0:
@@ -392,7 +366,7 @@ def y_fixes() -> Path:
     locs += [("wght 700 opsz 6", Location(700, 100, 6, 0)), ("wght 300 opsz 24", Location(300, 90, 24, 0))]
     fig, axes = plt.subplots(2, len(locs), figsize=(2.6 * len(locs), 5.8))
     for j, (name, loc) in enumerate(locs):
-        a = build_outline(chars_at(loc)[ord("y")])
+        a = build_outline(knuth_y(loc))
         b = build_outline(patched_y(loc))
         ra, rb = _raster(a, -60, -580), _raster(b, -60, -580)
         img = np.ones(ra.shape + (3,))
@@ -419,6 +393,87 @@ def y_fixes() -> Path:
     return path
 
 
+def _only_in(a, b):
+    """Items of `a` that `b` does not paint (the logged ordinals aside)."""
+    def key(it):
+        return (it.kind, it.sign, it.cyclic, tuple(it.knots), tuple(it.pen), it.op)
+
+    theirs = [key(it) for it in b.items]
+    out = []
+    for it in a.items:
+        if key(it) in theirs:
+            theirs.remove(key(it))
+        elif it.knots:
+            out.append(it)
+    return out
+
+
+def g_ear() -> Path:
+    """The g at wght 800, wdth 90, opsz 24, where Knuth's ear bulb (romanl.mf:218)
+    loses its cut like the y's: Knuth's code against the shipped overlay."""
+    loc = Location(800, 90, 24, 0)
+    knuth, shipped = knuth_char(loc, ord("g")), chars_at(loc)[ord("g")]
+    a, b = build_outline(knuth), build_outline(shipped)
+    gone, new = _only_in(knuth, shipped), _only_in(shipped, knuth)
+    k = units_per_px(shipped)
+    boxes = np.array([[v * k for v in it.bbox()] for it in gone + new])
+    x0, y0 = boxes[:, :2].min(axis=0)
+    x1, y1 = boxes[:, 2:].max(axis=0)
+    cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, 0.75 * max(x1 - x0, y1 - y0)
+    fig, axes = plt.subplots(1, 5, figsize=(22, 5.4))
+    for ax, (title, out, items) in zip(axes[:2], [("Knuth's code", a, gone),
+                                                  ("shipped (bulb-cut, bulb-nick)", b, new)]):  # fmt: skip
+        ax.set_axis_off()
+        ax.set_aspect("equal")
+        _fill(ax, [out.polygons(48)])
+        ax.set_xlim(-60, out.advance + 60)
+        ax.set_ylim(-700, 1300)
+        ax.set_title(title, fontsize=12)
+    for ax, (title, out, items) in zip(axes[2:], [("Knuth's ear: its pieces", a, gone),
+                                                  ("shipped ear: its pieces", b, new)]):  # fmt: skip
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        _fill(ax, [out.polygons(64)], colour="#d0d0d0")
+        for it in items:
+            segs = knots_to_segs(it.knots, it.cyclic, k)
+            cb = _bez(segs)
+            ax.plot(cb[:, 0], cb[:, 1], color="#c0392b", lw=1.6)
+            pts = np.array([sg[0] for sg in segs])
+            ax.plot(pts[:, 0], pts[:, 1], "o", color="#c0392b", ms=5)
+        ax.set_xlim(cx - r, cx + r)
+        ax.set_ylim(cy - r, cy + r)
+        knots = ", ".join(str(len(it.knots)) for it in items)
+        ax.set_title(f"{title}\nknots: {knots}", fontsize=11)
+    ra, rb = _raster(a, cx - r, cy - r, 2 * r), _raster(b, cx - r, cy - r, 2 * r)
+    added, removed = int((rb & ~ra).sum()), int((ra & ~rb).sum())
+    px = (2 * r / 400) ** 2
+    img = np.ones(ra.shape + (3,))
+    img[ra & rb] = 0.15
+    img[rb & ~ra] = (0.85, 0.1, 0.1)
+    img[ra & ~rb] = (0.1, 0.3, 0.9)
+    ax = axes[4]
+    ax.imshow(img, origin="lower", extent=(cx - r, cx + r, cy - r, cy + r))
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.set_title("ink: red added, blue removed", fontsize=11)
+    fig.suptitle(f"The g at wght 800, wdth 90, opsz 24: the ear's bulb has no crossing in "
+                 f"Knuth's code (2-knot ball). Red: the pieces that differ. Ink in the zoom: "
+                 f"+{added * px:.0f} u², -{removed * px:.0f} u²", fontsize=12)  # fmt: skip
+    fig.tight_layout()
+    out = ROOT / "notes" / "evidence" / "phase2" / "deviations"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "g-ear.png"
+    fig.savefig(path, dpi=100)
+    plt.close(fig)
+    return path
+
+
+def knuth_char(loc: Location, code: int):
+    """Character `code` at `loc` from Knuth's own bulb macro."""
+    return chars_at(loc, omit=KNUTH_BULB)[code]
+
+
 def _item_knots(ch):
     scale = units_per_px(ch)
     return [
@@ -428,7 +483,7 @@ def _item_knots(ch):
 
 def y_bulb() -> Path:
     locs = [Location(700, 100, s, 0) for s in Y_SIZES]
-    chars = [chars_at(loc)[ord("y")] for loc in locs]
+    chars = [knuth_y(loc) for loc in locs]
     counts = [[len(it.knots) for it in ch.items] for ch in chars]
     ref = counts[-1]
     # the item whose knot count changes between sizes
@@ -495,6 +550,9 @@ def main() -> int:
         return 0
     if sys.argv[1:] == ["patch"]:
         print(y_patch())
+        return 0
+    if sys.argv[1:] == ["g"]:
+        print(g_ear())
         return 0
     if sys.argv[1:] == ["cut"]:
         print(y_cut())
