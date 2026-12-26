@@ -4,6 +4,13 @@
 from one to the other, `wdth` scales the width parameters and `slnt` sets
 the slant. Interpolation is piecewise linear; a location outside `AXES`
 continues the end pieces (`wdth`: the same power of the ratio).
+
+One deliberate departure from Knuth (tools/space/deviations.py): the
+hairline floor. `hair#` and `cap_hair#` are held at least FLOOR_UNITS (at
+UPM) wider than the `tiny` pen at every location, so that Knuth's own check
+(`pos`, cmbase.mf:676, "bad pos") passes at wght 300. Knuth's own gap is at
+least 5.5 units at every anchor, so the anchors keep his parameters.
+`params_at(loc, omit={HAIRLINE_FLOOR})` leaves it out.
 """
 
 from __future__ import annotations
@@ -13,6 +20,7 @@ from bisect import bisect_left
 from dataclasses import dataclass
 from functools import cache
 
+from tools.check.raster import UPM
 from tools.space.params import Params, read_params
 
 
@@ -42,6 +50,10 @@ ANCHORS: dict[str, Location] = {
 WIDTH_PARAMS = ("u#", "width_adj#", "cap_serif_fit#", "cap_jut#")
 
 Numbers = dict[str, float]
+
+HAIRLINE_FLOOR = "hairline-floor"  # its id in the register
+FLOORED = ("hair#", "cap_hair#")  # the hairlines whose `pos` trips "bad pos"
+FLOOR_UNITS = 4.0  # font units at UPM, above `tiny#`
 
 
 @cache
@@ -93,12 +105,19 @@ def _bold(s: float) -> Numbers:
     return bold
 
 
-def params_at(loc: Location) -> Params:
+def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
+    """The parameters at `loc`, with the hairline floor unless `omit` names it."""
+    if set(omit) - {HAIRLINE_FLOOR}:
+        raise ValueError(f"not a parameter deviation: {sorted(set(omit) - {HAIRLINE_FLOOR})}")
     numbers = _lerp(_regular(loc.opsz), _bold(loc.opsz), (loc.wght - 400) / 300)
     for k, r in _width_ratios().items():
         numbers[k] *= r ** ((loc.wdth - 100) / 15)
     numbers["slant"] = math.tan(math.radians(-loc.slnt))
     numbers["ligs"] = 2  # cmr5's 1 would change the glyph set
+    if HAIRLINE_FLOOR not in omit:
+        floor = numbers["tiny#"] + FLOOR_UNITS / UPM  # sharp lengths are per em
+        for k in FLOORED:
+            numbers[k] = max(numbers[k], floor)
     # booleans are the same in every font of the family
     values = {k: numbers.get(k, v) for k, v in _template().values.items()}
     return Params(values, loc.opsz)

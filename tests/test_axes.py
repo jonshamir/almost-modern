@@ -74,3 +74,49 @@ def test_fixed_values():
         for k, v in r.items():
             if isinstance(v, (bool, str)):
                 assert p.values[k] == v
+
+
+# --- the hairline floor (a deviation: tools/space/deviations.py) ---
+
+from tools.check.raster import UPM  # noqa: E402
+from tools.space.axes import FLOOR_UNITS, FLOORED, HAIRLINE_FLOOR  # noqa: E402
+
+NO_FLOOR = frozenset({HAIRLINE_FLOOR})
+
+
+@pytest.mark.parametrize("font", list(ANCHORS))
+def test_floor_changes_no_anchor(font):
+    assert params_at(ANCHORS[font]) == params_at(ANCHORS[font], NO_FLOOR)
+
+
+def test_floor_holds_hair_and_cap_hair_above_tiny():
+    loc = Location(300, 100, 6, 0)
+    raw, floored = params_at(loc, NO_FLOOR).values, params_at(loc).values
+    floor = raw["tiny#"] + FLOOR_UNITS / UPM
+    assert FLOORED == ("hair#", "cap_hair#")
+    for k in FLOORED:
+        assert raw[k] < floor and floored[k] == pytest.approx(floor)
+    for k, v in raw.items():  # vair#, thin_join# and the rest stay
+        if k not in FLOORED:
+            assert floored[k] == v, k
+
+
+def test_floor_is_continuous_and_only_raises():
+    for s in (5, 5.5, 6, 6.5, 7, 8, 10, 24):
+        prev = None
+        for w in range(300, 401, 5):
+            v = params_at(Location(w, 100, s, 0)).values
+            raw = params_at(Location(w, 100, s, 0), NO_FLOOR).values
+            floor = v["tiny#"] + FLOOR_UNITS / UPM
+            for k in FLOORED:
+                assert v[k] == max(raw[k], floor)
+            if prev is not None:
+                for k in FLOORED:  # no jump: no more than the raw value or the floor moves
+                    step = max(abs(raw[k] - prev[1][k]), abs(floor - prev[2]))
+                    assert abs(v[k] - prev[0][k]) <= step + 1e-15
+            prev = v, raw, floor
+
+
+def test_unknown_parameter_deviation_is_refused():
+    with pytest.raises(ValueError):
+        params_at(DEFAULT, frozenset({"bulb-cut"}))
