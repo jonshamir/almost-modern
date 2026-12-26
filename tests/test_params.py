@@ -5,6 +5,7 @@ from fontTools.tfmLib import TFM
 from tools.check.gf import read_gf
 from tools.check.make_reference import run_mf
 from tools.mfrun.run import run_mp
+from tools.space.overlay import BULB_DEVIATIONS, bulb_lines
 from tools.space.params import Params, driver_text, read_params
 
 ANCHOR_FONTS = [
@@ -48,8 +49,11 @@ P = Params(
 )
 
 
+KNUTH_ONLY = frozenset(BULB_DEVIATIONS)  # Knuth's own bulb
+
+
 def test_driver_text_knuth():
-    assert driver_text(P, "knuth").splitlines() == [
+    assert driver_text(P, "knuth", omit=KNUTH_ONLY).splitlines() == [
         "if unknown cmbase: input cmbase fi",
         'font_identifier:="ALM"; font_size 12pt#;',
         "u#:=21.6/36pt#;",
@@ -64,11 +68,27 @@ def test_driver_text_knuth():
 def test_driver_text_sharp_forms():
     # x/36 as Knuth writes it; an interpolated length stays a decimal
     p = Params({"vair_corr#": 1.1 / 36 / 6, "o#": -3 / 36 / 6, "u#": 0.1 / 7}, 6.0)
-    assert driver_text(p, "knuth").splitlines()[2:-1] == [
+    assert driver_text(p, "knuth", omit=KNUTH_ONLY).splitlines()[2:-1] == [
         "vair_corr#:=1.1/36pt#;",
         "o#:=-3/36pt#;",
         "u#:=0.0857142857pt#;",
     ]
+
+
+def test_driver_text_knuth_redefines_bulb_after_cmbase():
+    # the shipped design under METAFONT: Knuth's cmbase, then the overlay's
+    # own bulb lines, before any parameter
+    lines = driver_text(P, "knuth").splitlines()
+    assert lines[0] == "if unknown cmbase: input cmbase fi"
+    assert lines[1:9] == bulb_lines()
+    assert lines[9].startswith("font_identifier:=")
+    cut_only = driver_text(P, "knuth", omit=frozenset({"bulb-nick"})).splitlines()
+    assert cut_only[1:9] == bulb_lines(frozenset({"bulb-nick"}))
+
+
+def test_driver_text_overlay_takes_no_omit():
+    with pytest.raises(ValueError):
+        driver_text(P, "overlay", omit=frozenset({"bulb-cut"}))
 
 
 def test_driver_text_overlay_forced():
@@ -96,7 +116,8 @@ def test_knuth_driver_reproduces_font(tmp_path, font):
     # Raw GF bytes differ (the specials name the job), so compare the
     # characters and the TFM widths.
     job = "almk"
-    (tmp_path / f"{job}.mf").write_text(driver_text(read_params(font), "knuth"))
+    text = driver_text(read_params(font), "knuth", omit=KNUTH_ONLY)
+    (tmp_path / f"{job}.mf").write_text(text)
     ours = run_mf(job, tmp_path / "a", ppe=2000, search=[tmp_path])
     theirs = run_mf(font, tmp_path / "b", ppe=2000)
     a, b = read_gf(ours.gf).chars, read_gf(theirs.gf).chars
@@ -113,5 +134,5 @@ def test_knuth_driver_reproduces_font(tmp_path, font):
 
 def test_driver_text_interpolated_design_size():
     size = 41 / 3
-    line = driver_text(Params({"u#": 0.05}, size), "knuth").splitlines()[1]
+    line = driver_text(Params({"u#": 0.05}, size), "overlay").splitlines()[1]
     assert line == 'font_identifier:="ALM"; font_size 13.66666667pt#;'

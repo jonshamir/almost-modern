@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from tools.check.make_reference import KNUTH
+from tools.space.overlay import knuth_prelude
 
 Value = float | bool | str
 
@@ -99,11 +100,22 @@ def driver_text(
     p: Params,
     base: Literal["knuth", "overlay"],
     forced: dict[str, int] | None = None,
+    omit: frozenset[str] = frozenset(),
 ) -> str:
-    """A driver file for `p`; `forced` sets the overlay's branch hooks."""
+    """A driver file for `p`; `forced` sets the overlay's branch hooks.
+
+    The "knuth" driver runs Knuth's own files with the overlay's bulb
+    deviations (other than `omit`) redefined after cmbase loads
+    (tools.space.overlay.knuth_prelude): the shipped design under METAFONT.
+    The "overlay" driver gets them from the overlay itself, so `omit` must
+    be empty there; tools.space.generate runs an overlay without them."""
     base_file, target = BASES[base]
+    if base == "overlay" and omit:
+        raise ValueError("the overlay driver takes its deviations from the overlay")
+    prelude = knuth_prelude(frozenset(omit)) if base == "knuth" else ""
     lines = [
         f"if unknown {base_file}: input {base_file} fi",
+        *prelude.splitlines(),
         f'font_identifier:="ALM"; font_size {p.design_size:.10g}pt#;',
     ]
     for name, value in p.values.items():

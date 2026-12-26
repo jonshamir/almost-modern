@@ -1,5 +1,5 @@
 % almbase.mf: GENERATED from Knuth's cmbase.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are cmbase.mf's.
+% Almost Modern overlay: pixel constants at zero, alm_* branch hooks, deviations bulb-cut, bulb-nick in bulb (notes/deviations.md); line numbers are cmbase.mf's.
 
 % The base file for Computer Modern (a supplement to {\tt plain.mf})
 
@@ -125,9 +125,9 @@ def bulb(suffix $,$$,$$$) =
  path_.l:=z$l{x$$r-x$r,0}...{0,y$$r-y$r}z$$l;
  filldraw path_.l--z$$r{0,y$r-y$$r}...{x$r-x$$r,0}z$r--cycle; % link
  path_.r:=z$$$l{0,y$r-y$$r}..z$$$r{0,y$$r-y$r}; % near-circle
- filldraw subpath(0,xpart(path_.r intersectiontimes path_.l)) of path_.r
+ alm_t_:=xpart(path_.r intersectiontimes path_.l); if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l)); fi filldraw subpath(0,alm_t_) of path_.r % Almost Modern: bulb-cut
   --z$$r{0,y$$r-y$r}..cycle; % bulb
- enddef;
+ filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle; enddef; % Almost Modern: bulb-nick
 
 def v_bulb(suffix $,$$)= % |pos$| is known
  y$$+.5curve=x_height+oo; x$$+.5curve=w-u;

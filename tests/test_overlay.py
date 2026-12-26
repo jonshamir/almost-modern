@@ -129,3 +129,135 @@ def test_arm_flip_on_knuths_side_gives_knuths_seven(tmp_path, font, knuth_side):
     ours = chars_of(driver_text(p, "overlay", {"alm_arm_flip": knuth_side}), tmp_path / "o")
     knuth = chars_of(driver_text(p, "knuth"), tmp_path / "k")
     assert _signature(ours[ord("7")]) == _signature(knuth[ord("7")])
+
+
+# --- the bulb deviations (tools/space/deviations.py has their register) ---
+
+from tools.check.make_reference import KNUTH  # noqa: E402
+from tools.space.overlay import (  # noqa: E402
+    BULB_CUT,
+    BULB_DEVIATIONS,
+    BULB_LINES,
+    BULB_NICK,
+    bulb_lines,
+    knuth_prelude,
+)
+
+NO_BULB = frozenset(BULB_DEVIATIONS)
+LO, HI = BULB_LINES
+
+
+def _knuth_bulb() -> list[str]:
+    return (KNUTH / "cmbase.mf").read_text(encoding="latin-1").split("\n")[LO - 1 : HI]
+
+
+def test_bulb_without_deviations_is_knuths():
+    assert bulb_lines(NO_BULB) == _knuth_bulb()
+    assert render_overlay(NO_BULB)["almbase.mf"].split("\n")[LO - 1 : HI] == _knuth_bulb()
+    assert knuth_prelude(NO_BULB) == ""
+
+
+def test_deviations_touch_only_the_bulb_and_the_header():
+    shipped, faithful = render_overlay(), render_overlay(NO_BULB)
+    assert shipped.keys() == faithful.keys()
+    for name in shipped:
+        a, b = shipped[name].split("\n"), faithful[name].split("\n")
+        assert len(a) == len(b)
+        differ = [i + 1 for i, (x, y) in enumerate(zip(a, b)) if x != y]
+        assert differ == ([2, 128, 130] if name == "almbase.mf" else []), name
+    assert "deviations bulb-cut, bulb-nick in bulb" in shipped["almbase.mf"].split("\n")[1]
+    assert "no deviations" in faithful["almbase.mf"].split("\n")[1]
+
+
+def test_shipped_bulb_text():
+    lines = render_overlay()["almbase.mf"].split("\n")[LO - 1 : HI]
+    assert lines == bulb_lines()
+    assert knuth_prelude() == "\n".join(lines) + "\n"
+    ball, end = lines[5], lines[7]
+    assert ball.startswith(" alm_t_:=xpart(path_.r intersectiontimes path_.l);")
+    assert "if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l)); fi" in ball
+    assert "filldraw subpath(0,alm_t_) of path_.r" in ball
+    assert end.startswith(" filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle; enddef;")
+
+
+def test_no_bulb_piece_is_conditional():
+    # never-delete: every location paints the same three pieces
+    for omit in (frozenset(), frozenset({BULB_CUT}), frozenset({BULB_NICK})):
+        text = " ".join(bulb_lines(omit))
+        assert text.count("filldraw") == 3 - (BULB_NICK in omit)
+        for branch in re.findall(r"\bif\b(.*?)\bfi\b", text):
+            assert "filldraw" not in branch
+
+
+def test_either_bulb_deviation_alone():
+    cut = " ".join(bulb_lines(frozenset({BULB_NICK})))
+    nick = " ".join(bulb_lines(frozenset({BULB_CUT})))
+    assert "if alm_t_<0" in cut and "subpath(alm_t_,1)" not in cut
+    assert "if alm_t_<0" not in nick and "subpath(alm_t_,1)" in nick
+
+
+def test_unknown_deviation_is_refused():
+    with pytest.raises(ValueError):
+        render_overlay(frozenset({"bulb-cutt"}))
+    with pytest.raises(ValueError):
+        knuth_prelude(frozenset({"hairline-floor"}))
+
+
+def _cut_times(loc, tmp: Path) -> list[tuple[str, float, float]]:
+    """(character, alm_t_, Knuth's crossing time) for every bulb at `loc`,
+    from the shipped overlay with a message added before `enddef`."""
+    from tools.space.axes import params_at
+
+    files = render_overlay()
+    base = files["almbase.mf"].split("\n")
+    assert base[HI - 1].count(" enddef;") == 1
+    base[HI - 1] = base[HI - 1].replace(" enddef;", ' message "ALMT " & decimal charcode'
+                                        ' & " " & decimal alm_t_ & " " & decimal'
+                                        " xpart(path_.r intersectiontimes path_.l); enddef;")  # fmt: skip
+    files["almbase.mf"] = "\n".join(base)
+    tmp.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (tmp / name).write_text(text, encoding="latin-1")
+    (tmp / "almprobe.mf").write_text(driver_text(params_at(loc), "overlay"))
+    res = run_mp("almprobe", tmp, search=[tmp])
+    assert res.errors == []
+    log = (tmp / "almprobe.log").read_text(errors="replace")
+    found = re.findall(r"ALMT (\d+) (-?[\d.]+) (-?[\d.]+)", log)
+    return [(chr(int(c)), float(t), float(k)) for c, t, k in found]
+
+
+@pytest.mark.tex
+@needs_mpost
+def test_every_bulb_is_cut_inside_the_circle(tmp_path):
+    from tools.space.axes import ANCHORS, Location
+
+    hard = {"cmbx5": ANCHORS["cmbx5"], "cmr5": ANCHORS["cmr5"],
+            "witness": Location(700, 100, 6, 0), "800/90/5": Location(800, 90, 5, 0),
+            "800/90/24": Location(800, 90, 24, 0), "300/125/5": Location(300, 125, 5, 0)}  # fmt: skip
+    for name, loc in hard.items():
+        times = _cut_times(loc, tmp_path / name.replace("/", "_"))
+        assert len(times) == 29, name  # every bulb call of the roman
+        assert all(0 < t < 1 for _, t, _ in times), (name, times)
+        fallback = {c for c, _, k in times if k < 0}
+        assert fallback == {"witness": {"y"}, "800/90/5": {"y"}, "800/90/24": {"g"}}.get(name, set())
+
+
+@pytest.mark.tex
+@needs_mpost
+def test_the_y_keeps_its_knots(tmp_path):
+    from tools.space.axes import ANCHORS, Location, params_at
+
+    def y_knots(params, d, omit=frozenset()):
+        text = driver_text(params, "overlay")
+        if omit:  # the faithful overlay, first on the search path
+            d.mkdir(parents=True)
+            for name, t in render_overlay(omit).items():
+                (d / name).write_text(t, encoding="latin-1")
+        y = chars_of(text, d)[ord("y")]
+        return [len(it.knots) for it in y.items]
+
+    locs = [Location(700, 100, s, 0) for s in (5, 6, 6.9, 6.95, 8)] + [ANCHORS["cmbx5"]]
+    shipped = [y_knots(params_at(loc), tmp_path / f"s{i}") for i, loc in enumerate(locs)]
+    assert all(k == shipped[0] for k in shipped)
+    knuth = [y_knots(params_at(locs[i]), tmp_path / f"k{i}", NO_BULB) for i in (1, 3)]
+    assert knuth[0] != knuth[1]  # Knuth's ball loses a knot at opsz 6

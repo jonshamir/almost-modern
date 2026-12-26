@@ -12,6 +12,21 @@ space; each is read only when known, so an unforced run takes Knuth's branch:
                   second `arm` call only (romand.mf:230, the beak's upward
                   extension; the first, :227, keeps Knuth's test)
 
+Two deliberate departures from Knuth's shapes go into cmbase's `bulb` macro
+(cmbase.mf:123-130), a separate step from the hooks: they change shapes, the
+hooks only select Knuth's own branches. Their register is
+tools/space/deviations.py (notes/deviations.md):
+
+    bulb-cut   where the link's inner edge misses the near-circle, cut it where
+               that edge, extended backwards from z$l along the direction it
+               starts in, meets it (the ball keeps its 3 knots)
+    bulb-nick  fill the rest of the circle and its centre, over the lens that
+               Knuth's straight chord leaves between the ball and the link
+
+`render_overlay(omit)` leaves out any of them, for a faithful comparison;
+`knuth_prelude(omit)` is the same `bulb` text for METAFONT, run after
+Knuth's own cmbase loads (tools.space.params.driver_text).
+
 Each line stays at Knuth's line number (hooks go on the line they hook, the
 header replaces Knuth's two-line notice), so a site named as `romanl.mf:38`
 is line 38 of almromanl.mf. The files are generated; rewrite them with
@@ -70,12 +85,78 @@ _BASE_TAIL = [
 ]
 
 
-def _header(knuth: str, ours: str) -> list[str]:
+# The deviations in `bulb`, by id (tools/space/deviations.py has their register).
+BULB_CUT = "bulb-cut"
+BULB_NICK = "bulb-nick"
+BULB_DEVIATIONS = (BULB_CUT, BULB_NICK)
+BULB_LINES = (123, 130)  # cmbase.mf: `def bulb` to its `enddef`
+# Knuth's lines 128-130: the ball, cut at the crossing, and the macro's end
+_KNUTH_BALL = [
+    " filldraw subpath(0,xpart(path_.r intersectiontimes path_.l)) of path_.r",
+    "  --z$$r{0,y$$r-y$r}..cycle; % bulb",
+    " enddef;",
+]
+_CUT_TIME = " alm_t_:=xpart(path_.r intersectiontimes path_.l);"
+_CUT_FALLBACK = (" if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes"
+                 " ((z$l-(x$$r-x$r,0))--z$l)); fi")  # fmt: skip
+_NICK = " filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle;"
+
+
+def _check_omit(omit: frozenset[str]) -> None:
+    unknown = set(omit) - set(BULB_DEVIATIONS)
+    if unknown:
+        raise ValueError(f"not an overlay deviation: {sorted(unknown)}")
+
+
+def bulb_lines(omit: frozenset[str] = frozenset()) -> list[str]:
+    """cmbase.mf:123-130, `def bulb` to `enddef`, with the bulb deviations
+    other than `omit`; still 8 lines, so that Knuth's line numbers hold.
+
+    bulb-cut: when `path_.l` misses `path_.r` (intersectiontimes gives -1,
+    and the ball would degenerate to a 2-knot half disc), cut where the
+    segment from z$l back along path_.l's starting direction {x$$r-x$r,0}
+    meets it. bulb-nick: one more filldraw, the rest of the circle from the
+    cut plus its centre, which overlaps the ball and the link rather than
+    abutting them (abutting pieces leave antialiasing seams)."""
+    _check_omit(omit)
+    lines = (KNUTH / "cmbase.mf").read_text(encoding="latin-1").split("\n")
+    lo, hi = BULB_LINES
+    knuth = lines[lo - 1 : hi]
+    if not knuth[0].startswith("def bulb(") or knuth[5:] != _KNUTH_BALL:
+        raise ValueError(f"cmbase.mf:{lo}-{hi} is not Knuth's bulb")
+    cut, nick = BULB_CUT not in omit, BULB_NICK not in omit
+    if not (cut or nick):
+        return knuth
+    ball = _CUT_TIME + (_CUT_FALLBACK if cut else "")
+    ball += " filldraw subpath(0,alm_t_) of path_.r"
+    ball += f" % Almost Modern: {BULB_CUT}" if cut else ""
+    end = (_NICK if nick else "") + " enddef;"
+    end += f" % Almost Modern: {BULB_NICK}" if nick else ""
+    return knuth[:5] + [ball, knuth[6], end]
+
+
+def knuth_prelude(omit: frozenset[str] = frozenset()) -> str:
+    """METAFONT code that gives Knuth's own cmbase the overlay's `bulb`: the
+    same lines, after `input cmbase`. Empty when every bulb deviation is
+    omitted."""
+    if set(BULB_DEVIATIONS) <= set(omit):
+        _check_omit(omit)
+        return ""
+    return "\n".join(bulb_lines(omit)) + "\n"
+
+
+def _header(knuth: str, ours: str, omit: frozenset[str]) -> list[str]:
     """Two lines, in place of Knuth's notice (which names his file)."""
+    changes = "pixel constants at zero, alm_* branch hooks"
+    if knuth == "cmbase.mf":  # the deviations all live in `bulb`
+        kept = [d for d in BULB_DEVIATIONS if d not in omit]
+        changes += (
+            f", deviations {', '.join(kept)} in bulb (notes/deviations.md)" if kept
+            else ", no deviations"
+        )  # fmt: skip
     return [
         f"% {ours}: GENERATED from Knuth's {knuth} by `{COMMAND}`; do not edit.",
-        "% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; "
-        f"line numbers are {knuth}'s.",
+        f"% Almost Modern overlay: {changes}; line numbers are {knuth}'s.",
     ]
 
 
@@ -86,8 +167,9 @@ def _rename(text: str) -> str:
     return re.sub(r"\bcmbase\b", "almbase", text)
 
 
-def render_overlay() -> dict[str, str]:
-    """Overlay file name -> text."""
+def render_overlay(omit: frozenset[str] = frozenset()) -> dict[str, str]:
+    """Overlay file name -> text, without the deviations in `omit`."""
+    omit = frozenset(omit)
     lines = {
         name: (KNUTH / name).read_text(encoding="latin-1").split("\n")
         for name in OVERLAY_FILES
@@ -98,12 +180,17 @@ def render_overlay() -> dict[str, str]:
         if text.count(old) != 1:
             raise ValueError(f"{name}:{line}: {old!r} not once in {text!r}")
         lines[name][line - 1] = text.replace(old, new)
+    # the deviations: a step of their own, after the hooks
+    lo, hi = BULB_LINES
+    if lines["cmbase.mf"][lo - 1 : hi] != bulb_lines(frozenset(BULB_DEVIATIONS)):
+        raise ValueError("a patch or hook touches cmbase's bulb")
+    lines["cmbase.mf"][lo - 1 : hi] = bulb_lines(omit)
     out = {}
     for knuth, ours in OVERLAY_FILES.items():
         body = lines[knuth]
         if not body[0].startswith("% THIS IS THE OFFICIAL COMPUTER MODERN SOURCE FILE"):
             raise ValueError(f"{knuth}: no notice on line 1")
-        body = _header(knuth, ours) + [_rename(t) for t in body[2:]]
+        body = _header(knuth, ours, omit) + [_rename(t) for t in body[2:]]
         if ours == "almbase.mf":
             body = body[:-1] + _BASE_TAIL if body[-1] == "" else body + _BASE_TAIL
         out[ours] = "\n".join(body)
