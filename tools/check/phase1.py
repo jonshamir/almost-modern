@@ -1,15 +1,19 @@
 """Phase 1's check: the outline engine at cmr10, cmb10, cmr5 and cmr17.
 
-Every character of each font goes into a UFO; the Phase 1 scope gets every
-check of tools.check.compare, and its structure is compared with cmr10's.
+Each font runs under MetaPost through the zero overlay (sources/overlay/:
+Knuth's parameters, the pixel constants at 0, Ruling 26). Every character goes
+into a UFO, gets every check of tools.check.compare against Knuth's own
+METAFONT output, and has its structure compared with cmr10's. There is no
+scope and there are no exceptions.
 
     python -m tools.check.phase1                    # four-font check and report
     python -m tools.check.phase1 --sweep            # also choose k and m
     python -m tools.check.phase1 --out notes/phase1-data.md --ufo-dir build/phase1
 
-It exits 1 if a glyph in scope is not ok, if a glyph's advance does not round
-to its TFM width, if a structure or direction flip remains (other than
-ALLOWED_FLIPS), or, with --sweep, if no (k, m) meets TIGHT_UNITS.
+It exits 1 if a glyph is not ok or cannot be built, if METAFONT has a code
+the MetaPost run lacks, if a glyph's advance does not round to its TFM width,
+if a structure or direction flip remains (other than ALLOWED_FLIPS), or, with
+--sweep, if no (k, m) meets TIGHT_UNITS.
 """
 
 from __future__ import annotations
@@ -29,10 +33,8 @@ from pathlib import Path
 
 import numpy as np
 
-from tools.build.glyphs import PHASE1_SCOPE
 from tools.build.ufo import write_ufo
 from tools.check.compare import (
-    LOOSE_EXCEPTIONS,
     LOOSE_UNITS,
     TIGHT_UNITS,
     GlyphCheck,
@@ -50,6 +52,7 @@ from tools.geom.engine import EngineConfig, build_outline
 from tools.geom.outline import Outline
 from tools.mfrun.run import run_mp
 from tools.mfrun.spy import Char, parse_spy
+from tools.space.params import driver_text, read_params
 
 FONTS = ["cmr10", "cmb10", "cmr5", "cmr17"]
 # cmb10's a takes another branch (a hook, 10 knots instead of 7); its second
@@ -78,24 +81,26 @@ class OutlineStats:
 @dataclass
 class FontReport:
     font: str
-    checks: dict[str, GlyphCheck]  # by cmchar name, the Phase 1 scope only
+    checks: dict[str, GlyphCheck]  # by cmchar name, every character
     # by cmchar name: (Outline.signature(), each piece's contours' reversed flags)
     signatures: dict[str, tuple]
-    zero_length: int  # in scope
-    overlapping_contours: int  # in scope
+    zero_length: int
+    overlapping_contours: int
     ufo: Path
-    points: int = 0  # in scope
+    points: int = 0  # every glyph built
     glyphs: int = 0  # written to the UFO
     points_all: int = 0  # every glyph in the UFO
     errors: dict[str, str] = field(default_factory=dict)  # build failures, by name
-    # in scope, by name: Outline.crossing_strokes where there are any
+    # by name: Outline.crossing_strokes where there are any
     crossing: dict[str, list] = field(default_factory=dict)
-    # in scope, by name, where ref_loose > LOOSE_UNITS: reference_gap_spot()
+    # by name, where ref_loose > LOOSE_UNITS: reference_gap_spot()
     gap_spots: dict[str, tuple] = field(default_factory=dict)
-    codes: dict[str, int] = field(default_factory=dict)  # in scope, by name
+    codes: dict[str, int] = field(default_factory=dict)  # by name
     # every glyph in the UFO, by name: (advance, METAFONT's TFM width), units
     widths: dict[str, tuple[float, float]] = field(default_factory=dict)
-    stats: dict[str, OutlineStats] = field(default_factory=dict)  # in scope, by name
+    stats: dict[str, OutlineStats] = field(default_factory=dict)  # by name
+    # codes METAFONT's bitmaps have and the MetaPost run did not log
+    missing: list[int] = field(default_factory=list)
 
 
 def outline_stats(out: Outline) -> OutlineStats:
@@ -154,9 +159,9 @@ def _signature(out: Outline) -> tuple:
 def flip_kinds(reports: list[FontReport]) -> dict[tuple[str, str], str]:
     """(font, name) -> "structure" or "direction", for every flip against cmr10.
 
-    Only names in PHASE1_SCOPE present in both fonts count, and ALLOWED_FLIPS
-    never do. A structure flip changes Outline.signature(), which includes
-    the source segment or knot each element follows (Element.src); a direction
+    Every name present in both fonts counts; ALLOWED_FLIPS never do. A
+    structure flip changes Outline.signature(), which includes the source
+    segment or knot each element follows (Element.src); a direction
     flip keeps it but turns some contour round relative to cmr10's.
     """
     base = next((r for r in reports if r.font == BASE_FONT), reports[0])
@@ -164,7 +169,7 @@ def flip_kinds(reports: list[FontReport]) -> dict[tuple[str, str], str]:
     for r in reports:
         if r is base:
             continue
-        for name in sorted(PHASE1_SCOPE & r.signatures.keys() & base.signatures.keys()):
+        for name in sorted(r.signatures.keys() & base.signatures.keys()):
             if (r.font, name) in ALLOWED_FLIPS:
                 continue
             ours, theirs = r.signatures[name], base.signatures[name]
@@ -181,7 +186,15 @@ def signature_flips(reports: list[FontReport]) -> list[tuple[str, str]]:
 
 
 def load_chars(font: str, tmp: Path) -> list[Char]:
-    res = run_mp(font, tmp / f"mp-{font}")
+    """`font`'s characters, run under MetaPost through the zero overlay:
+    the overlay driver of Knuth's parameters (read_params), written as
+    alm<font without cm>.mf so that no Knuth name is shadowed."""
+    outdir = tmp / f"mp-{font}"
+    outdir.mkdir(parents=True, exist_ok=True)
+    job = "alm" + font.removeprefix("cm")
+    text = driver_text(read_params(font), "overlay")
+    (outdir / f"{job}.mf").write_text(text, encoding="latin-1")
+    res = run_mp(job, outdir, search=[outdir])
     if res.errors:
         raise RuntimeError(f"{font}: MetaPost errors: {res.errors[:3]}")
     return parse_spy(res.spy.read_text())
@@ -192,23 +205,16 @@ def _workers() -> int:
 
 
 def _glyph_job(
-    args: tuple[str, Char, GFChar | None, bool, EngineConfig],
-) -> tuple[Outline | None, GlyphCheck | None, OutlineStats | None, str, tuple | None]:
-    font, ch, gf, in_scope, cfg = args
+    args: tuple[Char, GFChar | None, EngineConfig],
+) -> tuple[Outline | None, GlyphCheck, OutlineStats | None, str, tuple | None]:
+    ch, gf, cfg = args
     try:
         out = build_outline(ch, cfg)
-    except Exception as e:  # noqa: BLE001 — reported per glyph
-        error = f"{type(e).__name__}: {e}"
-        check = None
-        if in_scope:
-            nan = float("nan")
-            check = GlyphCheck(
-                ch.name, float("inf"), nan, nan, False, False, [], [], False
-            )
-        return None, check, None, error, None
-    if not in_scope:
-        return out, None, None, "", None
-    check = check_glyph(ch, out, gf, font=font)
+    except Exception as e:  # noqa: BLE001 — reported per glyph, and fails it
+        nan = float("nan")
+        check = GlyphCheck(ch.name, float("inf"), nan, nan, False, False, [], [], False)
+        return None, check, None, f"{type(e).__name__}: {e}", None
+    check = check_glyph(ch, out, gf)
     spot = None
     if gf is not None and not check.ref_loose <= LOOSE_UNITS:
         spot = reference_gap_spot(ch, out, gf)
@@ -222,14 +228,13 @@ def check_font(
     out_dir: Path,
     pool: ProcessPoolExecutor | None = None,
 ) -> FontReport:
-    """Build every character of `font`, write `out_dir/<font>.ufo`, and check
-    the Phase 1 scope against both references."""
+    """Build every character of `font` (through the overlay), write
+    `out_dir/<font>.ufo`, and check every one against both references:
+    MetaPost's paint and Knuth's pristine METAFONT bitmaps."""
     chars = load_chars(font, tmp)
     gf = reference_gf(font, tmp)
     tfm = reference_widths(font, tmp)
-    jobs = [
-        (font, ch, gf.chars.get(ch.code), ch.name in PHASE1_SCOPE, cfg) for ch in chars
-    ]
+    jobs = [(ch, gf.chars.get(ch.code), cfg) for ch in chars]
     if pool is None:
         with ProcessPoolExecutor(_workers()) as own:
             results = list(own.map(_glyph_job, jobs))
@@ -246,13 +251,11 @@ def check_font(
         if out is not None:
             outlines.append(out)
             widths[ch.name] = (out.advance, tfm.get(ch.code, float("nan")))
-            if ch.name in PHASE1_SCOPE:
-                signatures[ch.name] = _signature(out)
-                if out.crossing_strokes:
-                    crossing[ch.name] = out.crossing_strokes
-        if check is not None:
-            checks[ch.name] = check
-            codes[ch.name] = ch.code
+            signatures[ch.name] = _signature(out)
+            if out.crossing_strokes:
+                crossing[ch.name] = out.crossing_strokes
+        checks[ch.name] = check
+        codes[ch.name] = ch.code
         if stats is not None:
             per_glyph[ch.name] = stats
             zero += stats.zero_length
@@ -280,6 +283,7 @@ def check_font(
         codes=codes,
         widths=widths,
         stats=per_glyph,
+        missing=sorted(gf.chars.keys() - {ch.code for ch in chars}),
     )
 
 
@@ -300,20 +304,17 @@ def sweep_table(
     tmp: Path,
     pool: ProcessPoolExecutor | None = None,
 ) -> dict[tuple[int, int], dict[tuple[str, str], tuple[float, int]]]:
-    """(k, m) -> (font, name) -> (tight distance, points), for the scope only.
+    """(k, m) -> (font, name) -> (tight distance, points), every glyph.
 
     Only the tight reference is used: no GF, no UFO.
     """
-    scope = {
-        font: [c for c in load_chars(font, tmp) if c.name in PHASE1_SCOPE]
-        for font in fonts
-    }
+    chars = {font: load_chars(font, tmp) for font in fonts}
     keys, jobs = [], []
     for k in ks:
         for m in ms:
             cfg = EngineConfig(k=k, m=m)
             for font in fonts:
-                for ch in scope[font]:
+                for ch in chars[font]:
                     keys.append((k, m, font, ch.name))
                     jobs.append((font, ch, cfg))
     if pool is None:
@@ -339,7 +340,7 @@ def sweep_rows(
 def sweep(
     fonts: list[str], ks: list[int], ms: list[int], tmp: Path
 ) -> list[tuple[int, int, float, int]]:
-    """(k, m, worst tight distance in scope, total point count), by (k, m)."""
+    """(k, m, worst tight distance, total point count), by (k, m)."""
     return sweep_rows(sweep_table(fonts, ks, ms, tmp))
 
 
@@ -356,7 +357,9 @@ def choose_defaults(rows: list[tuple[int, int, float, int]]) -> tuple[int, int] 
 # -- report -------------------------------------------------------------------
 
 
-def _why(c: GlyphCheck) -> str:
+def _why(c: GlyphCheck, error: str = "") -> str:
+    if error:
+        return f"build failed: {error}"
     reasons = []
     if not c.tight <= TIGHT_UNITS:
         reasons.append(f"tight {c.tight:.2f}")
@@ -373,8 +376,8 @@ def _why(c: GlyphCheck) -> str:
 
 def _loose_only(c: GlyphCheck) -> bool:
     """Failing on the loose distance alone, the outline exactly as far from
-    METAFONT's bitmap as the logged paint: a reference gap that no
-    LOOSE_EXCEPTIONS entry allows (notes/phase1-floor-ceiling.md §4)."""
+    METAFONT's bitmap as the logged paint: a reference gap
+    (notes/phase1-floor-ceiling.md §4)."""
     return (
         not c.ok
         and not c.loose_ok
@@ -385,11 +388,6 @@ def _loose_only(c: GlyphCheck) -> bool:
         and not c.vanished
         and not c.unresolved
     )
-
-
-def missing_scope(rep: FontReport) -> list[str]:
-    """Names in PHASE1_SCOPE that the font has no checked glyph for."""
-    return sorted(PHASE1_SCOPE - rep.checks.keys())
 
 
 def _stat(values: list[float], f) -> str:
@@ -415,9 +413,9 @@ def sweep_markdown(
     lines = [
         "## Segment-count sweep",
         "",
-        "Tight distance only, over the scope of "
+        "Tight distance only, over every glyph of "
         + ", ".join(SWEEP_FONTS)
-        + "; points are the on- and off-curve points of their scope glyphs, all "
+        + "; points are the on- and off-curve points of those glyphs, all "
         "fonts together. Written by `--sweep` to notes/phase1-sweep.md; a run "
         "without it repeats that record.",
         "",
@@ -433,7 +431,7 @@ def sweep_markdown(
     if chosen is None:
         lines.append(
             f"No (k, m) meets the tight tolerance ({TIGHT_UNITS} units) for "
-            "every glyph in scope; the defaults are unchanged and the "
+            "every glyph; the defaults are unchanged and the "
             "tolerance is the maintainer's call (spec §4)."
         )
     else:
@@ -469,8 +467,9 @@ def report_markdown(
         "",
         f"Engine: k = {cfg.k}, m = {cfg.m}, n_cut = {cfg.n_cut}, "
         f"n_dish = {cfg.n_dish}. Tolerances: tight {TIGHT_UNITS} units, "
-        f"loose {LOOSE_UNITS} units (UPM 2000). Scope: {len(PHASE1_SCOPE)} "
-        "cmchar names (tools.build.glyphs.PHASE1_SCOPE).",
+        f"loose {LOOSE_UNITS} units (UPM 2000). Every glyph, run through the "
+        "zero overlay (sources/overlay/, Ruling 26), against Knuth's own "
+        "METAFONT output; no exceptions.",
         "",
     ]
     if sweep_rows is not None:
@@ -497,7 +496,7 @@ def report_markdown(
             "",
             "| font | ok | worst tight | median tight | worst loose | median loose "
             "| zero-length cubics | overlapping contours | concave remedies "
-            "| points (scope) | glyphs / points (UFO) |",
+            "| points (checked) | glyphs / points (UFO) |",
             "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for r in reports:
@@ -517,15 +516,18 @@ def report_markdown(
         loose_only = [(r, n, c) for r, n, c in failing if _loose_only(c)]
         lines += ["", "### Failing glyphs: tight, topology, vanished, unresolved", ""]
         lines += [
-            f"- {r.font}: Missing from the font: {', '.join(missing_scope(r))}"
+            f"- {r.font}: Missing from the font: "
+            + ", ".join(f"code {code}" for code in r.missing)
             for r in reports
-            if missing_scope(r)
+            if r.missing
         ] + [
-            f"- {r.font} {n}: {_why(c)}" for r, n, c in failing if not _loose_only(c)
+            f"- {r.font} {n}: {_why(c, r.errors.get(n, ''))}"
+            for r, n, c in failing
+            if not _loose_only(c)
         ] or ["None."]
         lines += [
             "",
-            "### Failing glyphs: loose only, not in LOOSE_EXCEPTIONS",
+            "### Failing glyphs: loose only",
             "",
             "Every other check passes. `engine = ref_loose` means the outline is as "
             "far from METAFONT's bitmap as the logged MetaPost paint it follows; "
@@ -554,7 +556,7 @@ def report_markdown(
             for r in reports
             for n, strokes in sorted(r.crossing.items())
         ] or ["None."]
-        lines += ["", "### Unresolved negative paint (scope)", ""]
+        lines += ["", "### Unresolved negative paint", ""]
         for r in reports:
             reasons = Counter(
                 reason for c in r.checks.values() for _, _, reason in c.unresolved
@@ -582,7 +584,7 @@ def report_markdown(
             for r in reports
             for n, a, w in metrics_mismatches(r)
         ] or ["No mismatches."]
-        lines += ["", "### Flips against cmr10 (scope)", ""]
+        lines += ["", "### Flips against cmr10", ""]
         allowed = [
             f"{f} {n}" for f, n in sorted(ALLOWED_FLIPS) if f in {r.font for r in reports}
         ]
@@ -599,8 +601,8 @@ def report_markdown(
             "",
             f"### Reference gaps (ref_loose > {LOOSE_UNITS})",
             "",
-            "The logged MetaPost paint against METAFONT's bitmap, in scope; each "
-            "needs a LOOSE_EXCEPTIONS entry (notes/phase1-floor-ceiling.md §4).",
+            "The logged MetaPost paint against METAFONT's bitmap; each one fails "
+            "its glyph (notes/phase1-floor-ceiling.md §4).",
             "",
         ]
         gaps = [
@@ -611,35 +613,23 @@ def report_markdown(
         ]
         if gaps:
             lines += [
-                "| font | code | glyph | ref_loose | loose | allowed |",
-                "|---|---|---|---|---|---|",
+                "| font | code | glyph | ref_loose | loose |",
+                "|---|---|---|---|---|",
             ]
             for r, n, c in gaps:
-                entry = LOOSE_EXCEPTIONS.get(r.font, {}).get(r.codes.get(n, -1))
-                allowed = f"{entry[0]:.2f}" if entry else "none: fails"
                 lines.append(
                     f"| {r.font} | {r.codes.get(n, '–')} | {n} | {c.ref_loose:.2f} "
-                    f"| {c.loose:.2f} | {allowed} |"
+                    f"| {c.loose:.2f} |"
                 )
         else:
             lines.append("None.")
-        exceptions = [
-            (f, code, allowed, why)
-            for f, table in sorted(LOOSE_EXCEPTIONS.items())
-            for code, (allowed, why) in sorted(table.items())
-        ]
-        lines += ["", "### Loose exceptions in force", ""]
-        lines += [
-            f"- {f} code {code}: allowed {allowed:.2f}; {why}"
-            for f, code, allowed, why in exceptions
-        ] or ["None."]
         lines.append("")
         lines += _per_glyph_markdown(reports)
     return "\n".join(lines)
 
 
 def _per_glyph_markdown(reports: list[FontReport]) -> list[str]:
-    """One table per font: every scope glyph, by code (spec §5, §6)."""
+    """One table per font: every checked glyph, by code (spec §5, §6)."""
     lines = [
         "## Per glyph",
         "",
@@ -753,8 +743,11 @@ def main(argv: list[str] | None = None) -> int:
             reports.append(rep)
             if bad:
                 status = 1
-            if missing_scope(rep):
-                print(f"{font}: missing {missing_scope(rep)}", file=sys.stderr)
+            if rep.errors:
+                print(f"{font}: build failures: {sorted(rep.errors)}", file=sys.stderr)
+                status = 1
+            if rep.missing:
+                print(f"{font}: codes not built: {rep.missing}", file=sys.stderr)
                 status = 1
             metrics = metrics_mismatches(rep)
             print(

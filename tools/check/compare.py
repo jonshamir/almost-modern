@@ -26,47 +26,6 @@ LOOSE_UNITS = 6.0
 TIGHT_RES = 2.0
 LOOSE_RES = 1.0
 
-# Glyphs allowed to be further than LOOSE_UNITS from METAFONT's bitmap:
-# font -> code -> (allowed units, reason). allowed = the logged paint's
-# measured distance from the GF (ref_loose, 64 chords) + TIGHT_UNITS. Each gap
-# is a literal pixel constant or a floor/ceiling worked on MetaPost's grid
-# (1 MetaPost px = 4.02 units at 10 pt, 8.03 at 5 pt), traced and patched in
-# notes/phase1-floor-ceiling.md §4. Phase 1 accepts them as documented
-# deviations; Phase 2 removes the constants and these entries (Ruling 26). Any
-# other glyph with ref_loose > LOOSE_UNITS fails.
-_R26 = "Phase 2 removes (Ruling 26)"
-LOOSE_EXCEPTIONS: dict[str, dict[int, tuple[float, str]]] = {
-    "cmr10": {
-        26: (10.0, f"romspl.mf:113 bulb +2 px; gap 8.00 at (232.5, 755.5); MetaPost px 4.02 units; {_R26}"),
-        66: (12.0, f"romanu.mf:47 middle_weight +.5 px, in the lobe wedge; gap 10.00 at (908.5, 714.5); MetaPost px 4.02 units; {_R26}"),
-        97: (10.0, f"romanl.mf:20 bulb +2 px; gap 8.00 at (232.5, 755.5); MetaPost px 4.02 units; {_R26}"),
-        99: (9.62, f"romanl.mf:94 bulb +2 px; gap 7.62 at (722.5, 767.5); MetaPost px 4.02 units; {_R26}"),
-    },
-    "cmb10": {
-        66: (12.0, f"romanu.mf:47 middle_weight +.5 px, in the lobe wedge; gap 10.00 at (953.5, 717.5); MetaPost px 4.02 units; {_R26}"),
-    },
-    "cmr5": {
-        14: (9.62, f"punct.mf:36 stem end -1 px; gap 7.62 at (385.5, 604.5); MetaPost px 8.03 units; {_R26}"),
-        15: (9.62, f"romanp.mf:112 stem end -1 px; gap 7.62 at (593.5, 604.5); MetaPost px 8.03 units; {_R26}"),
-        33: (9.62, f"punct.mf:20 stem end +1 px; gap 7.62 at (385.5, 395.5); MetaPost px 8.03 units; {_R26}"),
-        35: (8.4, f"punct.mf:58-61 +-.5 px jogs, cmbase.mf:303 2ceiling spread; gap 6.40 at (971.5, 793.5); MetaPost px 8.03 units; {_R26}"),
-        52: (9.07, f"romand.mf:121 bar +1 px; gap 7.07 at (220.5, 414.5); MetaPost px 8.03 units; {_R26}"),
-        63: (9.62, f"romanp.mf:91 stem end +1 px; gap 7.62 at (593.5, 395.5); MetaPost px 8.03 units; {_R26}"),
-        66: (26.02, f"romanu.mf:47 middle_weight +.5 px, in the lobe wedge; gap 24.02 at (1200.5, 714.5); MetaPost px 8.03 units; {_R26}"),
-        71: (9.0, f"romanu.mf:174 serif height +1 px; gap 7.00 at (1212.5, 554.5); MetaPost px 8.03 units; {_R26}"),
-        83: (10.0, f"romanu.mf:510 barb -1 px; gap 8.00 at (254.5, 454.5); MetaPost px 8.03 units; {_R26}"),
-        87: (12.0, f"romanu.mf:612 floor on MetaPost's grid; gap 10.00 at (1327.5, 1034.5); MetaPost px 8.03 units; {_R26}"),
-        91: (9.0, f"punct.mf:252 stem -1 px, :256 ceiling; gap 7.00 at (346.5, 1492.5); MetaPost px 8.03 units; {_R26}"),
-        93: (9.0, f"punct.mf:271 stem +1 px, :275 floor; gap 7.00 at (111.5, 1492.5); MetaPost px 8.03 units; {_R26}"),
-        99: (9.0, f"romanl.mf:97 terminal -.9 px; gap 7.00 at (1036.5, 268.5); MetaPost px 8.03 units; {_R26}"),
-        101: (8.32, f"romanl.mf:158 terminal -.9 px; gap 6.32 at (1041.5, 273.5); MetaPost px 8.03 units; {_R26}"),
-        102: (9.0, f"romanl.mf:187 bar end -1 px; gap 7.00 at (140.5, 853.5); MetaPost px 8.03 units; {_R26}"),
-        103: (10.0, f"romanl.mf:226 loop bottom -1 px; gap 8.00 at (587.5, -340.5); MetaPost px 8.03 units; {_R26}"),
-        105: (11.22, f"romanl.mf:306 dot top +1 px; gap 9.22 at (312.5, 1327.5); MetaPost px 8.03 units; {_R26}"),
-        106: (11.0, f"romanl.mf:331 floor .75u on MetaPost's grid; gap 9.00 at (135.5, -325.5); MetaPost px 8.03 units; {_R26}"),
-    },
-}  # fmt: skip
-
 
 def _boundary(a: np.ndarray) -> np.ndarray:
     """Set pixels with a 4-neighbour that is not set (or is off the image)."""
@@ -265,9 +224,7 @@ class GlyphCheck:
     ok: bool
 
 
-def check_glyph(
-    ch: Char, out: Outline, gf: GFChar | None, font: str | None = None
-) -> GlyphCheck:
+def check_glyph(ch: Char, out: Outline, gf: GFChar | None) -> GlyphCheck:
     """Every check on one glyph.
 
     The outline's topology must equal the logged paint's (both at TIGHT_RES)
@@ -275,9 +232,10 @@ def check_glyph(
 
     The loose distance may be LOOSE_UNITS, and `ref_loose` (the logged paint
     against the GF) may be no more either: a gap between the two references is
-    a failure until someone lists it. A glyph in LOOSE_EXCEPTIONS[font] is
-    instead allowed its entry's distance. Without `gf` both loose distances are
-    nan, only the tight topology is compared, and the glyph is not ok.
+    a failure. There are no exceptions: Phase 2 runs MetaPost with the pixel
+    constants at zero (Ruling 26), which closes every gap Phase 1 excused.
+    Without `gf` both loose distances are nan, only the tight topology is
+    compared, and the glyph is not ok.
     """
     ref, img = _tight_images(ch, out, TIGHT_RES)
     tight = boundary_distance(ref, img, TIGHT_RES)
@@ -289,12 +247,8 @@ def check_glyph(
         ref_loose = boundary_distance(mf, logged, LOOSE_RES)
         topo_ok = topo_ok and topology(img, LOOSE_RES) == topology(mf, LOOSE_RES)
     gone = vanished(ch, out)
-    entry = LOOSE_EXCEPTIONS.get(font, {}).get(ch.code)
     # nan (no GF) fails these comparisons
-    if entry is None:
-        loose_ok = bool(loose <= LOOSE_UNITS and ref_loose <= LOOSE_UNITS)
-    else:
-        loose_ok = bool(loose <= entry[0])
+    loose_ok = bool(loose <= LOOSE_UNITS and ref_loose <= LOOSE_UNITS)
     ok = bool(
         tight <= TIGHT_UNITS
         and loose_ok

@@ -1,5 +1,6 @@
 import re
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -7,8 +8,8 @@ import pytest
 from shapes import polygon_segs, rect_segs
 
 from tools.build.glyphs import PHASE1_SCOPE
-from tools.check import phase1
-from tools.check.compare import LOOSE_EXCEPTIONS, GlyphCheck
+from tools.check import compare, phase1
+from tools.check.compare import GlyphCheck
 from tools.check.make_reference import ROOT
 from tools.check.phase1 import (
     ALLOWED_FLIPS,
@@ -18,7 +19,6 @@ from tools.check.phase1 import (
     choose_defaults,
     flip_kinds,
     metrics_mismatches,
-    missing_scope,
     outline_stats,
     report_markdown,
     signature_flips,
@@ -28,6 +28,7 @@ from tools.check.phase1 import (
 from tools.geom.engine import EngineConfig
 from tools.geom.negative import cut_piece
 from tools.geom.outline import Contour, Element, Outline, Piece
+from tools.space.params import driver_text, read_params
 
 DATA = ROOT / "notes" / "phase1-data.md"
 needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
@@ -85,10 +86,12 @@ def test_signature_flips_find_structure_and_direction():
     }
 
 
-def test_signature_flips_ignore_names_out_of_scope():
+def test_signature_flips_cover_every_glyph():
+    # no scope: a glyph outside Phase 1's 91 names flips like any other
+    assert "The ligature ff" not in PHASE1_SCOPE
     r10 = fake_report("cmr10", {"The ligature ff": SIG_A})
     r17 = fake_report("cmr17", {"The ligature ff": SIG_B})
-    assert signature_flips([r10, r17]) == []
+    assert signature_flips([r10, r17]) == [("cmr17", "The ligature ff")]
 
 
 def test_signature_flips_compare_with_cmr10_wherever_it_is_listed():
@@ -223,7 +226,7 @@ def test_report_lists_loose_only_failures_and_crossing_strokes():
     rep.gap_spots = {"The letter B": (24.02, (1200.5, 714.5), "GF edge far from paint")}
     rep.crossing = {"The letter Q": [(1, [2, 6])]}
     text = report_markdown([rep])
-    loose = text.split("loose only, not in LOOSE_EXCEPTIONS")[1].split("###")[0]
+    loose = text.split("### Failing glyphs: loose only")[1].split("###")[0]
     assert "| cmr5 | The letter B | 24.02 | 24.02 | = ref_loose | (1200.5, 714.5)" in loose
     other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
     assert "The letter B" not in other
@@ -239,31 +242,53 @@ def test_loose_only_requires_engine_loose_equal_to_ref_loose():
     no_gf.ref_loose = float("nan")
     checks = {c.name: c for c in (same, differs, no_gf)}
     text = report_markdown([fake_report("cmr5", {}, checks)])
-    loose = text.split("loose only, not in LOOSE_EXCEPTIONS")[1].split("###")[0]
+    loose = text.split("### Failing glyphs: loose only")[1].split("###")[0]
     other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
     assert "The letter B" in loose and "The letter B" not in other
     for name in ("The letter c", "The letter e"):
         assert name in other and name not in loose
 
 
-def test_missing_scope_glyphs_are_listed():
-    checks = {n: _check(n) for n in sorted(PHASE1_SCOPE) if n != "The letter Q"}
-    rep = fake_report("cmr17", {}, checks)
-    assert missing_scope(rep) == ["The letter Q"]
-    text = report_markdown([rep])
-    assert "Missing from the font: The letter Q" in text
+def test_report_and_main_need_no_scope(tmp_path, monkeypatch):
+    # a font of one glyph, all ok, passes: no scope name is required
+    def one_glyph(font, cfg, tmp, out_dir, pool=None):
+        return fake_report(font, {}, {"The letter b": _check("The letter b")})
+
+    monkeypatch.setattr(phase1, "check_font", one_glyph)
+    out = tmp_path / "data.md"
+    assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 0
+    assert "Missing" not in out.read_text()
 
 
-def test_main_fails_on_a_missing_scope_glyph(tmp_path, monkeypatch):
-    checks = {n: _check(n) for n in sorted(PHASE1_SCOPE) if n != "The letter Q"}
-
+def test_main_fails_on_a_code_metafont_has_and_metapost_did_not_build(tmp_path, monkeypatch):
     def fake_check_font(font, cfg, tmp, out_dir, pool=None):
-        return fake_report(font, {}, checks)
+        rep = _all_ok(font, cfg, tmp, out_dir)
+        rep.missing = [81]
+        return rep
 
     monkeypatch.setattr(phase1, "check_font", fake_check_font)
     out = tmp_path / "data.md"
     assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 1
-    assert "Missing from the font: The letter Q" in out.read_text()
+    assert "cmr10: Missing from the font: code 81" in out.read_text()
+
+
+def test_overlay_driver_runs_for_load_chars(tmp_path, monkeypatch):
+    seen = {}
+
+    class Done(Exception):
+        pass
+
+    def fake_run_mp(job, outdir, knuth=None, overlay=None, search=None):
+        assert not job.startswith(("cm", "am"))
+        (driver,) = [d / f"{job}.mf" for d in search or [] if (d / f"{job}.mf").exists()]
+        seen["text"] = driver.read_text(encoding="latin-1")
+        raise Done
+
+    monkeypatch.setattr(phase1, "run_mp", fake_run_mp)
+    for font in ["cmr10", "cmr5"]:
+        with pytest.raises(Done):
+            phase1.load_chars(font, tmp_path)
+        assert seen["text"] == driver_text(read_params(font), "overlay")
 
 
 def test_metrics_mismatches_are_advances_that_round_off_the_tfm_width():
@@ -317,36 +342,24 @@ def test_report_has_a_per_glyph_table_per_font():
     ) in table
     row = f"| 98 | {name} | 0.50 | 1.25 | 1.00 | {signature_hash(SIG_A)} | 1 | 2 | 39 | 1111 / 1111 |"
     assert row in table
-    assert "with extras" not in table  # scope glyphs only
+    assert "with extras" not in table  # checked glyphs only
     assert "### Per glyph: cmr17" in text
 
 
-def test_report_lists_reference_gaps_with_their_exceptions():
-    b = _check("The letter B", loose=24.02)
+def test_report_lists_reference_gaps_with_no_exceptions():
+    b = _check("The letter B", ok=False, loose=24.02)
     b.ref_loose = 24.02
-    x = _check("The letter x", ok=False, loose=7.5)
-    x.ref_loose = 7.5
-    rep = fake_report("cmr5", {}, {"The letter B": b, "The letter x": x})
-    rep.codes = {"The letter B": 66, "The letter x": 120}
-    gaps = report_markdown([rep]).split("### Reference gaps")[1].split("###")[0]
-    assert "| cmr5 | 66 | The letter B | 24.02 | 24.02 | 26.02 |" in gaps
-    assert "| cmr5 | 120 | The letter x | 7.50 | 7.50 | none: fails |" in gaps
+    rep = fake_report("cmr5", {}, {"The letter B": b})
+    rep.codes = {"The letter B": 66}
+    text = report_markdown([rep])
+    gaps = text.split("### Reference gaps")[1].split("###")[0]
+    assert "| cmr5 | 66 | The letter B | 24.02 | 24.02 |" in gaps
+    assert "LOOSE_EXCEPTIONS" not in text and "exceptions in force" not in text
 
 
-def _report_gaps(text: str) -> set[tuple[str, int]]:
-    section = text.split("### Reference gaps")[1].split("###")[0]
-    rows = re.findall(r"^\| (\w+) \| (\d+) \|", section, re.M)
-    return {(font, int(code)) for font, code in rows}
-
-
-def test_loose_exceptions_are_exactly_the_reference_gaps():
-    # the gaps measured by the last four-font run (notes/phase1-data.md), plus
-    # cmr10's ae (26), which is outside the Phase 1 scope: ref_loose 8.00
-    # (notes/phase1-floor-ceiling.md §4)
-    measured = _report_gaps(DATA.read_text()) | {("cmr10", 26)}
-    listed = {(f, code) for f, table in LOOSE_EXCEPTIONS.items() for code in table}
-    assert listed == measured
-    assert len(listed) == 23
+def test_no_loose_exceptions_remain():
+    assert not hasattr(compare, "LOOSE_EXCEPTIONS")
+    assert not hasattr(phase1, "LOOSE_EXCEPTIONS")
 
 
 @tex
@@ -358,10 +371,40 @@ def test_sweep_rows_are_k_m_worst_points(tmp_path):
 
 
 @tex
-def test_cmr10_scope_passes(tmp_path):
-    rep = check_font("cmr10", EngineConfig(), tmp_path, tmp_path / "ufo")
-    bad = {n: c for n, c in rep.checks.items() if not c.ok}
+@pytest.mark.parametrize("font", FONTS)
+def test_every_glyph_passes_through_the_overlay(font, tmp_path):
+    # pixel constants at zero (Ruling 26): every glyph, no exceptions
+    rep = check_font(font, EngineConfig(), tmp_path, tmp_path / "ufo")
+    bad = {n: phase1._why(c) for n, c in rep.checks.items() if not c.ok}
     assert bad == {}
+    assert rep.errors == {} and rep.missing == []
+    assert len(rep.checks) == rep.glyphs == 128
+
+
+@tex
+def test_build_error_fails_font(tmp_path, monkeypatch, cmr10):
+    # a glyph outside Phase 1's scope that cannot be built fails the font
+    ff, b = cmr10[0o13], cmr10[ord("b")]
+    assert ff.name == "The ligature ff" and ff.name not in PHASE1_SCOPE
+    real = phase1.build_outline
+
+    def build(ch, cfg):
+        if ch.code == ff.code:
+            raise ValueError("no outline")
+        return real(ch, cfg)
+
+    monkeypatch.setattr(phase1, "load_chars", lambda font, tmp: [b, ff])
+    monkeypatch.setattr(phase1, "build_outline", build)
+    monkeypatch.setattr(phase1, "ProcessPoolExecutor", ThreadPoolExecutor)
+    rep = check_font("cmr10", EngineConfig(), tmp_path, tmp_path / "ufo")
+    assert rep.checks["The letter b"].ok and not rep.checks["The ligature ff"].ok
+    assert rep.errors == {"The ligature ff": "ValueError: no outline"}
+    out = tmp_path / "data.md"
+    args = ["--fonts", "cmr10", "--out", str(out), "--ufo-dir", str(tmp_path / "u")]
+    assert phase1.main(args) == 1
+    text = out.read_text()
+    assert "cmr10 The ligature ff: build failed: ValueError: no outline" in text
+    assert "cmr10 The ligature ff: ValueError: no outline" in text
 
 
 def _all_ok(font, cfg, tmp, out_dir, pool=None):

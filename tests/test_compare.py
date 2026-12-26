@@ -9,7 +9,6 @@ from shapes import char_of, outline_without_negatives, square_item
 
 from tools.check import compare
 from tools.check.compare import (
-    LOOSE_EXCEPTIONS,
     LOOSE_RES,
     LOOSE_UNITS,
     TIGHT_RES,
@@ -22,6 +21,7 @@ from tools.check.compare import (
 )
 from tools.check.gf import GFChar, read_gf
 from tools.check.make_reference import run_mf
+from tools.check.phase1 import load_chars
 from tools.geom.engine import build_outline
 
 tex = pytest.mark.tex
@@ -148,27 +148,25 @@ def test_an_outline_off_by_10_units_still_fails_loose():
     assert not g.loose_ok and not g.ok
 
 
-def test_a_reference_gap_on_an_unlisted_glyph_fails_loose():
+def test_a_reference_gap_fails_loose():
     ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
     # METAFONT's glyph reaches 9 units higher than the logged paint
-    g = check_glyph(ch, build_outline(ch), gf_rect(10, 20, 50, 99), font="cmr10")
+    g = check_glyph(ch, build_outline(ch), gf_rect(10, 20, 50, 99))
     assert (g.ref_loose, g.loose) == (9.0, 9.0) and not g.loose_ok and not g.ok
 
 
-def test_an_unlisted_reference_gap_fails_even_if_the_outline_is_near_the_gf():
+def test_a_reference_gap_fails_even_if_the_outline_is_near_the_gf():
     ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
     out = build_outline(char_of([square_item(10, 20, 50, "fill", y1=94)]))
     g = check_glyph(ch, out, gf_rect(10, 20, 50, 97))
     assert (g.ref_loose, g.loose) == (7.0, 3.0) and not g.loose_ok
 
 
-def test_a_listed_glyph_may_be_as_far_as_its_entry_says(monkeypatch):
-    ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
-    monkeypatch.setitem(LOOSE_EXCEPTIONS, "test", {ch.code: (9.0, "test")})
-    out = build_outline(ch)
-    assert check_glyph(ch, out, gf_rect(10, 20, 50, 99), font="test").ok
-    assert not check_glyph(ch, out, gf_rect(10, 20, 50, 100), font="test").loose_ok
-    assert not check_glyph(ch, out, gf_rect(10, 20, 50, 99), font="other").loose_ok
+def test_no_glyph_is_excepted():
+    # Ruling 26: the pixel constants are gone, and with them every exception
+    assert not hasattr(compare, "LOOSE_EXCEPTIONS")
+    with pytest.raises(TypeError):
+        check_glyph(char_of([]), None, None, font="cmr10")
 
 
 def test_a_vanished_feature_alone_is_not_ok(monkeypatch):
@@ -188,14 +186,18 @@ def test_an_empty_gf_character_is_not_excused_by_its_infinite_gap():
 
 
 @tex
-def test_check_glyph_cmr10_B_passes_only_by_its_exception(cmr10, cmr10_gf):
-    ch = cmr10[ord("B")]
-    out, gf = build_outline(ch), cmr10_gf.chars[ord("B")]
-    g = check_glyph(ch, out, gf, font="cmr10")
-    assert g.ref_loose > LOOSE_UNITS and g.loose > LOOSE_UNITS
-    assert g.loose_ok and g.ok
-    unlisted = check_glyph(ch, out, gf)
-    assert not unlisted.loose_ok and not unlisted.ok
+def test_cmr10_B_fails_from_knuths_driver_and_passes_through_the_overlay(
+    cmr10, cmr10_gf, tmp_path
+):
+    # romanu.mf:47's +.5 px leaves Knuth's B 10 units from METAFONT's;
+    # the overlay's zero closes the gap
+    gf = cmr10_gf.chars[ord("B")]
+    knuth = cmr10[ord("B")]
+    g = check_glyph(knuth, build_outline(knuth), gf)
+    assert g.ref_loose > LOOSE_UNITS and not g.loose_ok and not g.ok
+    ours = {c.code: c for c in load_chars("cmr10", tmp_path)}[ord("B")]
+    g = check_glyph(ours, build_outline(ours), gf)
+    assert g.ref_loose <= LOOSE_UNITS and g.loose <= LOOSE_UNITS and g.ok
 
 
 @tex
