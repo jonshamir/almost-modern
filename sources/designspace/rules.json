@@ -1,0 +1,43 @@
+{
+  "_generated_by": "python -m tools.space.branches",
+  "a": {
+    "hook": "alm_a_foot",
+    "default": 0,
+    "boxes": [
+      {
+        "lo": {
+          "wght": 587.5,
+          "wdth": 90.0,
+          "opsz": 5.0,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800.0,
+          "wdth": 125.0,
+          "opsz": 18.96,
+          "slnt": 0
+        }
+      }
+    ]
+  },
+  "seven": {
+    "hook": "alm_arm_flip",
+    "default": 0,
+    "boxes": [
+      {
+        "lo": {
+          "wght": 300.0,
+          "wdth": 111.25,
+          "opsz": 5.0,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800.0,
+          "wdth": 125.0,
+          "opsz": 7.75,
+          "slnt": 0
+        }
+      }
+    ]
+  }
+}

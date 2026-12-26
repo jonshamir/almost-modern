@@ -6,7 +6,8 @@ venv/
 *.egg-info/
 
 # Build output
-sources/designspace/
+sources/designspace/*
+!sources/designspace/rules.json
 /build/
 *.log
 *.mpx
