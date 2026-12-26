@@ -1,0 +1,77 @@
+"""The register of departures from Knuth's shapes (tools/space/deviations.py)."""
+
+import numpy as np
+import pytest
+
+from tools.check.make_reference import ROOT
+from tools.geom.outline import Contour, Element, Outline, Piece
+from tools.mfrun.spy import Char, Item
+from tools.space import deviations as dv
+from tools.space.axes import ANCHORS
+from tools.space.generate import DEVIATIONS
+
+
+def test_register_entries():
+    ids = [d.id for d in dv.REGISTER]
+    assert ids == ["pixel-constants-zero", "hairline-floor", "bulb-cut", "bulb-nick"]
+    assert set(dv.MEASURED) == DEVIATIONS  # every omittable deviation is measured
+    for d in dv.REGISTER:
+        assert d.title and d.change and d.reason and d.decided and d.code
+        for path in d.evidence:
+            assert (ROOT / path).exists(), path
+    floor = next(d for d in dv.REGISTER if d.id == "hairline-floor")
+    assert "hair#" in floor.change and "cap_hair#" in floor.change
+    assert "not" in dv.NOT_DEVIATIONS
+
+
+def test_locations():
+    locs = dv.locations()
+    assert len(locs) == 21 + 8 + 1 + 1
+    assert [n for n, _ in locs[:21]] == list(ANCHORS)
+    assert len({loc for _, loc in locs}) == len(locs)
+
+
+def test_omit_for_applies_one_alone():
+    assert dv.omit_for(dv.ALL) == frozenset()
+    assert dv.omit_for("bulb-nick") == DEVIATIONS - {"bulb-nick"}
+
+
+def _item(knots, op="fill"):
+    return Item("fill", 1, True, [((x, y), (x, y), (x, y)) for x, y in knots], op=op)
+
+
+def _char(items):
+    return Char(1, 0.5, 0.7, 0, 0, 100.0, pt=10.0, design_size=10.0, items=items)
+
+
+def test_changed_window_ignores_order_and_finds_the_new_item():
+    a = _char([_item([(0, 0), (10, 0), (10, 10)]), _item([(20, 20), (30, 20), (30, 30)])])
+    b = _char([_item([(40, 40), (50, 40), (50, 50)]), *a.items])
+    assert dv.changed_window(a, _char(list(reversed(a.items)))) is None
+    k = 2000 / 100  # units per pixel: 10 pt at 10 px/pt is 100 px per em
+    assert dv.changed_window(a, b) == (40 * k, 40 * k, 50 * k, 50 * k)
+
+
+def _square(x0, y0, x1, y1):
+    pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    segs = [np.array([p, p, q, q], float) for p, q in zip(pts, pts[1:] + pts[:1])]
+    el = Element("seg", 0, np.array(segs))
+    return Outline(0, "", 0.0, [Piece(0, "fill", [Contour([el])])])
+
+
+def test_compare_counts_ink_in_units():
+    a, b = _square(0, 0, 100, 100), _square(0, 0, 100, 120)
+    added, removed, dist, *_ = dv.compare(a, b, (0, 0, 100, 120))
+    assert added == pytest.approx(2000, rel=0.01)
+    assert removed == 0
+    assert dist == pytest.approx(20, abs=0.5)
+
+
+def test_markdown_lists_effects(tmp_path):
+    e = dv.Effect("bulb-nick", "cmb10", ord("y"), "The letter y", 33.0, 0.0, 3.5, (3,), (3, 3))
+    m = dv.Measurement([e], {}, {"knuth": {121: {(3,)}}, dv.ALL: {121: {(3, 3)}}}, {121: "The letter y"})
+    text = dv.markdown(m, {})
+    assert "## `bulb-nick`" in text and "| cmb10 | 1 | 33.0 | 0.0 | 3.5 | `y` |" in text
+    assert "anchors changed: cmb10" in text
+    for d in dv.REGISTER:
+        assert f"`{d.id}`" in text
