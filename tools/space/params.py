@@ -104,7 +104,7 @@ def driver_text(
     base_file, target = BASES[base]
     lines = [
         f"if unknown {base_file}: input {base_file} fi",
-        f'font_identifier:="ALM"; font_size {p.design_size:g}pt#;',
+        f'font_identifier:="ALM"; font_size {p.design_size:.10g}pt#;',
     ]
     for name, value in p.values.items():
         if name.endswith("#"):

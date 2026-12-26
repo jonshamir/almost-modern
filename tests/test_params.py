@@ -109,3 +109,9 @@ def test_knuth_driver_reproduces_font(tmp_path, font):
     ]
     assert differ == []
     assert tfm_widths(ours.tfm) == tfm_widths(theirs.tfm)
+
+
+def test_driver_text_interpolated_design_size():
+    size = 41 / 3
+    line = driver_text(Params({"u#": 0.05}, size), "knuth").splitlines()[1]
+    assert line == 'font_identifier:="ALM"; font_size 13.66666667pt#;'
