@@ -259,6 +259,75 @@ def y_cut() -> Path:
     return path
 
 
+# the proposed fix: where the stroke's inner edge misses the circle, extend the
+# edge backwards along the direction it starts in and cut where that meets it
+_KNUTH_CUT = """ filldraw subpath(0,xpart(path_.r intersectiontimes path_.l)) of path_.r
+  --z$$r{0,y$$r-y$r}..cycle; % bulb"""
+_PATCHED_CUT = """ alm_t_:=xpart(path_.r intersectiontimes path_.l);
+ if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes
+  ((z$l-(x$$r-x$r,0))--z$l)); fi
+ filldraw subpath(0,alm_t_) of path_.r
+  --z$$r{0,y$$r-y$r}..cycle; % bulb"""
+
+
+def patched_y(loc: Location):
+    """The y at `loc` with the bulb fix (a throwaway run, not cached)."""
+    from tools.mfrun.run import OVERLAY
+    from tools.mfrun.spy import parse_spy
+
+    d = Path(tempfile.mkdtemp())
+    base = (OVERLAY / "almbase.mf").read_text()
+    assert _KNUTH_CUT in base
+    (d / "almbase.mf").write_text(base.replace(_KNUTH_CUT, _PATCHED_CUT))
+    (d / "almpatch.mf").write_text(driver_text(params_at(loc), "overlay"))
+    res = run_mp("almpatch", d, search=[d])
+    assert not res.errors, res.errors[:1]
+    return {c.code: c for c in parse_spy(res.spy.read_text())}[ord("y")]
+
+
+def y_patch() -> Path:
+    sizes = [5, 6, 6.5, 6.9, 6.95, 7, 8]
+    knuth = [chars_at(Location(700, 100, s, 0))[ord("y")] for s in sizes]
+    fixed = [patched_y(Location(700, 100, s, 0)) for s in sizes]
+    a, b = knuth[0], knuth[-1]
+    bulb = next(i for i, (x, y) in enumerate(zip(a.items, b.items))
+                if len(x.knots) != len(y.knots))  # fmt: skip
+    rows = [("Knuth's code (now)", knuth), ("with the fix", fixed)]
+    fig, axes = plt.subplots(4, len(sizes), figsize=(2.9 * len(sizes), 12.5))
+    for r, (name, chars) in enumerate(rows):
+        for j, (s, ch) in enumerate(zip(sizes, chars)):
+            out = build_outline(ch)
+            it = ch.items[bulb]
+            segs = knots_to_segs(it.knots, it.cyclic, units_per_px(ch))
+            pts = np.array([sg[0] for sg in segs])
+            for row, zoom in ((2 * r, False), (2 * r + 1, True)):
+                ax = axes[row][j]
+                ax.set_aspect("equal")
+                ax.set_xticks([])
+                ax.set_yticks([])
+                _fill(ax, [out.polygons(48)], colour="#bdbdbd" if zoom else "black")
+                if zoom:
+                    cb = _bez(segs)
+                    ax.plot(cb[:, 0], cb[:, 1], color="#c0392b", lw=1.6)
+                    ax.plot(pts[:, 0], pts[:, 1], "o", color="#c0392b", ms=6)
+                    cx, cy = np.vstack([cb, pts]).mean(axis=0)
+                    rad = np.ptp(cb, axis=0).max() * 0.85
+                    ax.set_xlim(cx - rad, cx + rad)
+                    ax.set_ylim(cy - rad, cy + rad)
+                    ax.set_title(f"{len(it.knots)} knots", fontsize=11, color="#c0392b")
+                else:
+                    ax.set_xlim(-60, out.advance + 60)
+                    ax.set_ylim(-620, 1100)
+                    ax.set_title(f"{name}\nopsz {s:g}", fontsize=11)
+    fig.suptitle("The y at wght 700 (wdth 100), Knuth's code against the fix. "
+                 "Red: the bulb's own outline and its knots", fontsize=13)  # fmt: skip
+    fig.tight_layout()
+    path = OUT / "y-patch.png"
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return path
+
+
 def _item_knots(ch):
     scale = units_per_px(ch)
     return [
@@ -326,6 +395,9 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     if sys.argv[1:] == ["clamp"]:
         print(clamp_option())
+        return 0
+    if sys.argv[1:] == ["patch"]:
+        print(y_patch())
         return 0
     if sys.argv[1:] == ["cut"]:
         print(y_cut())
