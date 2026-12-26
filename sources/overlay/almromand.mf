@@ -224,10 +224,10 @@ if top_hair<tiny.breadth: top_hair:=tiny.breadth; fi
 pickup crisp.nib; pos2(arm_thickness,90); pos1(hair,180);
 top y2r=h; rt x2=hround(w-.75u+top_shift);
 lft x1r=hround(.75u+.5top_shift); y1=good.y(y2l-beak/2)-eps;
-alm_seven_:=1; arm(2,1,a,.3beak_darkness,-beak_jut);  % arm and beak
+arm(2,1,a,.3beak_darkness,-beak_jut);  % arm and beak
 pos3(hair,180); y3=good.y(y2r+beak/6)+eps; z3r=whatever[z1r,z.a0];
 penpos2'(eps,-90); z2'=z2r;
-arm(2',3,b,beak_darkness,x3r-x.a0); alm_seven_:=0;  % upward extension of beak
+alm_seven_:=1; arm(2',3,b,beak_darkness,x3r-x.a0); alm_seven_:=0;  % upward extension of beak
 pickup tiny.nib; pos4(top_hair,0); pos6(bot_width,0);
 bot y4=max(h-arm_thickness,h-slab,bot y2l); rt x4r=crisp.rt x2;
 lft x6l=hround(3.5u+top_shift-.5bot_width);

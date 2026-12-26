@@ -65,9 +65,8 @@ def test_hooks_are_in_place():
     a = files["almromanl.mf"].split("\n")[37]
     assert "if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:" in a
     seven = files["almromand.mf"].split("\n")
-    assert seven[226].lstrip().startswith("alm_seven_:=1; arm(2,1,a,")
-    assert "arm(2',3,b,beak_darkness,x3r-x.a0); alm_seven_:=0;" in seven[229]
-    assert "alm_seven_" not in "".join(seven[:226] + seven[230:])
+    assert "alm_seven_:=1; arm(2',3,b,beak_darkness,x3r-x.a0); alm_seven_:=0;" in seven[229]
+    assert "alm_seven_" not in "".join(seven[:229] + seven[230:])
     base = files["almbase.mf"].split("\n")
     assert base[5].startswith("almbase:=1; alm_seven_:=0;")
     assert base[109].lstrip().startswith(
@@ -105,6 +104,7 @@ def test_forcing_arm_flip_touches_only_seven(tmp_path):
     p = read_params("cmr10")
     a = chars_of(driver_text(p, "overlay", {"alm_arm_flip": 0}), tmp_path / "a")
     b = chars_of(driver_text(p, "overlay", {"alm_arm_flip": 1}), tmp_path / "b")
+    assert a.keys() == b.keys()
     changed = {c for c in a if a[c] != b[c] and _signature(a[c]) != _signature(b[c])}
     assert changed == {ord("7")}
 
@@ -115,5 +115,17 @@ def test_forcing_a_foot_touches_only_a(tmp_path):
     p = read_params("cmr10")
     a = chars_of(driver_text(p, "overlay", {"alm_a_foot": 0}), tmp_path / "a")
     b = chars_of(driver_text(p, "overlay", {"alm_a_foot": 1}), tmp_path / "b")
+    assert a.keys() == b.keys()
     changed = {c for c in a if a[c] != b[c] and _signature(a[c]) != _signature(b[c])}
     assert changed == {ord("a")}
+
+
+@pytest.mark.tex
+@needs_mpost
+@pytest.mark.parametrize("font, knuth_side", [("cmr10", 0), ("cmbx5", 1)])
+def test_arm_flip_on_knuths_side_gives_knuths_seven(tmp_path, font, knuth_side):
+    # Knuth's test at romand.mf:230 is false at cmr10 and true at cmbx5
+    p = read_params(font)
+    ours = chars_of(driver_text(p, "overlay", {"alm_arm_flip": knuth_side}), tmp_path / "o")
+    knuth = chars_of(driver_text(p, "knuth"), tmp_path / "k")
+    assert _signature(ours[ord("7")]) == _signature(knuth[ord("7")])

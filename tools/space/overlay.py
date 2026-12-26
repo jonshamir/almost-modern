@@ -8,8 +8,9 @@ so on. Two hooks force the construction branches that flip inside the design
 space; each is read only when known, so an unforced run takes Knuth's branch:
 
     alm_a_foot    1 = the a's foot, 0 = its hook (the test at romanl.mf:38)
-    alm_arm_flip  1/0 for the test at cmbase.mf:110 in `arm`, for the 7's two
-                  `arm` calls only (romand.mf:227 and :230)
+    alm_arm_flip  1/0 for the test at cmbase.mf:110 in `arm`, for the 7's
+                  second `arm` call only (romand.mf:230, the beak's upward
+                  extension; the first, :227, keeps Knuth's test)
 
 Each line stays at Knuth's line number (hooks go on the line they hook, the
 header replaces Knuth's two-line notice), so a site named as `romanl.mf:38`
@@ -43,7 +44,10 @@ OVERLAY_FILES: dict[str, str] = {
 # (Knuth file, line, old, new): the branch hooks.
 _A_TEST = "if hair#+.5stem#>1.5u#:"
 _ARM_TEST = "if (y$$>y$) <> (ypart precontrol 1 of p_ > ypart postcontrol 1 of p_):"
-_SEVEN_ARMS = ("arm(2,1,a,.3beak_darkness,-beak_jut);", "arm(2',3,b,beak_darkness,x3r-x.a0);")
+# Only the beak's upward extension: Knuth's tests for the 7's two arms are
+# (romand.mf:227, :230) = (F, F) at cmr5, cmr10, cmb10, cmbx12 and (F, T) at
+# cmbx5 and cmbx7, so the first arm keeps Knuth's own test.
+_SEVEN_ARM = "arm(2',3,b,beak_darkness,x3r-x.a0);"
 HOOKS: list[tuple[str, int, str, str]] = [
     ("romanl.mf", 38, _A_TEST,
      "if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:"),
@@ -51,8 +55,7 @@ HOOKS: list[tuple[str, int, str, str]] = [
     ("cmbase.mf", 110, _ARM_TEST,
      "if if (known alm_arm_flip) and (alm_seven_=1): alm_arm_flip>0 else: "
      + _ARM_TEST.removeprefix("if ").removesuffix(":") + " fi:"),
-    ("romand.mf", 227, _SEVEN_ARMS[0], "alm_seven_:=1; " + _SEVEN_ARMS[0]),
-    ("romand.mf", 230, _SEVEN_ARMS[1], _SEVEN_ARMS[1] + " alm_seven_:=0;"),
+    ("romand.mf", 230, _SEVEN_ARM, "alm_seven_:=1; " + _SEVEN_ARM + " alm_seven_:=0;"),
 ]  # fmt: skip
 
 # almspy.mp loads cmbase and then hooks its cmchar and font_setup; almbase,
