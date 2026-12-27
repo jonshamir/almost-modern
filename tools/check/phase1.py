@@ -4,9 +4,15 @@ Each font runs under MetaPost through the zero overlay (sources/overlay/:
 Knuth's parameters, the pixel constants at 0, Ruling 26). Every character goes
 into a UFO, gets every check of tools.check.compare against METAFONT running
 the shipped design (Knuth's sources with the registered bulb deviations,
-notes/deviations.md; tools.space.generate.reference_of, cached), and has its
-structure compared with cmr10's. There is no
+notes/deviations.md; tools.space.generate.reference_of, cached). There is no
 scope and there are no exceptions.
+
+Compatibility is checked across the fonts, cmr10 always among them and
+first (planned_compatibility): each font is a master (tools.space.masters)
+with both sides of the a/7 switch, each of cmr10's glyphs is planned across
+the fonts that have it, matched by name (plan_chars, font_plan's work; a and
+a.alt, seven and seven.alt each on their own side), built with its plan in
+every font, and compared with cmr10's. The exactness checks build each glyph alone, without a plan.
 
     python -m tools.check.phase1                    # four-font check and report
     python -m tools.check.phase1 --sweep            # also choose k and m
@@ -14,7 +20,8 @@ scope and there are no exceptions.
 
 It exits 1 if a glyph is not ok or cannot be built, if METAFONT has a code
 the MetaPost run lacks, if a glyph's advance does not round to its TFM width,
-if a structure or direction flip remains (other than ALLOWED_FLIPS), or, with
+if a glyph cannot be planned across the fonts or a planned build differs
+from cmr10's (structure, direction or lines), or, with
 --sweep, if no (k, m) meets TIGHT_UNITS.
 """
 
@@ -52,21 +59,14 @@ from tools.geom.engine import EngineConfig, build_outline
 from tools.geom.outline import Outline
 from tools.mfrun.run import run_mp
 from tools.mfrun.spy import Char, parse_spy
+from tools.space.axes import ANCHORS
 from tools.space.generate import reference_of
+from tools.space.masters import Master, compat_signature, master_glyphs, plan_chars, sides
 from tools.space.params import driver_text, read_params
+from tools.space.pool import run_parallel
 
 FONTS = ["cmr10", "cmb10", "cmr5", "cmr17"]
-# cmb10's a takes another branch (a hook, 10 knots instead of 7); its second
-# construction arrives in Phase 2. cmb10's fl and ffl: a knot snap at a cut
-# crossing (notes/phase1-carryover.md §4; the erase that cuts the f ends just
-# before knot 0, leaving a join cmr10 lacks), to be made compatible by the
-# Phase 2 structure plan. ALLOWED_FLIPS is deleted once masters are planned.
-ALLOWED_FLIPS = {
-    ("cmb10", "The letter a"),
-    ("cmb10", "The ligature fl"),
-    ("cmb10", "The ligature ffl"),
-}
-BASE_FONT = "cmr10"
+BASE_FONT = "cmr10"  # the default master: every compatibility check plans with it
 
 SWEEP_FONTS = FONTS  # Ruling 21
 SWEEP_KS = [1, 2, 3, 4]
@@ -90,7 +90,8 @@ class OutlineStats:
 class FontReport:
     font: str
     checks: dict[str, GlyphCheck]  # by cmchar name, every character
-    # by cmchar name: (Outline.signature(), each piece's contours' reversed flags)
+    # by cmchar name, the glyph built alone (no plan): (Outline.signature(),
+    # each piece's contours' reversed flags)
     signatures: dict[str, tuple]
     zero_length: int
     overlapping_contours: int
@@ -151,8 +152,8 @@ def metrics_mismatches(rep: FontReport) -> list[tuple[str, int, int]]:
 
 def signature_hash(signature: tuple) -> str:
     """8 hex digits of a stored signature (FontReport.signatures: structure,
-    with each element's src, and direction): equal hashes in two fonts mean
-    no flip between them."""
+    with each element's src, and direction, of the glyph built alone): equal
+    hashes in two fonts mean the same structure without a plan."""
     text = json.dumps(signature, default=lambda v: v.item())  # numpy scalars
     return hashlib.sha1(text.encode()).hexdigest()[:8]
 
@@ -164,43 +165,70 @@ def _signature(out: Outline) -> tuple:
     )
 
 
-def flip_kinds(reports: list[FontReport]) -> dict[tuple[str, str], str]:
-    """(font, name) -> "structure" or "direction", for every flip against cmr10.
+@dataclass
+class Compatibility:
+    """Every glyph planned across the fonts and built with its plan."""
 
-    Every name present in both fonts counts; ALLOWED_FLIPS never do. A
-    structure flip changes Outline.signature(), which includes the source
-    segment or knot each element follows (Element.src); a direction
-    flip keeps it but turns some contour round relative to cmr10's.
+    fonts: list[str]  # the masters, BASE_FONT first
+    # font -> glyph name (a.alt, seven.alt too) -> masters.compat_signature()
+    # of the planned build
+    signatures: dict[str, dict[str, tuple]] = field(default_factory=dict)
+    plan_errors: dict[str, str] = field(default_factory=dict)  # by glyph name
+    build_errors: dict[tuple[str, str], str] = field(default_factory=dict)  # (font, glyph)
+    # (font, glyph) for glyphs cmr10 lacks: not compared
+    not_in_base: list[tuple[str, str]] = field(default_factory=list)
+    # glyph name -> the fonts it was planned across (those that have it)
+    fonts_of: dict[str, list[str]] = field(default_factory=dict)
+
+    def missing_from(self) -> list[tuple[str, str]]:
+        """(font, glyph) for cmr10's glyphs a font lacks: planned without it."""
+        return sorted((f, n) for n, fs in self.fonts_of.items() for f in self.fonts if f not in fs)
+
+
+def flip_kinds(signatures: dict[str, dict[str, tuple]]) -> dict[tuple[str, str], str]:
+    """(font, glyph) -> "structure", "direction" or "lines", for every planned
+    build that differs from cmr10's (the first font if cmr10 is absent).
+
+    `signatures` is Compatibility.signatures. A structure flip changes
+    Outline.signature(), which includes the source segment or knot each
+    element follows (Element.src); a direction flip keeps it but turns some
+    contour round relative to cmr10's; a lines flip writes other elements
+    as lines.
     """
-    base = next((r for r in reports if r.font == BASE_FONT), reports[0])
+    if not signatures:
+        return {}
+    base_font = BASE_FONT if BASE_FONT in signatures else next(iter(signatures))
+    base = signatures[base_font]
     flips: dict[tuple[str, str], str] = {}
-    for r in reports:
-        if r is base:
+    for font, sigs in signatures.items():
+        if font == base_font:
             continue
-        for name in sorted(r.signatures.keys() & base.signatures.keys()):
-            if (r.font, name) in ALLOWED_FLIPS:
-                continue
-            ours, theirs = r.signatures[name], base.signatures[name]
+        for name in sorted(sigs.keys() & base.keys()):
+            ours, theirs = sigs[name], base[name]
             if ours[0] != theirs[0]:
-                flips[(r.font, name)] = "structure"
+                flips[(font, name)] = "structure"
+            elif ours[1] != theirs[1]:
+                flips[(font, name)] = "direction"
             elif ours != theirs:
-                flips[(r.font, name)] = "direction"
+                flips[(font, name)] = "lines"
     return flips
 
 
-def signature_flips(reports: list[FontReport]) -> list[tuple[str, str]]:
-    """(font, name) pairs whose structure or direction differs from cmr10's."""
-    return list(flip_kinds(reports))
+def signature_flips(signatures: dict[str, dict[str, tuple]]) -> list[tuple[str, str]]:
+    """(font, glyph) pairs whose planned build differs from cmr10's."""
+    return list(flip_kinds(signatures))
 
 
-def load_chars(font: str, tmp: Path) -> list[Char]:
+def load_chars(font: str, tmp: Path, forced: dict[str, int] | None = None) -> list[Char]:
     """`font`'s characters, run under MetaPost through the zero overlay:
     the overlay driver of Knuth's parameters (read_params), written as
-    alm<font without cm>.mf so that no Knuth name is shadowed."""
-    outdir = tmp / f"mp-{font}"
+    alm<font without cm>.mf so that no Knuth name is shadowed. `forced`
+    sets the overlay's branch hooks (default: Knuth's own tests)."""
+    tag = "".join(f"-{h}{v}" for h, v in sorted((forced or {}).items()))
+    outdir = tmp / f"mp-{font}{tag}"
     outdir.mkdir(parents=True, exist_ok=True)
     job = "alm" + font.removeprefix("cm")
-    text = driver_text(read_params(font), "overlay")
+    text = driver_text(read_params(font), "overlay", forced)
     (outdir / f"{job}.mf").write_text(text, encoding="latin-1")
     res = run_mp(job, outdir, search=[outdir])
     if res.errors:
@@ -217,6 +245,55 @@ def shipped_reference(font: str) -> tuple[GFFont, dict[int, float]]:
 
 def _workers() -> int:
     return os.cpu_count() or 1
+
+
+def font_masters(fonts: list[str], tmp: Path) -> list[Master]:
+    """`fonts` as masters, BASE_FONT first (added if missing): each font's
+    characters through load_chars with the hooks on each side, every run at
+    once in the pool."""
+    order = [BASE_FONT, *(f for f in dict.fromkeys(fonts) if f != BASE_FONT)]
+    jobs = [(load_chars, (f, tmp, sides(alt)), {}) for f in order for alt in (False, True)]
+    results = run_parallel(jobs, quiet=True)
+    failed = [r.error for r in results if not r.ok]
+    if failed:
+        raise RuntimeError(failed[0])
+    runs = [{ch.code: ch for ch in r.value} for r in results]
+    return [Master(ANCHORS[f], runs[2 * i], runs[2 * i + 1]) for i, f in enumerate(order)]
+
+
+def _planned_job(ch: Char, plan) -> tuple:
+    return compat_signature(build_outline(ch, plan=plan))
+
+
+def planned_compatibility(fonts: list[str], tmp: Path) -> Compatibility:
+    """Every glyph planned across `fonts` (with cmr10, first) and built with
+    its plan in each; the planned builds' signatures, and what could not be
+    planned or built."""
+    order = [BASE_FONT, *(f for f in dict.fromkeys(fonts) if f != BASE_FONT)]
+    glyphs = [master_glyphs(m) for m in font_masters(order, tmp)]
+    # each of cmr10's glyphs across the fonts that have it (cmr5, ligs = 1,
+    # has arrows and other characters where the others have ligatures)
+    fonts_of = {n: [f for f, g in zip(order, glyphs) if n in g] for n in glyphs[0]}
+    compat = Compatibility(order, {f: {} for f in order}, fonts_of=fonts_of)
+    by_name = {n: [g[n] for g in glyphs if n in g] for n in glyphs[0]}
+    compat.not_in_base = sorted(
+        (f, n) for f, g in zip(order[1:], glyphs[1:]) for n in g.keys() - glyphs[0].keys()
+    )
+    plans = plan_chars(by_name)
+    jobs, keys = [], []
+    for name, plan in plans.items():
+        if isinstance(plan, str):
+            compat.plan_errors[name] = plan
+            continue
+        for font, ch in zip(fonts_of[name], by_name[name]):
+            jobs.append((_planned_job, (ch, plan), {}))
+            keys.append((font, name))
+    for (font, name), r in zip(keys, run_parallel(jobs, quiet=True)):
+        if r.ok:
+            compat.signatures[font][name] = r.value
+        else:
+            compat.build_errors[(font, name)] = r.error
+    return compat
 
 
 def _glyph_job(
@@ -469,11 +546,12 @@ def report_markdown(
     sweep_failures: dict[tuple[int, int], list[tuple[str, str, float]]] | None = None,
     cfg: EngineConfig | None = None,
     sweep_text: str | None = None,
+    compat: Compatibility | None = None,
 ) -> str:
     """The report. The sweep comes from `sweep_rows` (and `chosen`,
-    `sweep_failures`), else from `sweep_text`, a recorded sweep section."""
+    `sweep_failures`), else from `sweep_text`, a recorded sweep section;
+    the compatibility section from `compat` (planned_compatibility)."""
     cfg = cfg or EngineConfig()
-    kinds = flip_kinds(reports) if reports else {}
     lines = [
         "# Phase 1 data: the outline engine at four fonts",
         "",
@@ -599,15 +677,7 @@ def report_markdown(
             for r in reports
             for n, a, w in metrics_mismatches(r)
         ] or ["No mismatches."]
-        lines += ["", "### Flips against cmr10", ""]
-        allowed = [
-            f"{f} {n}" for f, n in sorted(ALLOWED_FLIPS) if f in {r.font for r in reports}
-        ]
-        lines.append(f"Allowed: {', '.join(allowed) or 'none'}.")
-        lines.append("")
-        lines += [f"- {f} {n}: {kind}" for (f, n), kind in kinds.items()] or [
-            "No other flips."
-        ]
+        lines += ["", *compatibility_markdown(compat)]
         build_errors = [(r.font, n, e) for r in reports for n, e in sorted(r.errors.items())]
         if build_errors:
             lines += ["", "### Build failures", ""]
@@ -643,6 +713,59 @@ def report_markdown(
     return "\n".join(lines)
 
 
+def compatibility_markdown(compat: Compatibility | None) -> list[str]:
+    """The compatibility section: what could not be planned or built with
+    its plan, and the planned builds that differ from cmr10's."""
+    lines = ["### Compatibility: planned against cmr10", ""]
+    if compat is None:
+        return lines + ["Not checked."]
+    lines += [
+        f"Masters: {', '.join(compat.fonts)}, each with both sides of the a/7 "
+        "switch (a.alt, seven.alt). Each of cmr10's glyphs is planned across "
+        "the fonts that have it (tools.space.masters.plan_chars) and built "
+        "with its plan in each.",
+        "",
+    ]
+    problems = [f"- {n}: cannot be planned: {e}" for n, e in sorted(compat.plan_errors.items())]
+    problems += [
+        f"- {f} {n}: planned build failed: {e}" for (f, n), e in sorted(compat.build_errors.items())
+    ]
+    problems += [f"- {f} {n}: {kind} flip" for (f, n), kind in flip_kinds(compat.signatures).items()]
+    built = compat.signatures.get(compat.fonts[0], {})
+    n = len(compat.fonts)
+    fewer = {g: fs for g, fs in compat.fonts_of.items() if len(fs) < n}
+    lines.append(
+        f"Planned and built: {len(built)} glyphs, {len(built.keys() - fewer.keys())} "
+        f"of them across all {n} fonts."
+    )
+    lines.append("")
+    if fewer:
+        lines.append(f"Planned across fewer than {n} fonts:")
+        lines.append("")
+        lines += [f"- {g}: {len(fs)} of {n} ({', '.join(fs)})" for g, fs in fewer.items()]
+        lines.append("")
+    missing = compat.missing_from()
+    for font in compat.fonts[1:]:
+        names = [g for f, g in missing if f == font]
+        if names:
+            lines.append(f"In cmr10, not in {font}: {', '.join(names)}.")
+            lines.append("")
+    if compat.not_in_base:
+        lines.append(
+            "Not in cmr10, not compared: "
+            + ", ".join(f"{f} {n}" for f, n in compat.not_in_base)
+            + "."
+        )
+        lines.append("")
+    return lines + (problems or ["No flips."])
+
+
+def compatibility_failures(compat: Compatibility) -> int:
+    """How many glyphs fail compatibility: unplanned, unbuilt or flipped."""
+    flipped = {n for _, n in flip_kinds(compat.signatures)}
+    return len(set(compat.plan_errors) | {n for _, n in compat.build_errors} | flipped)
+
+
 def _per_glyph_markdown(reports: list[FontReport]) -> list[str]:
     """One table per font: every checked glyph, by code (spec §5, §6)."""
     lines = [
@@ -652,7 +775,8 @@ def _per_glyph_markdown(reports: list[FontReport]) -> list[str]:
         "loose against METAFONT's GF, ref_loose the paint against the GF. "
         "Signature: `signature_hash`, 8 hex digits of the structure (pieces, "
         "contours, each element's kind, source segment or knot and cubic count) "
-        "and direction; equal in two fonts means no flip. Zero-length cubics, "
+        "and direction of the glyph built alone, without a plan (compatibility "
+        "is checked with the plan, above). Zero-length cubics, "
         "overlapping contours and points (on- and off-curve) are as written to "
         "the UFO. Advance / TFM: the advance and METAFONT's TFM width, rounded.",
         "",
@@ -772,12 +896,16 @@ def main(argv: list[str] | None = None) -> int:
             if metrics:
                 print(f"{font}: advance off the TFM width: {metrics}", file=sys.stderr)
                 status = 1
-    flips = signature_flips(reports)
-    if flips:
+        compat = planned_compatibility(args.fonts, tmp)
+    failures = compatibility_failures(compat)
+    if failures:
         status = 1
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(report_markdown(reports, cfg=cfg, sweep_text=sweep_text))
-    print(f"report: {args.out}; flips: {len(flips)}; exit {status}")
+    args.out.write_text(report_markdown(reports, cfg=cfg, sweep_text=sweep_text, compat=compat))
+    print(
+        f"report: {args.out}; planned across {', '.join(compat.fonts)}: "
+        f"{failures} glyphs incompatible; exit {status}"
+    )
     return status
 
 
