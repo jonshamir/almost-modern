@@ -52,7 +52,6 @@ from tools.geom.dish import (
 )
 from tools.geom.negative import (
     CutError,
-    CutProbe,
     Stretch,
     add_hole,
     apply_cut,

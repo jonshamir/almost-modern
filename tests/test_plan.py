@@ -18,7 +18,6 @@ from tools.geom.engine import build_outline
 from tools.geom.outline import Contour, Element
 from tools.geom.plan import (
     K_ERROR,
-    K_MAX,
     SNAP_WINDOW,
     GlyphPlan,
     PlanError,
@@ -53,30 +52,49 @@ def location(t):
     return Location(*map(float, t))
 
 
-def chars(code, locs):
-    from tools.space.branches import forced_for
+# the a and the 7 switch construction (rules.json): the font has each glyph
+# and its alternate, every master on one side. forced_for() puts each master
+# on its rule's side, so these are planned once per side
+SIDED = {ord("a"), ord("7")}
+
+
+def chars(code, locs, side=None):
+    from tools.space.branches import BRANCHES, forced_for
     from tools.space.generate import chars_at
 
-    return [chars_at(loc, forced=forced_for(loc))[code] for loc in map(location, locs)]
+    hooks = {c: hook for hook, c in BRANCHES.values()}
+
+    def forced(loc):
+        f = forced_for(loc)
+        return f if side is None or code not in hooks else {**f, hooks[code]: side}
+
+    return [chars_at(loc, forced=forced(loc))[code] for loc in map(location, locs)]
+
+
+def _sides(code):
+    return (0, 1) if code in SIDED else (None,)
 
 
 @pytest.fixture(scope="module")
 def four_master_chars():
     codes = [code_of(c) for c in [*CHANGING.values(), *OTHERS]]
-    return {code: chars(code, FOUR) for code in codes}
+    return {(code, side): chars(code, FOUR, side) for code in codes for side in _sides(code)}
 
 
 @pytest.fixture(scope="module")
 def planned_glyphs():
-    """plan_glyph() for every glyph of the fixture, built in parallel: the
-    masters' signatures, directions, tight distances and point counts."""
+    """plan_glyph() for every glyph of the fixture (both sides of the a and
+    the 7), built in parallel: the masters' signatures, directions, tight
+    distances and point counts."""
     from tools.space.pool import run_parallel
 
-    codes = [code_of(c) for c in [*CHANGING.values(), *OTHERS]]
-    jobs = [(plan_glyph, (code, tuple(FOUR)), {}) for code in codes]
+    keys = [(code_of(c), side) for c in [*CHANGING.values(), *OTHERS]
+            for side in _sides(code_of(c))]  # fmt: skip
+    jobs = [(plan_glyph, (code, tuple(FOUR), side), {}) for code, side in keys]
     results = run_parallel(jobs, quiet=True)
-    assert all(r.ok for r in results), [r.error for r in results if not r.ok]
-    return {code: r.value for code, r in zip(codes, results)}
+    assert all(r.ok and "error" not in r.value for r in results), [
+        r.error or r.value.get("error") for r in results]  # fmt: skip
+    return {key: r.value for key, r in zip(keys, results)}
 
 
 @pytest.fixture(scope="module")
@@ -90,7 +108,8 @@ def planned_corners():
         corners = [c for c in CORNERS if not (code in NO_ERASE and c[0] == 800 and c[2] == 24)]
         jobs.append((plan_glyph, (code, tuple(FOUR + corners)), {}))
     results = run_parallel(jobs, quiet=True)
-    assert all(r.ok for r in results), [r.error for r in results if not r.ok]
+    assert all(r.ok and "error" not in r.value for r in results), [
+        r.error or r.value.get("error") for r in results]  # fmt: skip
     return {name: r.value for name, r in zip(CHANGING, results)}
 
 
@@ -116,8 +135,9 @@ def test_plan_passes_tight_check_in_every_master(planned_glyphs):
 
 @pytest.mark.tex
 def test_plan_saves_points(planned_glyphs):
-    before = sum(res["before"] for res in planned_glyphs.values())
-    after = sum(res["after"] for res in planned_glyphs.values())
+    glyphs = [res for (_, side), res in planned_glyphs.items() if side in (None, 0)]
+    before = sum(res["before"] for res in glyphs)
+    after = sum(res["after"] for res in glyphs)
     assert after <= 0.6 * before  # notes/phase2-points.md: 56% from lines and drops alone
 
 
@@ -315,3 +335,10 @@ def test_a_turned_contour_keeps_its_lines():
     c = Contour([Element("seg", 0, line, line=True), Element("seg", 1, line[:, ::-1].copy())])
     assert [e.line for e in c.turned().elements] == [True, False]
     assert [e.line for e in c.turned().turned().elements] == [True, False]
+
+
+@pytest.mark.tex
+def test_the_a_across_its_switch_is_two_glyphs():
+    # on its rule's side, cmb10's a has the foot and cmr10's the hook
+    with pytest.raises(PlanError, match="paint items differ"):
+        make_plan(chars(ord("a"), FOUR))
