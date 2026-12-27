@@ -15,8 +15,10 @@ from tools.space.branches import switch_rule
 from tools.space.measure import (
     INTERP_UNITS,
     InstanceOutline,
+    boundary_hausdorff,
     fvar_location,
     instance,
+    interior_distance,
     measure_point,
 )
 
@@ -101,6 +103,20 @@ def test_lines_are_one_chord():
     o = InstanceOutline("t", -1, 100, [sq])
     (p,) = o.polygons()
     assert len(p) == 4 and np.allclose(p[0], p[-1])
+
+
+def test_boundary_hausdorff_is_boundary_distance():
+    rng = np.random.default_rng(1)
+    yy, xx = np.mgrid[:200, :300]
+    for _ in range(5):
+        cx, cy, r = rng.uniform(80, 220), rng.uniform(60, 140), rng.uniform(20, 60)
+        a = (xx - cx) ** 2 + (yy - cy) ** 2 < r**2
+        b = (abs(xx - cx - rng.uniform(-9, 9)) < r) & (abs(yy - cy) < r * 0.7)
+        b[5:9, 5:9] = True  # a speck far away
+        assert boundary_hausdorff(a, b, 2.0) == boundary_distance(a, b, 2.0)
+    empty = np.zeros_like(a)
+    assert boundary_hausdorff(empty, empty, 2.0) == 0.0
+    assert boundary_hausdorff(a, empty, 2.0) == float("inf")
 
 
 # --- the two-master font ---------------------------------------------------
@@ -200,3 +216,19 @@ def test_interior_point_serial_equals_pool(two_master_font):
     assert (r.worst > INTERP_UNITS) == bool(r.failures)
     s = measure_point(two_master_font, loc, workers=1)
     assert (s.worst, s.worst_glyph, s.failures) == (r.worst, r.worst_glyph, r.failures)
+
+
+@tex
+def test_interior_distance_is_tight_distance(two_master_font):
+    from tools.build.glyphs import glyph_identity
+    from tools.check.compare import tight_distance
+    from tools.space.branches import forced_for
+    from tools.space.generate import chars_at
+
+    loc = Location(550, 100, 10, 0)
+    glyphs = instance(two_master_font, loc)
+    chars = chars_at(loc, forced=forced_for(loc))
+    for code in (ord("c"), ord("i"), 25):  # 25: germandbls
+        ch = chars[code]
+        out = glyphs[glyph_identity(ch.name)[0]]
+        assert interior_distance(ch, out) == tight_distance(ch, out)

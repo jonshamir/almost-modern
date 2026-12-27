@@ -16,8 +16,8 @@ directly at `loc` (tools.space.generate.chars_at), glyph by glyph by name:
   (reference_at(loc)): every check of tools.check.compare.check_glyph, and
   the advance width exact, round(TFM width) == the instance's advance;
 - elsewhere, against the branch the font's rule picks (forced_for(loc)):
-  the boundary distance to the logged paint (tight_distance) may be no more
-  than INTERP_UNITS.
+  the boundary distance to the logged paint (tight_distance, computed by
+  interior_distance) may be no more than INTERP_UNITS.
 
 `worst` is the largest of those boundary distances (also at an anchor),
 `worst_glyph` the glyph it is on. The comparisons run in the pool
@@ -28,7 +28,8 @@ does either, by the number of points).
     python -m tools.space.measure [--ttf F] [--anchors cmr10 cmb10]
 
 builds the font from masters at the anchors (or takes --ttf), measures it at
-the anchors and at INTERIOR, and writes the table to EVIDENCE.
+the anchors and at INTERIOR, and writes the table to EVIDENCE and a figure
+of the worst glyphs at FIGURE_AT beside it.
 """
 
 from __future__ import annotations
@@ -41,10 +42,18 @@ import numpy as np
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
+from scipy.spatial import cKDTree
 
 from tools.build.glyphs import glyph_identity
 from tools.build.variable import ROOT, location_text
-from tools.check.compare import TIGHT_UNITS, GlyphCheck, check_glyph, tight_distance
+from tools.check.compare import (
+    TIGHT_RES,
+    TIGHT_UNITS,
+    GlyphCheck,
+    _boundary,
+    _tight_images,
+    check_glyph,
+)
 from tools.check.gf import GFChar
 from tools.mfrun.spy import Char
 from tools.space.axes import ANCHORS, Location
@@ -214,8 +223,26 @@ def _anchor_job(ch: Char, out: InstanceOutline, gf: GFChar | None, tfm: float | 
     return c.tight, failures
 
 
+def boundary_hausdorff(a: np.ndarray, b: np.ndarray, res: float) -> float:
+    """tools.check.compare.boundary_distance by nearest neighbours among the
+    boundary pixels (a k-d tree) instead of two distance transforms of the
+    whole image: the same number, in about a tenth of the time."""
+    ea, eb = np.argwhere(_boundary(a)), np.argwhere(_boundary(b))
+    if not len(ea) or not len(eb):
+        return 0.0 if len(ea) == len(eb) else float("inf")
+    to_b, _ = cKDTree(eb).query(ea)
+    to_a, _ = cKDTree(ea).query(eb)
+    return float(max(to_b.max(), to_a.max())) / res
+
+
+def interior_distance(ch: Char, out) -> float:
+    """tight_distance(ch, out), by boundary_hausdorff."""
+    ref, img = _tight_images(ch, out, TIGHT_RES)
+    return boundary_hausdorff(ref, img, TIGHT_RES)
+
+
 def _interior_job(ch: Char, out: InstanceOutline) -> tuple[float, list[str]]:
-    d = tight_distance(ch, out)
+    d = interior_distance(ch, out)
     if not d <= INTERP_UNITS:
         return d, [f"{out.name}: {d:.2f} units from direct generation > {INTERP_UNITS:g}"]
     return d, []
@@ -317,7 +344,8 @@ def report(ttf: Path, anchors: list[str], results: list[PointResult], seconds: f
         "|---|---:|---|---:|---:|",
         *(_row(r) for r in results),
         "",
-        f"Time: {seconds:.0f} s for {len(results)} points.",
+        f"Time: {seconds:.0f} s for {len(results)} points. "
+        f"Figure: `{EVIDENCE.with_suffix('.png').name}`, the worst glyphs at {location_text(FIGURE_AT)}.",
         "",
         "## Worst glyphs per point",
         "",
@@ -332,6 +360,56 @@ def report(ttf: Path, anchors: list[str], results: list[PointResult], seconds: f
         for r in anchored:
             lines += [f"- {r.anchor}: " + "; ".join(r.failures)]
     return "\n".join(lines) + "\n"
+
+
+FIGURE_AT = Location(550, 100, 10, 0)
+FIGURE_GLYPHS = 4  # the worst at FIGURE_AT
+
+
+def figure(ttf: Path, r: PointResult, path: Path) -> None:
+    """The worst glyphs of `r` (interior): the directly generated paint in grey,
+    the instance's outline in red, a circle where they are farthest apart."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from scipy.ndimage import distance_transform_edt
+
+    from tools.check.compare import _cover_box
+    from tools.check.raster import glyph_box
+
+    glyphs = instance(ttf, r.loc)
+    chars = chars_at(r.loc, forced=forced_for(r.loc))
+    by_name = {glyph_identity(c.name)[0]: c for c in chars.values()}
+    names = sorted(r.distances, key=lambda n: -r.distances[n])[:FIGURE_GLYPHS]
+    fig, axs = plt.subplots(1, len(names), figsize=(4 * len(names), 5))
+    for ax, name in zip(axs, names):
+        ch, out = by_name[name], glyphs[name]
+        ref, img = _tight_images(ch, out, TIGHT_RES)
+        box = _cover_box(glyph_box(ch, TIGHT_RES), out.polygons(), TIGHT_RES)
+        x0, y0, x1, y1 = (v / TIGHT_RES for v in box)
+        ax.imshow(ref, cmap="Greys", vmin=0, vmax=2.5, extent=(x0, x1, y0, y1), interpolation="nearest")
+        for p in out.polygons():
+            ax.plot(p[:, 0], p[:, 1], color="#c0392b", lw=0.8)
+        # the farthest boundary pixel, either way
+        best = (-1.0, 0.0, 0.0)
+        for e, other in ((_boundary(img), _boundary(ref)), (_boundary(ref), _boundary(img))):
+            d = np.where(e, distance_transform_edt(~other), 0)
+            j, i = np.unravel_index(int(d.argmax()), d.shape)
+            if d[j, i] > best[0]:
+                best = (float(d[j, i]), x0 + (i + 0.5) / TIGHT_RES, y1 - (j + 0.5) / TIGHT_RES)
+        ax.plot(best[1], best[2], "o", ms=18, mfc="none", mec="#1f4e9c", mew=1.5)
+        ax.set_title(f"{name}: {r.distances[name]:.1f} units", fontsize=10)
+        ax.set_aspect("equal")
+        ax.tick_params(labelsize=7)
+    fig.suptitle(
+        f"{location_text(r.loc)}: direct generation (grey) and the two-master instance (red); "
+        "circle = farthest apart",
+        fontsize=9,
+    )
+    fig.tight_layout()
+    fig.savefig(path, dpi=110, facecolor="white")
+    plt.close(fig)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -356,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
     text = report(ttf, args.anchors, results, seconds)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text)
+    figure(ttf, next(r for r in results if r.loc == FIGURE_AT), args.out.with_suffix(".png"))
     print(text)
     return 0
 
