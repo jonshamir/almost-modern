@@ -17,6 +17,12 @@ other branch as `a.alt` and `seven.alt`), `AlmostModern.designspace` and
   quadratic together (interpolatable), within CUBIC_ERROR_UNITS.
 - Overlaps stay: OVERLAP_SIMPLE (0x40) is set on every simple glyph's first
   flag.
+- Reproducible: head.created is SOURCE_DATE_EPOCH if set, else FIXED_EPOCH,
+  and head.modified the same, so equal sources give equal bytes.
+- A shipping build needs a master at every axis end: between the masters
+  and the axis' end, varLib's regions fall back to the default (with masters
+  at wght 400 and 700 only, wght 800 draws the 400). build_variable warns
+  naming each axis end that no master reaches.
 
     python -m tools.build.variable [--out build/variable] [--anchors cmr10 cmb10 ...]
 
@@ -27,10 +33,13 @@ default) and prints the report.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import time
+import warnings
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 import ufoLib2
@@ -59,6 +68,7 @@ AXIS_NAMES = {"wght": "Weight", "wdth": "Width", "opsz": "Optical size", "slnt":
 VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
 CUBIC_ERROR_UNITS = 1.0  # font units, at any UPM
 OVERLAP_SIMPLE = 0x40
+FIXED_EPOCH = 1767225600  # 2026-01-01 00:00:00 UTC, without SOURCE_DATE_EPOCH
 
 _SERIES = {"r": "Regular", "b": "Bold", "bx": "Bold Extended", "sl": "Slanted", "bxsl": "Bold Extended Slanted"}
 
@@ -95,6 +105,22 @@ def _anchor_at(loc: Location) -> str | None:
 
 def _named(loc: Location) -> dict[str, float]:
     return {AXIS_NAMES[t]: getattr(loc, t) for t in TAGS}
+
+
+def head_created() -> str:
+    """The UFO's openTypeHeadCreated: SOURCE_DATE_EPOCH if set, else FIXED_EPOCH."""
+    epoch = int(os.environ.get("SOURCE_DATE_EPOCH", FIXED_EPOCH))
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y/%m/%d %H:%M:%S")
+
+
+def uncovered_axis_ends(masters: list[Master]) -> list[str]:
+    """Each axis end (min, max) no master sits at, as "wght=300 (min)"."""
+    out = []
+    for t in TAGS:
+        for end, value in zip(("min", "max"), AXES[t]):
+            if not any(getattr(m.loc, t) == value for m in masters):
+                out.append(f"{t}={value + 0:g} ({end})")
+    return out
 
 
 def check_glyph_sets(masters: list[Master]) -> None:
@@ -216,6 +242,28 @@ def set_overlap_flags(font: TTFont) -> None:
             g.flags[0] |= OVERLAP_SIMPLE
 
 
+def compile_designspace(path: Path, ttf: Path, woff2: Path, upm: int = UPM) -> float:
+    """Compile the designspace at `path` (UFOs beside it) to `ttf` and
+    `woff2`, with fixed timestamps and the overlap flags. Returns the
+    seconds ufo2ft.compileVariableTTF took."""
+    import ufo2ft
+
+    doc = DesignSpaceDocument.fromfile(path)
+    for s in doc.sources:
+        s.font = ufoLib2.Font.open(s.path)
+        s.font.info.openTypeHeadCreated = head_created()
+    start = time.perf_counter()
+    vf = ufo2ft.compileVariableTTF(doc, cubicConversionError=CUBIC_ERROR_UNITS / upm)
+    seconds = time.perf_counter() - start
+    set_overlap_flags(vf)
+    vf.recalcTimestamp = False
+    vf["head"].modified = vf["head"].created
+    vf.save(ttf)
+    vf.flavor = "woff2"
+    vf.save(woff2)
+    return seconds
+
+
 def build_variable(
     masters: list[Master],
     out_dir: Path,
@@ -224,14 +272,24 @@ def build_variable(
     workers: int | None = None,
 ) -> BuildReport:
     """Write the masters' UFOs and AlmostModern.designspace to `out_dir`, then
-    the variable TTF and WOFF2. `plans` defaults to font_plan(masters).
+    the variable TTF and WOFF2 (compile_designspace). `plans` defaults to
+    font_plan(masters).
+
+    A shipping build needs masters at the axis ends: past the outermost
+    master on an axis the font falls back toward the default. A UserWarning
+    names each axis end no master reaches.
 
     ValueError if masters[0] is not at DEFAULT, two masters share a location,
     a master lies outside AXES, or the masters' glyph sets differ (naming the
     glyph and the location of the master that lacks it)."""
-    import ufo2ft
-
     _check_masters(masters)
+    ends = uncovered_axis_ends(masters)
+    if ends:
+        warnings.warn(
+            "no master at " + ", ".join(ends) + ": there the font falls back toward the default",
+            UserWarning,
+            stacklevel=2,
+        )
     check_glyph_sets(masters)
     if plans is None:
         plans = font_plan(masters, workers)
@@ -245,20 +303,11 @@ def build_variable(
         write_ufo(_master_style(m.loc), outlines, path, upm=upm, alternates=alternates)
         sources.append((m, path))
     doc = designspace(sources)
-    doc.write(out_dir / f"{FILE_STEM}.designspace")
-    for s in doc.sources:
-        s.font = ufoLib2.Font.open(s.path)
-
-    start = time.perf_counter()
-    vf = ufo2ft.compileVariableTTF(doc, cubicConversionError=CUBIC_ERROR_UNITS / upm)
-    seconds = time.perf_counter() - start
-    set_overlap_flags(vf)
-
+    path = out_dir / f"{FILE_STEM}.designspace"
+    doc.write(path)
     ttf = out_dir / f"{VF_NAME}.ttf"
     woff2 = out_dir / f"{VF_NAME}.woff2"
-    vf.save(ttf)
-    vf.flavor = "woff2"
-    vf.save(woff2)
+    seconds = compile_designspace(path, ttf, woff2, upm)
 
     f = TTFont(ttf)
     return BuildReport(

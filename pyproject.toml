@@ -15,6 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+evidence = ["matplotlib>=3.8", "uharfbuzz>=0.40"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,6 +1,8 @@
 """The variable font build (tools/build/variable.py)."""
 
 import shutil
+import time
+import warnings
 
 import pytest
 from fontTools.designspaceLib import processRules
@@ -14,9 +16,13 @@ from tools.build.variable import (
     AXIS_NAMES,
     INSTANCE_NAMES,
     build_variable,
+    FIXED_EPOCH,
     check_glyph_sets,
+    compile_designspace,
     designspace_rules,
+    head_created,
     location_text,
+    uncovered_axis_ends,
 )
 
 needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
@@ -95,6 +101,32 @@ def test_build_refuses_bad_master_lists(tmp_path):
         build_variable([_stand_in(DEFAULT, (ord("P"),)), _stand_in(DEFAULT, (ord("P"),))], tmp_path)
 
 
+def test_uncovered_axis_ends():
+    ends = uncovered_axis_ends([_stand_in(DEFAULT, ()), _stand_in(ANCHORS["cmb10"], ())])
+    assert ends == [
+        "wght=300 (min)", "wght=800 (max)", "wdth=90 (min)", "wdth=125 (max)",
+        "opsz=5 (min)", "opsz=24 (max)", "slnt=-12 (min)",
+    ]
+    corners = [DEFAULT, Location(300, 90, 5, -12), Location(800, 125, 24, 0)]
+    assert uncovered_axis_ends([_stand_in(loc, ()) for loc in corners]) == []
+
+
+def test_build_warns_of_axis_ends_no_master_reaches(tmp_path):
+    m0 = _stand_in(DEFAULT, (ord("P"), ord("Q")))
+    m1 = _stand_in(ANCHORS["cmb10"], (ord("P"),))
+    with pytest.warns(UserWarning, match=r"wght=300 \(min\).*slnt=-12 \(min\)"):
+        with pytest.raises(ValueError, match="Q missing"):
+            build_variable([m0, m1], tmp_path)
+
+
+def test_head_created_from_source_date_epoch(monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    fixed = head_created()
+    assert fixed == time.strftime("%Y/%m/%d %H:%M:%S", time.gmtime(FIXED_EPOCH))
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "86400")
+    assert head_created() == "1970/01/02 00:00:00"
+
+
 # --- the two-master font ---------------------------------------------------
 
 
@@ -110,7 +142,8 @@ def two_plans(two_masters):
 
 @pytest.fixture(scope="module")
 def two_master_font(two_masters, two_plans, tmp_path_factory):
-    return build_variable(two_masters, tmp_path_factory.mktemp("variable"), plans=two_plans)
+    with pytest.warns(UserWarning, match="no master"):
+        return build_variable(two_masters, tmp_path_factory.mktemp("variable"), plans=two_plans)
 
 
 def _substitutions(font: TTFont, loc: Location) -> dict[str, str]:
@@ -181,11 +214,31 @@ def test_rules_reach_gsub(two_master_font):
 
 
 @tex
+def test_build_is_reproducible(two_master_font, tmp_path):
+    """The same designspace compiled twice, a second or more apart, gives the
+    same bytes: no timestamp gets in."""
+    ds = two_master_font.ttf.parent / "AlmostModern.designspace"
+    outs = []
+    for run in ("one", "two"):
+        if outs:
+            time.sleep(1.1)
+        ttf, woff2 = tmp_path / f"{run}.ttf", tmp_path / f"{run}.woff2"
+        compile_designspace(ds, ttf, woff2)
+        outs.append((ttf.read_bytes(), woff2.read_bytes()))
+    assert outs[0][0] == outs[1][0] == two_master_font.ttf.read_bytes()
+    assert outs[0][1] == outs[1][1] == two_master_font.woff2.read_bytes()
+    head = TTFont(two_master_font.ttf)["head"]
+    assert head.modified == head.created
+
+
+@tex
 def test_build_fails_on_missing_glyph(two_masters, tmp_path):
     a, b = (Master(m.loc, dict(m.chars), dict(m.alt_chars)) for m in two_masters)
     del b.chars[ord("Q")]
-    with pytest.raises(ValueError, match=r"Q.*cmb10|cmb10.*Q|wght=700"):
-        build_variable([a, b], tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # the axis ends; tested above
+        with pytest.raises(ValueError, match=r"Q.*cmb10|cmb10.*Q|wght=700"):
+            build_variable([a, b], tmp_path)
 
 
 @tex

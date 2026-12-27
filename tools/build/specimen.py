@@ -34,6 +34,7 @@ from tools.space.axes import DEFAULT  # noqa: E402
 TTF = ROOT / "build" / "variable" / f"{VF_NAME}.ttf"
 OUT = ROOT / "notes" / "evidence" / "phase2" / "variable-specimen.png"
 COMMAND = "python -m tools.build.specimen"
+BRANCH_GLYPHS = {"a", "a.alt", "seven", "seven.alt"}  # named in each line's label
 
 
 def _path(rec: RecordingPen, dx: float) -> tuple[list, list]:
@@ -95,7 +96,7 @@ def render(ttf: Path, out: Path, text: str, wghts: list[float]) -> None:
         y = -i * line
         verts = [(vx, vy + y) for vx, vy in verts]
         ax.add_patch(PathPatch(MPath(verts, codes), facecolor="black", edgecolor="none"))
-        alts = [n for n in names if n.startswith(("a", "seven"))]
+        alts = [n for n in names if n in BRANCH_GLYPHS]
         label = " ".join(f"{t}={v:g}" for t, v in loc.items()) + "\n" + " ".join(dict.fromkeys(alts))
         ax.text(-0.3 * upm, y + 0.25 * upm, label, ha="right", va="center", fontsize=8, family="monospace")
         width = max(width, adv)
