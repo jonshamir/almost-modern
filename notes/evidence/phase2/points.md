@@ -8,7 +8,7 @@ Masters (wght, wdth, opsz, slnt): (400, 100, 10, 0), (700, 100, 10, 0), (400, 10
 |---|---:|---:|
 | Phase 1 (k = 3, no plan) | 44223 | 100% |
 | planned k and never-delete, no lines or drops | 25803 | 58% |
-| the plan (also lines and drops) | 14998 | 34% |
+| the plan (also lines and drops) | 15020 | 34% |
 
 Glyphs: 128 planned of 128. Compatible in every master and within the tight tolerance in every master: 130 of 130 plans.
 
@@ -35,7 +35,7 @@ Cubics per segment offset (k), over all pen segments: k = 1: 3142, k = 2: 349, k
 | The ligature ffi | 1116 | 404 | 53 | 44 |
 | The ligature ffl | 1113 | 400 | 55 | 44 |
 | Dotless letter i | 258 | 88 | 13 | 14 |
-| Dotless letter j | 285 | 105 | 15 | 7 |
+| Dotless letter j | 285 | 109 | 13 | 7 |
 | Grave accent | 48 | 6 | 3 | 4 |
 | Acute accent | 48 | 6 | 3 | 4 |
 | Hachek (check) accent | 72 | 6 | 6 | 6 |
@@ -43,7 +43,7 @@ Cubics per segment offset (k), over all pen segments: k = 1: 3142, k = 2: 349, k
 | Macron (bar) accent | 48 | 4 | 4 | 4 |
 | Scandinavian circle accent | 54 | 50 | 2 | 0 |
 | Cedilla accent | 120 | 30 | 6 | 10 |
-| German letter es-zet (sharp s) | 669 | 211 | 25 | 32 |
+| German letter es-zet (sharp s) | 669 | 215 | 23 | 32 |
 | The ligature ae | 612 | 231 | 21 | 21 |
 | The ligature oe | 468 | 150 | 12 | 22 |
 | Scandinavian letter o/slash | 102 | 54 | 6 | 4 |
@@ -95,7 +95,7 @@ Cubics per segment offset (k), over all pen segments: k = 1: 3142, k = 2: 349, k
 | The letter J | 357 | 146 | 14 | 13 |
 | The letter K | 660 | 263 | 32 | 32 |
 | The letter L | 417 | 109 | 22 | 27 |
-| The letter M | 555 | 178 | 34 | 28 |
+| The letter M | 555 | 180 | 33 | 28 |
 | The letter N | 498 | 145 | 28 | 22 |
 | The letter O | 54 | 50 | 2 | 0 |
 | The letter P | 423 | 137 | 26 | 23 |
@@ -121,10 +121,10 @@ Cubics per segment offset (k), over all pen segments: k = 1: 3142, k = 2: 349, k
 | The letter d | 402 | 116 | 17 | 25 |
 | The letter e | 228 | 77 | 8 | 10 |
 | The letter f | 453 | 157 | 22 | 17 |
-| The letter g | 696 | 233 | 17 | 29 |
+| The letter g | 696 | 237 | 15 | 29 |
 | The letter h | 594 | 228 | 27 | 26 |
 | The letter i | 306 | 100 | 13 | 18 |
-| The letter j | 333 | 117 | 15 | 11 |
+| The letter j | 333 | 121 | 13 | 11 |
 | The letter k | 636 | 226 | 34 | 33 |
 | The letter l | 258 | 88 | 13 | 14 |
 | The letter m | 930 | 368 | 41 | 38 |
@@ -133,7 +133,7 @@ Cubics per segment offset (k), over all pen segments: k = 1: 3142, k = 2: 349, k
 | The letter p | 522 | 163 | 22 | 31 |
 | The letter q | 453 | 150 | 18 | 25 |
 | The letter r | 474 | 170 | 23 | 18 |
-| The letter s | 408 | 140 | 20 | 8 |
+| The letter s | 408 | 144 | 18 | 8 |
 | The letter t | 252 | 50 | 14 | 17 |
 | The letter u | 447 | 118 | 25 | 25 |
 | The letter v | 333 | 134 | 17 | 16 |
