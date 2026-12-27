@@ -13,7 +13,8 @@ from tools.space.generate import DEVIATIONS
 
 def test_register_entries():
     ids = [d.id for d in dv.REGISTER]
-    assert ids == ["pixel-constants-zero", "hairline-floor", "bulb-cut", "bulb-nick"]
+    assert ids == ["pixel-constants-zero", "hairline-floor", "overshoot-floor", "bulb-cut",
+                   "bulb-nick"]  # fmt: skip
     assert set(dv.MEASURED) == DEVIATIONS  # every omittable deviation is measured
     for d in dv.REGISTER:
         assert d.title and d.change and d.reason and d.decided and d.code
@@ -21,6 +22,13 @@ def test_register_entries():
             assert (ROOT / path).exists(), path
     floor = next(d for d in dv.REGISTER if d.id == "hairline-floor")
     assert "hair#" in floor.change and "cap_hair#" in floor.change
+    o_floor = next(d for d in dv.REGISTER if d.id == "overshoot-floor")
+    assert "o#" in o_floor.change and "provisional" in o_floor.decided
+    assert "cmbase.mf:71, 83" in o_floor.reason
+    assert "max(value, 1 unit)" in o_floor.change
+    assert "-4.7 units" in o_floor.reason  # as the watch list rounds it
+    assert "notes/evidence/phase2/deviations/overshoot-floor-probe.md" in o_floor.evidence
+    assert set(dv.FLOORED_BY.values()) <= dv.PARAM_DEVIATIONS
     assert "not" in dv.NOT_DEVIATIONS
 
 
@@ -75,3 +83,50 @@ def test_markdown_lists_effects(tmp_path):
     assert "anchors changed: cmb10" in text
     for d in dv.REGISTER:
         assert f"`{d.id}`" in text
+
+
+def test_overshoot_figure_shows_fi_d_u_at_the_heavy_large_corner():
+    where, glyphs = dv.FOCUS["overshoot-floor"]
+    assert where in dict(dv.locations())
+    assert dict(dv.locations())[where] == dv.Location(800, 125, 24, 0)
+    assert glyphs == (0o14, ord("d"), ord("u"))  # fi, d, u
+
+
+def test_watch_list():
+    w = {x.param: x for x in dv.watch_list()}
+    assert set(w) == {"o#", "apex_o#", "apex_corr#", "width_adj#", "stem_corr#"}
+    assert w["o#"].floored_by == "overshoot-floor"
+    assert all(x.floored_by is None for k, x in w.items() if k != "o#")
+    for x in w.values():
+        assert x.effect and x.flips and np.sign(x.extreme[1]) not in x.anchor_signs
+    assert w["o#"].extreme[0] in (dv.Location(800, 90, 24, 0), dv.Location(800, 90, 24, -12))
+    assert len(dv.WATCH_CORNERS) == 16
+
+
+def test_markdown_has_the_watch_list():
+    m = dv.Measurement([], {}, {}, {})
+    text = dv.markdown(m, {})
+    assert "## Watch list (not deviations)" in text
+    assert "`apex_o#`" in text
+
+
+def test_new_erase_window_finds_only_the_added_erase():
+    upper = _item([(0, 90), (10, 90), (10, 100)], op="erase")
+    lower = _item([(20, 0), (30, 0), (30, 1)], op="erase")
+    a = _char([_item([(0, 0), (40, 0), (40, 100)]), upper])
+    b = _char([*a.items, lower])
+    k = 2000 / 100
+    assert dv.new_erase_window(a, a) is None
+    assert dv.new_erase_window(a, b) == (20 * k, 0, 30 * k, 1 * k)
+    moved = _char([_item([(0, 0), (40, 0), (40, 100)]),
+                   _item([(0, 92), (10, 92), (10, 102)], op="erase"), lower])  # fmt: skip
+    assert dv.new_erase_window(a, moved) == (20 * k, 0, 30 * k, 1 * k)
+
+
+def test_probe_note():
+    res = {(0.0, 0o14): {"error": "The ligature fi: item 9 cuts differently: [...]"},
+           (1.0, 0o14): {"compatible": True, "tight": [0.5, 0.25]}}  # fmt: skip
+    text = dv.probe_markdown(res, (0.0, 1.0), (0o14,))
+    assert "| 0 | PlanError: The ligature fi: item 9 cuts differently |" in text
+    assert "| 1 | compatible, tight ≤ 0.50 u |" in text
+    assert len(dv.PROBE_MASTERS) == 20 and dv.PROBE_MASTERS[0] == (400, 100, 10, 0)

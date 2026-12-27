@@ -11,6 +11,15 @@ UPM) wider than the `tiny` pen at every location, so that Knuth's own check
 (`pos`, cmbase.mf:676, "bad pos") passes at wght 300. Knuth's own gap is at
 least 5.5 units at every anchor, so the anchors keep his parameters.
 `params_at(loc, omit={HAIRLINE_FLOOR})` leaves it out.
+
+A second, provisional one: the overshoot floor. `o#` is held at least
+OVERSHOOT_FLOOR_UNITS (1 unit at UPM) at every location. It extrapolates below
+0 at the heavy, large corner (wght 800 opsz 24), where the sloped serifs whose
+drop is `min(oo, serif_drop)` (d, u, and the i of fi and ffi) skip their erase
+(`if drop>0`, cmbase.mf:71, 83), so those glyphs lose a paint item there. Not
+0: there the erase has no height and cuts nothing, which the structure plan
+(tools/geom/plan.py) still sees as a change. `o#` is at least 22 units at every
+anchor. `omit={OVERSHOOT_FLOOR}` leaves it out.
 """
 
 from __future__ import annotations
@@ -54,6 +63,10 @@ Numbers = dict[str, float]
 HAIRLINE_FLOOR = "hairline-floor"  # its id in the register
 FLOORED = ("hair#", "cap_hair#")  # the hairlines whose `pos` trips "bad pos"
 FLOOR_UNITS = 4.0  # font units at UPM, above `tiny#`
+
+OVERSHOOT_FLOOR = "overshoot-floor"  # its id in the register
+OVERSHOOT_FLOOR_UNITS = 1.0  # font units at UPM: o#'s least value
+PARAM_DEVIATIONS = frozenset({HAIRLINE_FLOOR, OVERSHOOT_FLOOR})  # the ones params_at takes
 
 
 @cache
@@ -106,18 +119,22 @@ def _bold(s: float) -> Numbers:
 
 
 def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
-    """The parameters at `loc`, with the hairline floor unless `omit` names it."""
-    if set(omit) - {HAIRLINE_FLOOR}:
-        raise ValueError(f"not a parameter deviation: {sorted(set(omit) - {HAIRLINE_FLOOR})}")
+    """The parameters at `loc`, with the floors in PARAM_DEVIATIONS that
+    `omit` doesn't name (one taken out of PARAM_DEVIATIONS is off)."""
+    if set(omit) - PARAM_DEVIATIONS:
+        raise ValueError(f"not a parameter deviation: {sorted(set(omit) - PARAM_DEVIATIONS)}")
     numbers = _lerp(_regular(loc.opsz), _bold(loc.opsz), (loc.wght - 400) / 300)
     for k, r in _width_ratios().items():
         numbers[k] *= r ** ((loc.wdth - 100) / 15)
     numbers["slant"] = math.tan(math.radians(-loc.slnt))
     numbers["ligs"] = 2  # cmr5's 1 would change the glyph set
-    if HAIRLINE_FLOOR not in omit:
+    shipped = PARAM_DEVIATIONS - set(omit)
+    if HAIRLINE_FLOOR in shipped:
         floor = numbers["tiny#"] + FLOOR_UNITS / UPM  # sharp lengths are per em
         for k in FLOORED:
             numbers[k] = max(numbers[k], floor)
+    if OVERSHOOT_FLOOR in shipped:
+        numbers["o#"] = max(numbers["o#"], OVERSHOOT_FLOOR_UNITS / UPM)
     # booleans are the same in every font of the family
     values = {k: numbers.get(k, v) for k, v in _template().values.items()}
     return Params(values, loc.opsz)

@@ -8,9 +8,10 @@ shipped design). The key covers the driver, the overlay and the code that runs
 and reads TeX, so each result is computed once, in CACHE/<key>/.
 
 `omit` leaves out deliberate departures from Knuth's shapes by id
-(tools/space/deviations.py): the hairline floor (params_at) and the bulb
-deviations (the overlay, and the knuth driver's prelude). With every one
-left out, both runs are Knuth's design with the pixel constants at zero.
+(tools/space/deviations.py): the hairline and overshoot floors (params_at)
+and the bulb deviations (the overlay, and the knuth driver's prelude). With
+every one left out, both runs are Knuth's design with the pixel constants at
+zero.
 
 A run works in its own directory and its files are renamed into place when it
 is done, the one that marks a good result (chars.pkl, ref.gf) last. A run
@@ -36,7 +37,7 @@ from tools.check.make_reference import ROOT, MetafontError, run_mf
 from tools.check.raster import UPM
 from tools.mfrun.run import OVERLAY, MetaPostError, run_mp
 from tools.mfrun.spy import Char, parse_spy
-from tools.space.axes import HAIRLINE_FLOOR, Location, params_at
+from tools.space.axes import PARAM_DEVIATIONS, Location, params_at
 from tools.space.overlay import BULB_DEVIATIONS, render_overlay
 from tools.space.params import Params, driver_text
 
@@ -49,7 +50,7 @@ CODE_FILES = [
     Path(__file__).resolve(),
 ]
 TIMEOUT = 300.0  # seconds for one TeX run; a normal one takes under 1
-DEVIATIONS = frozenset({HAIRLINE_FLOOR, *BULB_DEVIATIONS})  # the ones `omit` takes
+DEVIATIONS = frozenset({*PARAM_DEVIATIONS, *BULB_DEVIATIONS})  # the ones `omit` takes
 
 
 class GenerationError(RuntimeError):
@@ -61,7 +62,7 @@ def _split(omit: frozenset[str]) -> tuple[frozenset[str], frozenset[str]]:
     omit = frozenset(omit)
     if omit - DEVIATIONS:
         raise ValueError(f"not a deviation: {sorted(omit - DEVIATIONS)}")
-    return omit & {HAIRLINE_FLOOR}, omit & set(BULB_DEVIATIONS)
+    return omit & PARAM_DEVIATIONS, omit & set(BULB_DEVIATIONS)
 
 
 def overlay_variant(omit: frozenset[str]) -> dict[str, str]:
@@ -86,7 +87,7 @@ def cache_key(
 ) -> str:
     """16 hex digits of the driver text, the overlay (almspy.mp too) and its
     variant without `omit`'s bulb deviations, CODE_FILES and UPM. (`params`
-    already has or lacks the floor.)"""
+    already has or lacks the floors.)"""
     bulb = _split(omit)[1]
     text = driver_text(params, base, forced, bulb if base == "knuth" else frozenset())
     h = hashlib.sha256(text.encode("latin-1"))

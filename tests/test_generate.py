@@ -146,7 +146,7 @@ def test_timeout_names_location(generator, fresh_cache, monkeypatch):
 
 # --- omitting deviations (tools/space/deviations.py) ---
 
-from tools.space.axes import HAIRLINE_FLOOR  # noqa: E402
+from tools.space.axes import HAIRLINE_FLOOR, OVERSHOOT_FLOOR  # noqa: E402
 from tools.space.generate import DEVIATIONS, overlay_variant  # noqa: E402
 from tools.space.overlay import BULB_DEVIATIONS, render_overlay  # noqa: E402
 
@@ -166,7 +166,33 @@ def test_overlay_variant_is_the_faithful_almbase():
     assert overlay_variant(NO_BULB) == {"almbase.mf": render_overlay(NO_BULB)["almbase.mf"]}
     with pytest.raises(ValueError):
         overlay_variant(frozenset({"no-such-deviation"}))
-    assert DEVIATIONS == {HAIRLINE_FLOOR, *BULB_DEVIATIONS}
+    assert overlay_variant(frozenset({OVERSHOOT_FLOOR})) == {}
+    assert DEVIATIONS == {HAIRLINE_FLOOR, OVERSHOOT_FLOOR, *BULB_DEVIATIONS}
+
+
+HEAVY_BIG = Location(800, 125, 24, 0)  # o# < 0 before the overshoot floor (Task 7)
+NO_O_FLOOR = frozenset({OVERSHOOT_FLOOR})
+
+
+def test_cache_key_changes_with_the_overshoot_floor():
+    # the floor is in the parameters, as the hairline floor's is
+    for base in ("overlay", "knuth"):
+        assert cache_key(params_at(HEAVY_BIG), base, {}) != cache_key(
+            params_at(HEAVY_BIG, NO_O_FLOOR), base, {}
+        )
+        assert cache_key(params_at(DEFAULT), base, {}) == cache_key(
+            params_at(DEFAULT, NO_O_FLOOR), base, {}
+        )
+
+
+@pytest.mark.tex
+def test_overshoot_floor_restores_the_lower_serif_erase():
+    # romanl.mf:138, romanl.mf:634, romlig.mf:66/126: drop = min(oo, serif_drop),
+    # and `if drop>0` (cmbase.mf:83) skips the erase when oo <= 0
+    shipped, knuth = chars_at(HEAVY_BIG), chars_at(HEAVY_BIG, omit=NO_O_FLOOR)
+    for c in ("d", "u", "\x0c", "\x0e"):  # d, u, fi, ffi
+        erases = [len([i for i in ch[ord(c)].items if i.op == "erase"]) for ch in (shipped, knuth)]
+        assert erases[0] == erases[1] + 1, (c, erases)
 
 
 @pytest.mark.tex

@@ -8,6 +8,8 @@ original is recorded:
 
     python -m tools.space.deviations   ->  notes/deviations.md
                                            notes/evidence/phase2/deviations/
+    python -m tools.space.deviations probe-floor
+                                       ->  .../deviations/overshoot-floor-probe.md
 
 Each measured deviation is applied alone to Knuth's design (the pixel
 constants at zero, every other deviation left out) and compared with Knuth's
@@ -39,9 +41,15 @@ from tools.geom.outline import Outline
 from tools.mfrun.spy import Char, Item
 from tools.space.axes import (
     ANCHORS,
+    AXES,
     DEFAULT,
     FLOOR_UNITS,
+    FLOORED,
     HAIRLINE_FLOOR,
+    OVERSHOOT_FLOOR,
+    OVERSHOOT_FLOOR_UNITS,
+    PARAM_DEVIATIONS,
+    SLNT_SL,
     Location,
     params_at,
 )
@@ -53,6 +61,10 @@ NOTE = ROOT / "notes" / "deviations.md"
 FIGURES = ROOT / "notes" / "evidence" / "phase2" / "deviations"
 DECISIONS = "notes/evidence/phase2/decisions"
 PIXEL_ZERO = "pixel-constants-zero"
+
+
+def _units(n: float) -> str:
+    return f"{n:g} unit" + ("" if n == 1 else "s")
 
 
 @dataclass(frozen=True)
@@ -104,6 +116,39 @@ REGISTER: list[Deviation] = [
         ("tools/space/axes.py (params_at, FLOORED)",),
         True,
     ),  # fmt: skip
+    Deviation(
+        OVERSHOOT_FLOOR,
+        f"Overshoot floor: o# is at least {_units(OVERSHOOT_FLOOR_UNITS)} (provisional)",
+        f"`o#` is held at max(value, {_units(OVERSHOOT_FLOOR_UNITS)}) at every "
+        "location. Nothing derived from it is touched otherwise (`o` and `oo` "
+        "follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, is "
+        "left alone (see the watch list).",
+        "Task 7 found that `o#` extrapolates below 0 at the heavy, large corner "
+        "(wght >= about 730 at opsz 24; -4.7 units at wght 800 opsz 24, at every "
+        "wdth). Some "
+        "sloped serifs drop by `min(oo, serif_drop)`: the lower right serif of d "
+        "and u (romanl.mf:138, 634) and the i's serif in fi and ffi (romlig.mf:66, "
+        "126). There the drop falls to <= 0 and `if drop>0` (cmbase.mf:71, 83) "
+        "skips the erase of the excess, so fi, ffi, d and u lose a paint item at "
+        "those corners and no structure plan keeps them compatible (`make_plan` "
+        "raises PlanError). `o#` is at least 22 units at every anchor, so the "
+        "anchors are untouched and the floor is continuous. The floor is not 0: "
+        "at `o#` = 0 the restored erase has no height (`oo` is `eps`) and cuts "
+        "nothing, and the structure plan still sees a cut there in the other "
+        "masters and none here (`PlanError: cuts differently`). Every positive "
+        "floor tried (0.1, 1 and 8 units: overshoot-floor-probe.md, from "
+        f"`{COMMAND} probe-floor`) planned the four glyphs compatibly across "
+        "Task 7's 20 masters; 1 unit is the smallest with margin. Its ink is "
+        "small: round strokes and those serifs come back to about the baseline "
+        "and x height (about 2.8 units at wght 800 opsz 24) instead of falling "
+        "short, and the erase trims half a unit.",
+        "controller, provisional, 2026-12-27; floor 1 unit (not 0), controller, "
+        "2026-12-28 (pending Jon)",
+        ("notes/evidence/phase2/deviations/overshoot-floor.png",
+         "notes/evidence/phase2/deviations/overshoot-floor-probe.md"),
+        ("tools/space/axes.py (params_at, OVERSHOOT_FLOOR, OVERSHOOT_FLOOR_UNITS)",),
+        True,
+    ),
     Deviation(
         BULB_CUT,
         "Bulb cut: the ball is always cut where the link's edge meets it",
@@ -319,7 +364,7 @@ def _chars(args: tuple[Location, frozenset[str]]) -> dict[int, Char] | str:
 
 def _run_key(loc: Location, omit: frozenset[str]) -> str:
     """generate.chars_at's cache key for this run."""
-    floor = omit & {HAIRLINE_FLOOR}
+    floor = omit & PARAM_DEVIATIONS
     return cache_key(params_at(loc, floor), "overlay", {}, omit - floor)
 
 
@@ -366,7 +411,120 @@ def measure(workers: int = WORKERS) -> Measurement:
     return Measurement(effects, failed, {v: dict(s) for v, s in structures.items()}, names)
 
 
+# --- the watch list: parameters that change sign away from the anchors ------
+
+# the box's 16 corners, and the corners of Knuth's own range (the anchors' box)
+WATCH_CORNERS = [
+    Location(w, d, s, sl)
+    for w in AXES["wght"] for d in AXES["wdth"] for s in AXES["opsz"] for sl in AXES["slnt"]
+]  # fmt: skip
+KNUTH_RANGE = [
+    Location(w, d, s, sl)
+    for w in (400, 700) for d in (100, 115) for s in (5, 17.28) for sl in (0, SLNT_SL)
+]  # fmt: skip
+FLOORED_BY = {k: d for k, d in {"o#": OVERSHOOT_FLOOR, **dict.fromkeys(FLOORED, HAIRLINE_FLOOR)}
+              .items() if d in PARAM_DEVIATIONS}  # fmt: skip
+# what a parameter's new sign probably does (read from Knuth's sources; untested)
+WATCH_EFFECTS = {
+    "o#": "`oo` <= 0, so the sloped serifs that drop by `min(oo, serif_drop)` skip "
+    "their erase (`if drop>0`, cmbase.mf:71, 83) in d, u, fi, ffi; round strokes "
+    "fall short of the baseline and x height instead of overshooting",
+    "apex_o#": "the apexes of A, Delta, Lambda and 4 sit below the cap and figure "
+    "heights (`h+apex_o+apex_oo`, romanu.mf:19, greeku.mf:30, 75, romand.mf:124), the "
+    "points of v and w above the baseline (`-apex_oo`, romanl.mf:645, 675), and the "
+    "ring accent moves (accent.mf:92); plain arithmetic, no guard",
+    "apex_corr#": "the flat between the diagonals at the apex of A, Delta, Lambda, 4, "
+    "v, w, y goes negative, so the diagonals' edges pass each other (`x3r=x2r+apex_corr`, "
+    "romanu.mf:19; `x2l+apex_corr=x3l`, romanl.mf:645, 674); it also enters `diag_ratio` "
+    "and the y's branch test `if alpha1<alpha2` (romanl.mf:766-768), which may flip",
+    "width_adj#": "E, F, Gamma and the other `-width_adj#` capitals get wider, the "
+    "`+width_adj#` ones narrower (beginchar widths, romanu.mf:122, 148; greeku.mf); "
+    "plain arithmetic, no guard",
+    "stem_corr#": "a fraction of a unit (stems shaved by `-stem_corr` thicken that "
+    "much); the `max(tiny.breadth, ...)` guards (romanl.mf:349-352) don't bind",
+}
+
+
+@dataclass(frozen=True)
+class Watch:
+    param: str
+    anchor_signs: tuple[float, ...]
+    anchor_min: float  # units
+    anchor_max: float
+    flips: tuple[Location, ...]  # corners where the sign is none of the anchors'
+    extreme: tuple[Location, float]  # the farthest from the anchors' sign, units
+    floored_by: str | None
+    effect: str
+
+
+def watch_list() -> list[Watch]:
+    """Every numeric parameter whose sign at a corner of the box or of Knuth's
+    range is none of its signs at the 21 anchors, from Knuth's extrapolated
+    values (both floors left out)."""
+    from tools.check.raster import UPM
+
+    def nums(loc: Location) -> dict[str, float]:
+        return {k: v for k, v in params_at(loc, PARAM_DEVIATIONS).values.items()
+                if isinstance(v, float)}  # fmt: skip
+
+    anchors = [nums(loc) for loc in ANCHORS.values()]
+    corners = [(loc, nums(loc)) for loc in WATCH_CORNERS + KNUTH_RANGE]
+    out = []
+    for k in anchors[0]:
+        signs = tuple(sorted({float(np.sign(a[k])) for a in anchors}))
+        flips = [(loc, v[k]) for loc, v in corners if np.sign(v[k]) not in signs]
+        if not flips:
+            continue
+        extreme = max(flips, key=lambda f: (abs(f[1]), f[0].slnt))  # slnt 0 on a tie
+        out.append(Watch(k, signs, min(a[k] for a in anchors) * UPM,
+                         max(a[k] for a in anchors) * UPM, tuple(loc for loc, _ in flips),
+                         (extreme[0], extreme[1] * UPM), FLOORED_BY.get(k),
+                         WATCH_EFFECTS.get(k, "not yet looked at")))  # fmt: skip
+    return out
+
+
+def _where(loc: Location) -> str:
+    return f"wght {loc.wght:g} wdth {loc.wdth:g} opsz {loc.opsz:g} slnt {loc.slnt:g}"
+
+
+def _watch_section() -> list[str]:
+    out = [
+        "## Watch list (not deviations)",
+        "",
+        "Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth "
+        "90/125 × opsz 5/24 × slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth "
+        "100/115 × opsz 5/17.28 × slnt 0/cmsl's) is none of their signs at the 21 "
+        "anchors, from Knuth's extrapolated values (both floors left out). Only `o#` is "
+        "floored; the others are listed with what they probably do, not fixed. "
+        "Parameters whose sign already varies over the anchors (`letter_fit#`, "
+        "`math_spread`) are not listed; `hair#` and `cap_hair#` keep their sign (their "
+        "floor is the `tiny` pen, not 0).",
+        "",
+        "| parameter | signs at the anchors | anchor range (u) | corners where it flips | "
+        "farthest (u) | floored | likely effect |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    sign = {-1.0: "−", 0.0: "0", 1.0: "+"}
+    for w in watch_list():
+        loc, v = w.extreme
+        n_box = sum(f in WATCH_CORNERS for f in w.flips)
+        n_knuth = len(w.flips) - n_box
+        where = f"{n_box} of {len(WATCH_CORNERS)} box corners" + (
+            f", {n_knuth} of Knuth's range" if n_knuth else "")
+        out.append(
+            f"| `{w.param}` | {' '.join(sign[s] for s in w.anchor_signs)} | "
+            f"{w.anchor_min:.1f} to {w.anchor_max:.1f} | {where} | {v:.1f} at {_where(loc)} | "
+            f"{f'`{w.floored_by}`' if w.floored_by else 'no'} | {w.effect} |"
+        )
+    return out + [""]
+
+
 # --- the note ----------------------------------------------------------------
+
+
+def _name(code: int) -> str:
+    return {0o13: "ff", 0o14: "fi", 0o15: "fl", 0o16: "ffi", 0o17: "ffl"}.get(
+        code, chr(code) if 32 < code < 127 else f"#{code}")
 
 
 def _glyph(e: Effect) -> str:
@@ -378,15 +536,43 @@ def _anchor_names() -> set[str]:
     return set(ANCHORS)
 
 
-def _panel(args: tuple[str, str, Location, int]) -> tuple | str:
+def new_erase_window(a: Char, b: Char) -> tuple[float, float, float, float] | None:
+    """Box, in units, around the erases `b` paints that `a` has no
+    counterpart for (each of a's erases takes b's nearest, by box); None if
+    there are none."""
+
+    def boxes(ch: Char) -> list[tuple[float, ...]]:
+        k = units_per_px(ch)
+        return [tuple(v * k for v in it.bbox()) for it in ch.items if it.op == "erase"]
+
+    new = boxes(b)
+    for x in boxes(a):
+        if new:
+            new.remove(min(new, key=lambda y: max(abs(u - v) for u, v in zip(x, y))))
+    if not new:
+        return None
+    b_ = np.array(new)
+    return b_[:, 0].min(), b_[:, 1].min(), b_[:, 2].max(), b_[:, 3].max()
+
+
+ZOOM_PAD = 60.0  # units around a close-up's erase, besides MARGIN
+
+
+def _panel(args: tuple[str, str, Location, int, bool]) -> tuple | str:
     """A small picture of one glyph's change, in a worker: (RGB image,
-    extent) with Knuth's ink grey, added red, removed blue."""
-    dev, _, loc, code = args
+    extent) with Knuth's ink grey, added red, removed blue. `zoom`: only
+    around the erases the deviation adds."""
+    dev, _, loc, code, zoom = args
     try:
         a = chars_at(loc, omit=KNUTH)[code]
         b = chars_at(loc, omit=omit_for(dev))[code]
-        window = changed_window(a, b)
-        _, _, _, ra, rb, box, res = compare(build_outline(a), build_outline(b), window, 4e5)
+        near = new_erase_window(a, b) if zoom else None
+        if near is None:
+            window, pixels = changed_window(a, b), 4e5
+        else:  # a close-up, finer
+            x0, y0, x1, y1 = near
+            window, pixels = (x0 - ZOOM_PAD, y0 - ZOOM_PAD, x1 + ZOOM_PAD, y1 + ZOOM_PAD), 3e6
+        _, _, _, ra, rb, box, res = compare(build_outline(a), build_outline(b), window, pixels)
     except Exception as e:  # noqa: BLE001 — the panel says so
         return f"{type(e).__name__}: {e}"
     img = np.ones(ra.shape + (3,))
@@ -396,9 +582,17 @@ def _panel(args: tuple[str, str, Location, int]) -> tuple | str:
     return img, (box[0] / res, box[2] / res, box[1] / res, box[3] / res)
 
 
+# a deviation's figure opens with these glyphs at this location (then the
+# rest, each where it changes most)
+FOCUS: dict[str, tuple[str, tuple[int, ...]]] = {
+    OVERSHOOT_FLOOR: ("wght 800 wdth 125 opsz 24", (0o14, ord("d"), ord("u"))),  # fi, d, u
+}
+
+
 def _figure(dev: str, effects: list[Effect], locs: dict[str, Location], pool) -> Path | None:
-    """One panel per affected glyph, at the location where it changes most:
-    Knuth's outline in grey, ink added in red, removed in blue."""
+    """One panel per affected glyph, at the location where it changes most
+    (FOCUS's glyphs first, at its location): Knuth's outline in grey, ink
+    added in red, removed in blue."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -419,7 +613,16 @@ def _figure(dev: str, effects: list[Effect], locs: dict[str, Location], pool) ->
     if len(picks) > 48:  # the floor touches nearly everything: show the worst
         picks = sorted(picks, key=lambda e: -(e.added + e.removed))[:48]
         picks.sort(key=lambda e: e.code)
-    panels = pool.map(_panel, [(dev, e.location, locs[e.location], e.code) for e in picks])
+    if dev in FOCUS:
+        where, codes = FOCUS[dev]
+        at = {e.code: e for e in effects if e.location == where and e.code in codes}
+        missing = [c for c in codes if c not in at]
+        if missing:
+            raise ValueError(f"{dev}: no change at {where} for codes {missing}")
+        picks = [at[c] for c in codes] + [e for e in picks if e.code not in codes]
+    zoom = set(FOCUS[dev][1]) if dev in FOCUS else set()
+    panels = pool.map(_panel, [(dev, e.location, locs[e.location], e.code, e.code in zoom)
+                               for e in picks])  # fmt: skip
     cols = min(8, len(picks))
     rows = -(-len(picks) // cols)
     fig, axes = plt.subplots(rows, cols, figsize=(max(2.6 * cols, 9), 2.9 * rows + 0.4),
@@ -427,16 +630,21 @@ def _figure(dev: str, effects: list[Effect], locs: dict[str, Location], pool) ->
     for ax in axes.flat:
         ax.set_axis_off()
     for ax, e, panel in zip(axes.flat, picks, panels):
-        c = chr(e.code) if 32 < e.code < 127 else f"#{e.code}"
+        c = _name(e.code)
         if isinstance(panel, str):
             ax.text(0.5, 0.5, panel[:60], ha="center", va="center", fontsize=6, wrap=True)
         else:
             ax.imshow(panel[0], extent=panel[1])
-        ax.set_title(f"{c} at {e.location}\n+{e.added:.0f} −{e.removed:.0f} u², "
+        where, of = ("close-up at the restored erase", " (whole glyph)") if e.code in zoom \
+            else (f"at {e.location}", "")  # fmt: skip
+        ax.set_title(f"{c} {where}\n+{e.added:.0f} −{e.removed:.0f} u²{of}, "
                      f"{e.distance:.1f} u", fontsize=7)  # fmt: skip
-    fig.suptitle(f"{dev}: each glyph where it changes most (at an anchor if it changes "
-                 "at one). Grey: Knuth's ink; red: added; blue: removed", fontsize=10)  # fmt: skip
-    fig.tight_layout()
+    first = (f"{', '.join(_name(c) for c in FOCUS[dev][1])} at {FOCUS[dev][0]} around the "
+             "erase it restores, then " if dev in FOCUS else "")  # fmt: skip
+    fig.suptitle(f"{dev}: {first}each glyph where it changes most (at an anchor if it "
+                 "changes at one). Grey: Knuth's ink; red: added; blue: removed",
+                 fontsize=10)  # fmt: skip
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.6 / fig.get_figheight()))  # the title's band
     FIGURES.mkdir(parents=True, exist_ok=True)
     path = FIGURES / f"{dev}.png"
     fig.savefig(path, dpi=90)
@@ -563,6 +771,7 @@ def markdown(m: Measurement, figures: dict[str, Path | None]) -> str:
             "All deviations together.", ""]  # fmt: skip
     out += _section(ALL, m, figures.get(ALL), loc_names)
     out += _structure_section(m)
+    out += _watch_section()
     return "\n".join(out) + "\n"
 
 
@@ -612,7 +821,77 @@ def _structure_section(m: Measurement) -> list[str]:
     return out + [""]
 
 
-def main() -> int:
+# --- the overshoot floor's probe ----------------------------------------------
+
+PROBE = FIGURES / "overshoot-floor-probe.md"
+PROBE_FLOORS = (0.0, 0.1, 1.0, 8.0)  # units at UPM
+PROBE_GLYPHS = (0o14, 0o16, ord("d"), ord("u"))  # fi, ffi, d, u
+# Task 7's 20 masters (tests/test_plan.py: FOUR + CORNERS); the first is the default
+PROBE_MASTERS = (
+    (400, 100, 10, 0), (700, 100, 10, 0), (400, 100, 5, 0), (400, 100, 24, 0),
+    *[(w, d, s, sl) for w in AXES["wght"] for d in AXES["wdth"] for s in AXES["opsz"]
+      for sl in (0, -12)],
+)  # fmt: skip
+
+
+def _probe(args: tuple[float, int]) -> dict:
+    """plan_glyph for one glyph over PROBE_MASTERS with the overshoot floor at
+    `units`, in a worker: the floor is set in this worker's axes module only."""
+    units, code = args
+    from tools.check.point_budget import plan_glyph
+    from tools.space import axes
+
+    axes.OVERSHOOT_FLOOR_UNITS = units
+    try:
+        return plan_glyph(code, PROBE_MASTERS)
+    except Exception as e:  # noqa: BLE001 — recorded in the note
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def probe_markdown(res: dict[tuple[float, int], dict], floors, glyphs) -> str:
+    out = [
+        "# Overshoot floor: which floors keep fi, ffi, d and u plannable",
+        "",
+        f"Generated by `{COMMAND} probe-floor`; do not edit. Each glyph is planned "
+        "(tools/geom/plan.py, via tools.check.point_budget.plan_glyph) across Task 7's "
+        f"{len(PROBE_MASTERS)} masters (cmr10, cmb10, opsz 5 and 24 at the default, and "
+        "the box's 16 corners) with `o#` held at least the floor. The shipped floor is "
+        f"{_units(OVERSHOOT_FLOOR_UNITS)}.",
+        "",
+        "| floor (units) | " + " | ".join(_name(c) for c in glyphs) + " |",
+        "|---|" + "---|" * len(glyphs),
+    ]
+    for f in floors:
+        cells = []
+        for c in glyphs:
+            r = res[(f, c)]
+            if "error" in r:
+                cells.append("PlanError: " + r["error"].split(": [")[0])
+            elif r["compatible"]:
+                cells.append(f"compatible, tight ≤ {max(r['tight']):.2f} u")
+            else:
+                cells.append(f"not compatible, tight ≤ {max(r['tight']):.2f} u")
+        out.append(f"| {f:g} | " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n"
+
+
+def probe_floor(workers: int = WORKERS) -> int:
+    jobs = [(f, c) for f in PROBE_FLOORS for c in PROBE_GLYPHS]
+    with ProcessPoolExecutor(workers, max_tasks_per_child=1) as pool:
+        res = dict(zip(jobs, pool.map(_probe, jobs)))
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    PROBE.write_text(probe_markdown(res, PROBE_FLOORS, PROBE_GLYPHS))
+    print(f"wrote {PROBE}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["probe-floor"]:
+        return probe_floor()
+    if argv:
+        print(f"usage: {COMMAND} [probe-floor]", file=sys.stderr)
+        return 2
     m = measure()
     locs = dict(locations())
     with ProcessPoolExecutor(WORKERS) as pool:
