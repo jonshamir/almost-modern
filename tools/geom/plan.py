@@ -20,7 +20,10 @@ makes it:
 - dish_tips: a dish tip's crossing goes onto the element boundary that is
   within TIP_REACH of it in the most masters (the default's own on a tie),
   and the cut starts on the lens curve's point nearest it;
-- cut_corners: the cutter knot a cut keeps sharp is the default master's;
+- cut_corners: the cutter knot a cut keeps sharp is the one most masters
+  keep (the default's on a tie); a master whose cut does not pass that knot
+  keeps its own (the default may keep none where a slanted master's cut
+  turns a sharp corner: fl at wght 300 opsz 5 slnt -12);
 - stretches: never delete. Where masters' cuts cross different elements, the
   cut keeps every element any master keeps; a master that cuts one away keeps
   it at zero length where it vanished (negative.splice_planned);
@@ -213,8 +216,14 @@ def _decide_cut(
         gs = [tip_params(plan, key, a.probe) for a in group]
     else:
         gs = [(a.probe.g_enter, a.probe.g_leave) for a in group]
-        joints = a0.probe.joints
-        plan.cut_corners[key] = joints[0] if joints else -1
+        # the corner most masters keep sharp (the default's on a tie); a
+        # master whose cut does not pass it keeps its own (apply_cut)
+        own = [a.probe.joints[0] if a.probe.joints else -1 for a in group]
+        kept = [j for j in own if j >= 0]
+        plan.cut_corners[key] = (
+            max(sorted(set(kept)), key=lambda j: (kept.count(j), j == own[default]))
+            if kept else -1
+        )  # fmt: skip
     for side in (0, 1):
         wheres = [locate(c, g[side]) for c, g in zip(contours, gs)]
         targets = [own_target(c, w, side) for c, w in zip(contours, wheres)]
@@ -265,14 +274,16 @@ def make_plan(
         items = [ch.items[index] for ch in masters]
         if _negative(first):
             actions = [b.probe(it) for b, it in zip(builds, items)]
-            shapes = [[(a.kind, a.piece, getattr(a.probe, "crossed", None)) for a in acts]
-                      for acts in actions]  # fmt: skip
-            if any(s != shapes[default] for s in shapes):
+            # a cut that fails leaves its piece as it was, as does no cut
+            done = [{a.piece: a for a in acts if a.kind != "fail"} for acts in actions]
+            shapes = [{i: (a.kind, getattr(a.probe, "crossed", None)) for i, a in d.items()}
+                      for d in done]  # fmt: skip
+            if any(sh != shapes[default] for sh in shapes):
                 raise PlanError(f"{name}: item {first.ordinal} cuts differently: "
-                                f"{[[x[:2] for x in s] for s in shapes]}")  # fmt: skip
-            for j, a0 in enumerate(actions[default]):
+                                f"{[sorted(sh.items()) for sh in shapes]}")  # fmt: skip
+            for i, a0 in done[default].items():
                 if a0.kind == "dish" or (a0.kind == "cut" and a0.probe.crossed is not None):
-                    group = [acts[j] for acts in actions]
+                    group = [d[i] for d in done]
                     contours = [b.contour_of(a) for b, a in zip(builds, group)]
                     _decide_cut(plan, first.ordinal, group, contours, default)
             try:

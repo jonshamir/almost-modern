@@ -829,13 +829,17 @@ def apply_cut(
     joints: list[int],
 ) -> list[Contour]:
     """The piece's contours cut as probed, at the crossings `enter` and
-    `leave` (element, u), with the planned stretch and cutter joints."""
+    `leave` (element, u), with the planned stretch and cutter joints (or,
+    where none of those is on this cut, the probe's own)."""
     if probe.crossed is None:
         kept = [c for j, c in enumerate(piece.contours) if j not in probe.swallowed]
         rest = Piece(piece.ordinal, piece.op, kept)
         add_hole(rest, cutter)
         return rest.contours
     knife = probe.knife
+    offsets, length, _ = _on_stretch(knife, probe.k_enter, probe.span)
+    if not any(TINY < offsets[j] < length - TINY for j in joints):
+        joints = probe.joints  # the planned corner is not on this cut: its own
 
     def part(p0: np.ndarray, p1: np.ndarray) -> Segs:
         return _stretch(knife, probe.k_enter, probe.span, p0, p1, n, joints)
