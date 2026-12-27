@@ -7,7 +7,11 @@ outer one) counter-clockwise and the rest (its holes) clockwise; write_ufo
 checks it and raises if a contour runs the other way (Ruling 29). It never
 turns a contour round itself: a contour of about zero area (a null-pen
 stroke), whose area's sign is noise, would be turned by noise. Every segment
-is a `curve`.
+is a `curve`, except those of a straight element (`Element.line`), which are
+`line`s: one per cubic, without the cubic's handles.
+
+A glyph's other branch (a, 7) is written beside it as `<name>.alt`, with no
+code point.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import numpy as np
 import ufoLib2
 from ufoLib2.objects import Contour, Point
 
-from tools.build.glyphs import glyph_identity
+from tools.build.glyphs import alternate_name, glyph_identity
 from tools.check.raster import UPM
 from tools.geom import outline
 from tools.geom.outline import Outline
@@ -38,10 +42,14 @@ def _contour(source: outline.Contour, hole: bool, identifier: str) -> Contour:
             f"contour {identifier}: area {area:.2f}, not PostScript direction: "
             f"should run {want}"
         )
-    # a closed contour's last two off-curves lead back to its first point
+    straight = [getattr(e, "line", False) for e in source.elements for _ in e.segs]
+    # a point's type is that of the segment ending on it, so the first point's
+    # is the last segment's, whose off-curves (if it has any) close the list
     points = []
-    for on, off1, off2, _ in segs.tolist():
-        points += [Point(*on, type="curve"), Point(*off1), Point(*off2)]
+    for i, (on, off1, off2, _) in enumerate(segs.tolist()):
+        points.append(Point(*on, type="line" if straight[i - 1] else "curve"))
+        if not straight[i]:
+            points += [Point(*off1), Point(*off2)]
     return Contour(points=points, identifier=identifier)
 
 
@@ -50,8 +58,30 @@ def _ordinal_id(ordinal: float) -> str:
     return f"{ordinal:.3f}".rstrip("0").rstrip(".")
 
 
-def write_ufo(font: str, outlines: list[Outline], path: Path, upm: int = UPM) -> None:
+def _write_glyph(
+    ufo: ufoLib2.Font, name: str, code_point: int | None, o: Outline
+) -> None:
+    glyph = ufo.newGlyph(name)
+    glyph.width = round(o.advance)
+    glyph.unicodes = [] if code_point is None else [code_point]
+    glyph.contours = [
+        _contour(c, j > 0, f"p{_ordinal_id(piece.ordinal)}c{j}")
+        for piece in o.pieces
+        for j, c in enumerate(piece.contours)
+    ]
+
+
+def write_ufo(
+    font: str,
+    outlines: list[Outline],
+    path: Path,
+    upm: int = UPM,
+    alternates: dict[str, Outline] | None = None,
+) -> None:
     """Write the outlines, all of them, as the UFO at `path` (replacing it).
+
+    `alternates` maps a glyph name ("a", "seven") to the outline of its other
+    branch, written as `<name>.alt` with no code point.
 
     ValueError if two outlines share a glyph name.
     """
@@ -63,12 +93,7 @@ def write_ufo(font: str, outlines: list[Outline], path: Path, upm: int = UPM) ->
         name, code_point = glyph_identity(o.name)
         if name in ufo:
             raise ValueError(f"{font}: two characters for glyph {name!r}: {o.name!r}")
-        glyph = ufo.newGlyph(name)
-        glyph.width = round(o.advance)
-        glyph.unicodes = [] if code_point is None else [code_point]
-        glyph.contours = [
-            _contour(c, j > 0, f"p{_ordinal_id(piece.ordinal)}c{j}")
-            for piece in o.pieces
-            for j, c in enumerate(piece.contours)
-        ]
+        _write_glyph(ufo, name, code_point, o)
+    for name, o in (alternates or {}).items():
+        _write_glyph(ufo, alternate_name(name), None, o)
     ufo.save(path, overwrite=True)

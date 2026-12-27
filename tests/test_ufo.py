@@ -182,3 +182,49 @@ def test_crossing_stroke_pieces_have_their_ordinal_in_the_identifier(tmp_path):
     write_ufo("cmr10", [o], tmp_path / "t.ufo")
     font = ufoLib2.Font.open(tmp_path / "t.ufo")
     assert [c.identifier for c in font["o"]] == ["p3c0", "p3.007c0"]
+
+
+@pytest.mark.parametrize("straight", [0, 1, 3])  # 3: the closing segment
+def test_line_element_written_as_line(tmp_path, straight):
+    contour = square(0, 100)
+    contour.elements[straight].line = True
+    write_ufo("cmr10", [outline("The letter o", contour)], tmp_path / "t.ufo")
+    (got,) = ufoLib2.Font.open(tmp_path / "t.ufo")["o"]
+    # a point's type is that of the segment ending on it
+    want = []
+    for i in range(4):
+        want.append("line" if (i - 1) % 4 == straight else "curve")
+        if i != straight:
+            want += [None, None]
+    assert [p.segmentType for p in got.points] == want
+    assert on_points(got) == [(0, 0), (100, 0), (100, 100), (0, 100)]
+    assert signed_area(got) == pytest.approx(10000)
+
+
+def test_a_line_element_of_two_cubics_is_two_lines(tmp_path):
+    contour = square(0, 100)
+    a, mid, b = np.array([(0, 0), (50, 0), (100, 0)], dtype=float)
+    halves = [[p, p + (q - p) / 3, q - (q - p) / 3, q] for p, q in [(a, mid), (mid, b)]]
+    contour.elements[0] = Element("seg", 0, np.array(halves))
+    contour.elements[0].line = True
+    write_ufo("cmr10", [outline("The letter o", contour)], tmp_path / "t.ufo")
+    (got,) = ufoLib2.Font.open(tmp_path / "t.ufo")["o"]
+    assert [p.segmentType for p in got.points][:3] == ["curve", "line", "line"]
+    assert on_points(got) == [(0, 0), (50, 0), (100, 0), (100, 100), (0, 100)]
+
+
+def test_alternates_written(tmp_path):
+    a = outline("The letter a", square(0, 100))
+    seven = outline("The numeral 7", square(0, 100))
+    alternates = {
+        "a": outline("The letter a", square(0, 50), advance=555.6),
+        "seven": outline("The numeral 7", square(0, 70)),
+    }
+    write_ufo("cmr10", [a, seven], tmp_path / "t.ufo", alternates=alternates)
+    font = ufoLib2.Font.open(tmp_path / "t.ufo")
+    assert sorted(font.keys()) == ["a", "a.alt", "seven", "seven.alt"]
+    assert font["a"].unicodes == [0x61] and font["seven"].unicodes == [0x37]
+    assert font["a.alt"].unicodes == [] and font["seven.alt"].unicodes == []
+    assert font["a.alt"].width == 556
+    assert on_points(font["a.alt"][0])[1] == (50, 0)
+    assert on_points(font["a"][0])[1] == (100, 0)
