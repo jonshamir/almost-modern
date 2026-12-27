@@ -285,11 +285,15 @@ def _chars_with(code, **params):
 
 @pytest.mark.tex
 def test_a_serif_jut_going_to_zero_keeps_the_signature():
-    # the serif-axis spike's n (notes/phase2-shared-designspace.md): with no
-    # jut the sloped serif's cut crosses the stem's side below its top-left
-    # corner arc, which goes; the plan keeps the arc at zero length
+    # the serif-axis spike's n (notes/phase2-shared-designspace.md): with
+    # (nearly) no jut the sloped serif's cut crosses the stem's side below
+    # its top-left corner arc, which goes; the plan keeps the arc at zero
+    # length. As in the spike, jut, tiny and dish stop at 1e-4 em (0.2
+    # units): at jut 0 the dish lenses' tips fall on the stems' corners and
+    # the dish cut fails; at dish 0 Knuth skips the erase (cmbase.mf:54)
     full = chars(ord("n"), FOUR[:1])[0]
-    nojut = _chars_with(ord("n"), **{"jut#": 0.0})
+    nojut = _chars_with(ord("n"), **{"jut#": 1e-4, "tiny#": 1e-4, "dish#": 1e-4})
+    assert build_outline(full).signature() != build_outline(nojut).signature()
     plan = make_plan([full, nojut])
     a, b = build_outline(full, plan=plan), build_outline(nojut, plan=plan)
     assert a.signature() == b.signature()
@@ -303,3 +307,11 @@ def test_the_plan_is_a_dataclass_of_the_brief():
             "dish_tips"} <= fields  # fmt: skip
     assert Element("seg", 0, np.zeros((1, 4, 2))).line is False
     assert Contour([]).elements == []
+
+
+def test_a_turned_contour_keeps_its_lines():
+    # Task 8 writes line elements as UFO line points
+    line = np.array([[[0, 0], [1, 0], [2, 0], [3, 0]]], float)
+    c = Contour([Element("seg", 0, line, line=True), Element("seg", 1, line[:, ::-1].copy())])
+    assert [e.line for e in c.turned().elements] == [True, False]
+    assert [e.line for e in c.turned().turned().elements] == [True, False]
