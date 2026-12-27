@@ -1,0 +1,113 @@
+"""Masters (tools/space/masters.py): both branches per master, one plan per glyph."""
+
+import shutil
+
+import pytest
+
+from tools.build.glyphs import glyph_identity
+from tools.geom.engine import paint_shape
+from tools.geom.plan import PlanError
+from tools.space.axes import ANCHORS, DEFAULT
+from tools.space.branches import BRANCHES, DEFAULT_SIDE
+from tools.space.masters import (
+    Master,
+    compat_signature,
+    font_plan,
+    glyph_chars,
+    master_outlines,
+    masters_at,
+)
+
+PHASE1 = ["cmr10", "cmb10", "cmr5", "cmr17"]
+needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
+
+
+def tex(f):
+    return pytest.mark.tex(needs_tex(f))
+
+
+@pytest.fixture(scope="module")
+def phase1_masters():
+    return masters_at([ANCHORS[f] for f in PHASE1])
+
+
+@pytest.fixture(scope="module")
+def phase1_plans(phase1_masters):
+    return font_plan(phase1_masters)
+
+
+def test_font_plan_needs_the_default_first():
+    with pytest.raises(ValueError, match="DEFAULT"):
+        font_plan([Master(ANCHORS["cmb10"], {}, {})])
+    with pytest.raises(ValueError):
+        font_plan([])
+
+
+def test_glyph_chars_take_only_a_and_seven_from_the_other_side():
+    # stand-ins: the side is all glyph_chars reads, through the dicts
+    a, seven, b = ord("a"), ord("7"), ord("b")
+
+    class C:
+        def __init__(self, code, side):
+            self.code, self.side = code, side
+            self.name = {a: "The letter a", seven: "The numeral 7", b: "The letter b"}[code]
+
+    def master(loc):
+        return Master(
+            loc,
+            {c: C(c, 0) for c in (a, seven, b)},
+            {c: C(c, 1) for c in (a, seven, b)},
+        )
+
+    by_name = glyph_chars([master(DEFAULT), master(ANCHORS["cmb10"])])
+    assert sorted(by_name) == ["a", "a.alt", "b", "seven", "seven.alt"]
+    assert [c.side for c in by_name["a"]] == [0, 0]
+    assert [c.side for c in by_name["a.alt"]] == [1, 1]
+    assert [c.side for c in by_name["seven.alt"]] == [1, 1]
+    assert [c.side for c in by_name["b"]] == [0, 0]
+
+
+def test_glyph_chars_refuse_masters_with_other_glyphs():
+    class C:
+        def __init__(self, code):
+            self.code, self.name = code, f"The letter {chr(code)}"
+
+    m0 = Master(DEFAULT, {98: C(98)}, {98: C(98)})
+    m1 = Master(ANCHORS["cmr5"], {98: C(98), 99: C(99)}, {98: C(98), 99: C(99)})
+    with pytest.raises(PlanError, match=r"\[.c.\]"):
+        glyph_chars([m0, m1])
+
+
+@tex
+def test_masters_carry_both_sides(phase1_masters):
+    from tools.space.generate import chars_at
+
+    hooks = {hook: DEFAULT_SIDE[g] for g, (hook, _) in BRANCHES.items()}
+    cmr10, cmb10 = phase1_masters[0], phase1_masters[1]
+    assert cmr10.loc == DEFAULT and cmb10.loc == ANCHORS["cmb10"]
+    assert cmr10.chars.keys() == chars_at(DEFAULT, forced=hooks).keys()
+    for m in phase1_masters:
+        for g, (_, code) in BRANCHES.items():
+            assert paint_shape(m.chars[code]) != paint_shape(m.alt_chars[code]), (m.loc, g)
+    # the a's two constructions: cmr10's and cmb10's own, each on both
+    a = ord("a")
+    assert paint_shape(cmr10.chars[a]) == paint_shape(cmb10.chars[a])
+    assert paint_shape(cmr10.alt_chars[a]) == paint_shape(cmb10.alt_chars[a])
+
+
+@tex
+def test_font_plan_compatible_over_phase1_anchors(phase1_masters, phase1_plans):
+    names = {glyph_identity(ch.name)[0] for ch in phase1_masters[0].chars.values()}
+    assert set(phase1_plans) == names | {"a.alt", "seven.alt"}
+    signatures: dict[str, set] = {}
+    for m in phase1_masters:
+        outlines, alternates = master_outlines(m, phase1_plans)
+        assert set(alternates) == {"a", "seven"}
+        assert len(outlines) == len(m.chars)
+        for o in outlines:
+            signatures.setdefault(glyph_identity(o.name)[0], set()).add(compat_signature(o))
+        for name, o in alternates.items():
+            signatures.setdefault(f"{name}.alt", set()).add(compat_signature(o))
+    assert set(signatures) == set(phase1_plans)
+    differ = sorted(n for n, s in signatures.items() if len(s) != 1)
+    assert differ == []
