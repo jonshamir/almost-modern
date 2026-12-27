@@ -9,6 +9,8 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.13",
     "ufoLib2>=0.16",
+    "ufo2ft>=3.3",
+    "brotli>=1.1",
 ]
 
 [project.optional-dependencies]
