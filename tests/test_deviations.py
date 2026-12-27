@@ -13,7 +13,8 @@ from tools.space.generate import DEVIATIONS
 
 def test_register_entries():
     ids = [d.id for d in dv.REGISTER]
-    assert ids == ["pixel-constants-zero", "hairline-floor", "bulb-cut", "bulb-nick"]
+    assert ids == ["pixel-constants-zero", "hairline-floor", "overshoot-floor", "bulb-cut",
+                   "bulb-nick"]  # fmt: skip
     assert set(dv.MEASURED) == DEVIATIONS  # every omittable deviation is measured
     for d in dv.REGISTER:
         assert d.title and d.change and d.reason and d.decided and d.code
@@ -21,6 +22,9 @@ def test_register_entries():
             assert (ROOT / path).exists(), path
     floor = next(d for d in dv.REGISTER if d.id == "hairline-floor")
     assert "hair#" in floor.change and "cap_hair#" in floor.change
+    o_floor = next(d for d in dv.REGISTER if d.id == "overshoot-floor")
+    assert "o#" in o_floor.change and "provisional" in o_floor.decided
+    assert "cmbase.mf:83" in o_floor.reason
     assert "not" in dv.NOT_DEVIATIONS
 
 
@@ -75,3 +79,28 @@ def test_markdown_lists_effects(tmp_path):
     assert "anchors changed: cmb10" in text
     for d in dv.REGISTER:
         assert f"`{d.id}`" in text
+
+
+def test_overshoot_figure_shows_fi_d_u_at_the_heavy_large_corner():
+    where, glyphs = dv.FOCUS["overshoot-floor"]
+    assert where in dict(dv.locations())
+    assert dict(dv.locations())[where] == dv.Location(800, 125, 24, 0)
+    assert glyphs == (0o14, ord("d"), ord("u"))  # fi, d, u
+
+
+def test_watch_list():
+    w = {x.param: x for x in dv.watch_list()}
+    assert set(w) == {"o#", "apex_o#", "apex_corr#", "width_adj#", "stem_corr#"}
+    assert w["o#"].floored_by == "overshoot-floor"
+    assert all(x.floored_by is None for k, x in w.items() if k != "o#")
+    for x in w.values():
+        assert x.effect and x.flips and np.sign(x.extreme[1]) not in x.anchor_signs
+    assert w["o#"].extreme[0] in (dv.Location(800, 90, 24, 0), dv.Location(800, 90, 24, -12))
+    assert len(dv.WATCH_CORNERS) == 16
+
+
+def test_markdown_has_the_watch_list():
+    m = dv.Measurement([], {}, {}, {})
+    text = dv.markdown(m, {})
+    assert "## Watch list (not deviations)" in text
+    assert "`apex_o#`" in text
