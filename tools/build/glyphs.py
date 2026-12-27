@@ -141,3 +141,8 @@ def glyph_identity(cmchar: str) -> tuple[str, int | None]:
     if u is None:
         return "polishcross", None
     return _NAME_OVERRIDES.get(u) or UV2AGL.get(u) or f"uni{u:04X}", u
+
+
+def alternate_name(name: str) -> str:
+    """The glyph name of `name`'s other branch, which has no code point."""
+    return f"{name}.alt"
