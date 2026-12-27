@@ -7,7 +7,9 @@ parts the rows touch: cmbase.mf becomes almbase.mf, roman.mf almroman.mf and
 so on. Two hooks force the construction branches that flip inside the design
 space; each is read only when known, so an unforced run takes Knuth's branch:
 
-    alm_a_foot    1 = the a's foot, 0 = its hook (the test at romanl.mf:38)
+    alm_a_foot    1 = the a's foot, 0 = its hook (the test at romanl.mf:38,
+                  and the same test in adjust_fit at :16, where the foot
+                  takes .25u off the right side bearing)
     alm_arm_flip  1/0 for the test at cmbase.mf:110 in `arm`, for the 7's
                   second `arm` call only (romand.mf:230, the beak's upward
                   extension; the first, :227, keeps Knuth's test)
@@ -57,15 +59,17 @@ OVERLAY_FILES: dict[str, str] = {
 }
 
 # (Knuth file, line, old, new): the branch hooks.
-_A_TEST = "if hair#+.5stem#>1.5u#:"
+_A_TEST = "if hair#+.5stem#>1.5u#:"  # the drawing (:38) and the advance (:16)
+_A_HOOK = ("if if known alm_a_foot: alm_a_foot>0 else: "
+           + _A_TEST.removeprefix("if ").removesuffix(":") + " fi:")  # fmt: skip
 _ARM_TEST = "if (y$$>y$) <> (ypart precontrol 1 of p_ > ypart postcontrol 1 of p_):"
 # Only the beak's upward extension: Knuth's tests for the 7's two arms are
 # (romand.mf:227, :230) = (F, F) at cmr5, cmr10, cmb10, cmbx12 and (F, T) at
 # cmbx5 and cmbx7, so the first arm keeps Knuth's own test.
 _SEVEN_ARM = "arm(2',3,b,beak_darkness,x3r-x.a0);"
 HOOKS: list[tuple[str, int, str, str]] = [
-    ("romanl.mf", 38, _A_TEST,
-     "if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:"),
+    ("romanl.mf", 16, _A_TEST, _A_HOOK),
+    ("romanl.mf", 38, _A_TEST, _A_HOOK),
     ("cmbase.mf", 6, "cmbase:=1;", "almbase:=1; alm_seven_:=0;"),
     ("cmbase.mf", 110, _ARM_TEST,
      "if if (known alm_arm_flip) and (alm_seven_=1): alm_arm_flip>0 else: "

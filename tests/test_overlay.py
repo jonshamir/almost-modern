@@ -62,8 +62,10 @@ def test_overlay_keeps_knuth_line_numbers():
 
 def test_hooks_are_in_place():
     files = render_overlay()
-    a = files["almromanl.mf"].split("\n")[37]
-    assert "if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:" in a
+    a = files["almromanl.mf"].split("\n")
+    foot = "if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:"
+    assert foot in a[15]  # the advance: adjust_fit's right side bearing
+    assert foot in a[37]  # the drawing
     seven = files["almromand.mf"].split("\n")
     assert "alm_seven_:=1; arm(2',3,b,beak_darkness,x3r-x.a0); alm_seven_:=0;" in seven[229]
     assert "alm_seven_" not in "".join(seven[:229] + seven[230:])
@@ -72,6 +74,14 @@ def test_hooks_are_in_place():
     assert base[109].lstrip().startswith(
         "if if (known alm_arm_flip) and (alm_seven_=1): alm_arm_flip>0 else: (y$$>y$) <>"
     )
+
+
+def test_a_has_no_unhooked_foot_test():
+    text = render_overlay()["almromanl.mf"]
+    a = text.split('cmchar "The letter a";')[1].split("cmchar ")[0]
+    assert a.count("alm_a_foot>0") == 2
+    hooked = "if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi"
+    assert "hair#+.5stem#>1.5u#" not in a.replace(hooked, "")
 
 
 @pytest.mark.tex
