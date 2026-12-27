@@ -24,7 +24,7 @@ def test_register_entries():
     assert "hair#" in floor.change and "cap_hair#" in floor.change
     o_floor = next(d for d in dv.REGISTER if d.id == "overshoot-floor")
     assert "o#" in o_floor.change and "provisional" in o_floor.decided
-    assert "cmbase.mf:83" in o_floor.reason
+    assert "cmbase.mf:71, 83" in o_floor.reason
     assert "not" in dv.NOT_DEVIATIONS
 
 
@@ -104,3 +104,16 @@ def test_markdown_has_the_watch_list():
     text = dv.markdown(m, {})
     assert "## Watch list (not deviations)" in text
     assert "`apex_o#`" in text
+
+
+def test_new_erase_window_finds_only_the_added_erase():
+    upper = _item([(0, 90), (10, 90), (10, 100)], op="erase")
+    lower = _item([(20, 0), (30, 0), (30, 1)], op="erase")
+    a = _char([_item([(0, 0), (40, 0), (40, 100)]), upper])
+    b = _char([*a.items, lower])
+    k = 2000 / 100
+    assert dv.new_erase_window(a, a) is None
+    assert dv.new_erase_window(a, b) == (20 * k, 0, 30 * k, 1 * k)
+    moved = _char([_item([(0, 0), (40, 0), (40, 100)]),
+                   _item([(0, 92), (10, 92), (10, 102)], op="erase"), lower])  # fmt: skip
+    assert dv.new_erase_window(a, moved) == (20 * k, 0, 30 * k, 1 * k)

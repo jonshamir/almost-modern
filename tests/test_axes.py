@@ -124,7 +124,11 @@ def test_unknown_parameter_deviation_is_refused():
 
 # --- the overshoot floor (a provisional deviation: tools/space/deviations.py) ---
 
-from tools.space.axes import OVERSHOOT_FLOOR, PARAM_DEVIATIONS  # noqa: E402
+from tools.space.axes import (  # noqa: E402
+    OVERSHOOT_FLOOR,
+    OVERSHOOT_FLOOR_UNITS,
+    PARAM_DEVIATIONS,
+)
 
 NO_O_FLOOR = frozenset({OVERSHOOT_FLOOR})
 HEAVY_BIG = Location(800, 125, 24, 0)  # Task 7: o# < 0 here, the d loses its erase
@@ -138,6 +142,7 @@ def test_overshoot_floor_changes_no_anchor(font):
 
 def test_overshoot_floor_holds_o_at_zero_and_nothing_else():
     raw, floored = params_at(HEAVY_BIG, NO_O_FLOOR).values, params_at(HEAVY_BIG).values
+    assert OVERSHOOT_FLOOR_UNITS == 0  # the controller's ruling, 2026-12-27
     assert raw["o#"] < 0 and floored["o#"] == 0
     for k, v in raw.items():  # apex_o# and the rest stay
         if k != "o#":

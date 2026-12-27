@@ -12,11 +12,12 @@ UPM) wider than the `tiny` pen at every location, so that Knuth's own check
 least 5.5 units at every anchor, so the anchors keep his parameters.
 `params_at(loc, omit={HAIRLINE_FLOOR})` leaves it out.
 
-A second, provisional one: the overshoot floor. `o#` is held at max(value, 0)
-at every location. It extrapolates below 0 at the heavy, large corner (wght
-800 opsz 24), where the lower sloped serifs' drop `min(oo, serif_drop)` falls
-to <= 0 and `if drop>0` (cmbase.mf:83) skips their erase, so d, u, fi and ffi
-lose a paint item there. `o#` is at least 22 units at every anchor.
+A second, provisional one: the overshoot floor. `o#` is held at
+max(value, OVERSHOOT_FLOOR_UNITS) at every location (0 for now). It
+extrapolates below 0 at the heavy, large corner (wght 800 opsz 24), where the
+sloped serifs whose drop is `min(oo, serif_drop)` (d, u, and the i of fi and
+ffi) skip their erase (`if drop>0`, cmbase.mf:71, 83), so those glyphs lose a
+paint item there. `o#` is at least 22 units at every anchor.
 `omit={OVERSHOOT_FLOOR}` leaves it out.
 """
 
@@ -62,7 +63,8 @@ HAIRLINE_FLOOR = "hairline-floor"  # its id in the register
 FLOORED = ("hair#", "cap_hair#")  # the hairlines whose `pos` trips "bad pos"
 FLOOR_UNITS = 4.0  # font units at UPM, above `tiny#`
 
-OVERSHOOT_FLOOR = "overshoot-floor"  # its id in the register: o# >= 0
+OVERSHOOT_FLOOR = "overshoot-floor"  # its id in the register
+OVERSHOOT_FLOOR_UNITS = 0.0  # font units at UPM: o#'s least value
 PARAM_DEVIATIONS = frozenset({HAIRLINE_FLOOR, OVERSHOOT_FLOOR})  # the ones params_at takes
 
 
@@ -130,7 +132,7 @@ def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
         for k in FLOORED:
             numbers[k] = max(numbers[k], floor)
     if OVERSHOOT_FLOOR not in omit:
-        numbers["o#"] = max(numbers["o#"], 0.0)
+        numbers["o#"] = max(numbers["o#"], OVERSHOOT_FLOOR_UNITS / UPM)
     # booleans are the same in every font of the family
     values = {k: numbers.get(k, v) for k, v in _template().values.items()}
     return Params(values, loc.opsz)

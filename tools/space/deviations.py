@@ -45,6 +45,7 @@ from tools.space.axes import (
     FLOORED,
     HAIRLINE_FLOOR,
     OVERSHOOT_FLOOR,
+    OVERSHOOT_FLOOR_UNITS,
     PARAM_DEVIATIONS,
     SLNT_SL,
     Location,
@@ -112,18 +113,22 @@ REGISTER: list[Deviation] = [
     Deviation(
         OVERSHOOT_FLOOR,
         "Overshoot floor: o# is never below 0 (provisional)",
-        "`o#` is held at max(value, 0) at every location. Nothing derived from "
-        "it is touched otherwise (`o` and `oo` follow it, cmbase.mf:529, 535); "
-        "`apex_o#`, a parameter of its own, is left alone (see the watch list).",
+        f"`o#` is held at max(value, {OVERSHOOT_FLOOR_UNITS:g} units) at every "
+        "location. Nothing derived from it is touched otherwise (`o` and `oo` "
+        "follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, is "
+        "left alone (see the watch list).",
         "Task 7 found that `o#` extrapolates below 0 at the heavy, large corner "
-        "(wght >= about 730 at opsz 24; -4.6 units at wght 800 opsz 24). The "
-        "lower sloped serif's drop is `min(oo, serif_drop)` (romanl.mf:138 d, "
-        "romanl.mf:634 u, romlig.mf:66 and 126 fi and ffi), so it falls to <= 0 "
-        "there, and `if drop>0` (cmbase.mf:83, almbase.mf:83) skips the erase "
-        "of the excess. fi, ffi, d and u lose a paint item at those corners, so "
-        "no structure plan keeps them compatible (`make_plan` raises PlanError). "
-        "`o#` is at least 22 units at every anchor, so the anchors are untouched "
-        "and the floor is continuous.",
+        "(wght >= about 730 at opsz 24; -4.6 units at wght 800 opsz 24). Some "
+        "sloped serifs drop by `min(oo, serif_drop)`: the lower right serif of d "
+        "and u (romanl.mf:138, 634) and the i's serif in fi and ffi (romlig.mf:66, "
+        "126). There the drop falls to <= 0 and `if drop>0` (cmbase.mf:71, 83) "
+        "skips the erase of the excess, so fi, ffi, d and u lose a paint item at "
+        "those corners and no structure plan keeps them compatible (`make_plan` "
+        "raises PlanError). `o#` is at least 22 units at every anchor, so the "
+        "anchors are untouched and the floor is continuous. At 0 the restored "
+        "erase has no height (`oo` is `eps`), so it removes no ink: what changes "
+        "is that round strokes and those serifs come back to the baseline and x "
+        "height (about 2.3 units at wght 800 opsz 24) instead of falling short.",
         "controller, provisional, 2026-12-27 (pending Jon)",
         ("notes/evidence/phase2/deviations/overshoot-floor.png",),
         ("tools/space/axes.py (params_at, OVERSHOOT_FLOOR)",),
@@ -405,8 +410,9 @@ KNUTH_RANGE = [
 FLOORED_BY = {"o#": OVERSHOOT_FLOOR, **{k: HAIRLINE_FLOOR for k in FLOORED}}
 # what a parameter's new sign probably does (read from Knuth's sources; untested)
 WATCH_EFFECTS = {
-    "o#": "`oo` <= 0, so the lower sloped serif's `if drop>0` (cmbase.mf:83) skips its "
-    "erase in d, u, fi, ffi; round bowls undershoot instead of overshooting",
+    "o#": "`oo` <= 0, so the sloped serifs that drop by `min(oo, serif_drop)` skip "
+    "their erase (`if drop>0`, cmbase.mf:71, 83) in d, u, fi, ffi; round strokes "
+    "fall short of the baseline and x height instead of overshooting",
     "apex_o#": "the apexes of A, Delta, Lambda and 4 sit below the cap and figure "
     "heights (`h+apex_o+apex_oo`, romanu.mf:19, greeku.mf:30, 75, romand.mf:124), the "
     "points of v and w above the baseline (`-apex_oo`, romanl.mf:645, 675), and the "
@@ -514,15 +520,43 @@ def _anchor_names() -> set[str]:
     return set(ANCHORS)
 
 
-def _panel(args: tuple[str, str, Location, int]) -> tuple | str:
+def new_erase_window(a: Char, b: Char) -> tuple[float, float, float, float] | None:
+    """Box, in units, around the erases `b` paints that `a` has no
+    counterpart for (each of a's erases takes b's nearest, by box); None if
+    there are none."""
+
+    def boxes(ch: Char) -> list[tuple[float, ...]]:
+        k = units_per_px(ch)
+        return [tuple(v * k for v in it.bbox()) for it in ch.items if it.op == "erase"]
+
+    new = boxes(b)
+    for x in boxes(a):
+        if new:
+            new.remove(min(new, key=lambda y: max(abs(u - v) for u, v in zip(x, y))))
+    if not new:
+        return None
+    b_ = np.array(new)
+    return b_[:, 0].min(), b_[:, 1].min(), b_[:, 2].max(), b_[:, 3].max()
+
+
+ZOOM_PAD = 60.0  # units around a close-up's erase, besides MARGIN
+
+
+def _panel(args: tuple[str, str, Location, int, bool]) -> tuple | str:
     """A small picture of one glyph's change, in a worker: (RGB image,
-    extent) with Knuth's ink grey, added red, removed blue."""
-    dev, _, loc, code = args
+    extent) with Knuth's ink grey, added red, removed blue. `zoom`: only
+    around the erases the deviation adds."""
+    dev, _, loc, code, zoom = args
     try:
         a = chars_at(loc, omit=KNUTH)[code]
         b = chars_at(loc, omit=omit_for(dev))[code]
-        window = changed_window(a, b)
-        _, _, _, ra, rb, box, res = compare(build_outline(a), build_outline(b), window, 4e5)
+        near = new_erase_window(a, b) if zoom else None
+        if near is None:
+            window, pixels = changed_window(a, b), 4e5
+        else:  # a close-up, finer
+            x0, y0, x1, y1 = near
+            window, pixels = (x0 - ZOOM_PAD, y0 - ZOOM_PAD, x1 + ZOOM_PAD, y1 + ZOOM_PAD), 3e6
+        _, _, _, ra, rb, box, res = compare(build_outline(a), build_outline(b), window, pixels)
     except Exception as e:  # noqa: BLE001 — the panel says so
         return f"{type(e).__name__}: {e}"
     img = np.ones(ra.shape + (3,))
@@ -570,7 +604,9 @@ def _figure(dev: str, effects: list[Effect], locs: dict[str, Location], pool) ->
         if missing:
             raise ValueError(f"{dev}: no change at {where} for codes {missing}")
         picks = [at[c] for c in codes] + [e for e in picks if e.code not in codes]
-    panels = pool.map(_panel, [(dev, e.location, locs[e.location], e.code) for e in picks])
+    zoom = set(FOCUS[dev][1]) if dev in FOCUS else set()
+    panels = pool.map(_panel, [(dev, e.location, locs[e.location], e.code, e.code in zoom)
+                               for e in picks])  # fmt: skip
     cols = min(8, len(picks))
     rows = -(-len(picks) // cols)
     fig, axes = plt.subplots(rows, cols, figsize=(max(2.6 * cols, 9), 2.9 * rows + 0.4),
@@ -578,15 +614,17 @@ def _figure(dev: str, effects: list[Effect], locs: dict[str, Location], pool) ->
     for ax in axes.flat:
         ax.set_axis_off()
     for ax, e, panel in zip(axes.flat, picks, panels):
-        c = chr(e.code) if 32 < e.code < 127 else f"#{e.code}"
+        c = _name(e.code)
         if isinstance(panel, str):
             ax.text(0.5, 0.5, panel[:60], ha="center", va="center", fontsize=6, wrap=True)
         else:
             ax.imshow(panel[0], extent=panel[1])
-        ax.set_title(f"{c} at {e.location}\n+{e.added:.0f} −{e.removed:.0f} u², "
+        where, of = ("close-up at the restored erase", " (whole glyph)") if e.code in zoom \
+            else (f"at {e.location}", "")  # fmt: skip
+        ax.set_title(f"{c} {where}\n+{e.added:.0f} −{e.removed:.0f} u²{of}, "
                      f"{e.distance:.1f} u", fontsize=7)  # fmt: skip
-    first = (f"{', '.join(_name(c) for c in FOCUS[dev][1])} at {FOCUS[dev][0]}, then "
-             if dev in FOCUS else "")  # fmt: skip
+    first = (f"{', '.join(_name(c) for c in FOCUS[dev][1])} at {FOCUS[dev][0]} around the "
+             "erase it restores, then " if dev in FOCUS else "")  # fmt: skip
     fig.suptitle(f"{dev}: {first}each glyph where it changes most (at an anchor if it "
                  "changes at one). Grey: Knuth's ink; red: added; blue: removed",
                  fontsize=10)  # fmt: skip
