@@ -83,7 +83,17 @@ No mismatches.
 
 Masters: cmr10, cmb10, cmr5, cmr17, each with both sides of the a/7 switch (a.alt, seven.alt). Each of cmr10's glyphs is planned across the fonts that have it (tools.space.masters.plan_chars) and built with its plan in each.
 
-Planned and built: 130 glyphs.
+Planned and built: 130 glyphs, 125 of them across all 4 fonts.
+
+Planned across fewer than 4 fonts:
+
+- f_f: 3 of 4 (cmr10, cmb10, cmr17)
+- f_i: 3 of 4 (cmr10, cmb10, cmr17)
+- f_l: 3 of 4 (cmr10, cmb10, cmr17)
+- f_f_i: 3 of 4 (cmr10, cmb10, cmr17)
+- f_f_l: 3 of 4 (cmr10, cmb10, cmr17)
+
+In cmr10, not in cmr5: f_f, f_f_i, f_f_l, f_i, f_l.
 
 Not in cmr10, not compared: cmr5 arrowdown, cmr5 arrowup, cmr5 greater, cmr5 less, cmr5 quotesingle.
 
