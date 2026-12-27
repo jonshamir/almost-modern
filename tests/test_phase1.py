@@ -555,6 +555,22 @@ def test_planned_compatibility_matches_glyphs_by_name_not_slot(tmp_path, monkeyp
     assert [c.name for c in seen["b"]] == ["The letter b"] * 3
     assert compat.not_in_base == [("cmr5", "arrowup")]
     assert sorted(compat.plan_errors) == ["b", "f_f"]
-    assert "Not in cmr10, not compared: cmr5 arrowup." in "\n".join(
-        phase1.compatibility_markdown(compat)
+    assert compat.fonts_of == {"f_f": ["cmr10", "cmb10"], "b": ["cmr10", "cmb10", "cmr5"]}
+    assert compat.missing_from() == [("cmr5", "f_f")]
+    text = "\n".join(phase1.compatibility_markdown(compat))
+    assert "Not in cmr10, not compared: cmr5 arrowup." in text
+    assert "In cmr10, not in cmr5: f_f." in text
+    assert "- f_f: 2 of 3 (cmr10, cmb10)" in text
+    assert "- b:" not in text.split("Planned across fewer")[1].split("In cmr10")[0]
+
+
+def test_compatibility_section_counts_glyphs_planned_across_every_font():
+    compat = Compatibility(
+        ["cmr10", "cmr5"],
+        {"cmr10": {"b": SIG_A, "f_f": SIG_A}, "cmr5": {"b": SIG_A}},
+        fonts_of={"b": ["cmr10", "cmr5"], "f_f": ["cmr10"]},
     )
+    text = "\n".join(phase1.compatibility_markdown(compat))
+    assert "Planned and built: 2 glyphs, 1 of them across all 2 fonts." in text
+    assert "- f_f: 1 of 2 (cmr10)" in text
+    assert "In cmr10, not in cmr5: f_f." in text

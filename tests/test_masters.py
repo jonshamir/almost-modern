@@ -9,11 +9,13 @@ from tools.geom.engine import paint_shape
 from tools.geom.plan import PlanError
 from tools.space.axes import ANCHORS, DEFAULT
 from tools.space.branches import BRANCHES, DEFAULT_SIDE
+from tools.space import masters as masters_mod
 from tools.space.masters import (
     Master,
     compat_signature,
     font_plan,
     glyph_chars,
+    master_glyphs,
     master_outlines,
     masters_at,
 )
@@ -127,3 +129,35 @@ def test_glyph_chars_match_by_name_not_slot():
     by_name = glyph_chars([m0, m1])
     assert list(by_name) == ["f_f", "b"]  # the default's code order
     assert [c.code for c in by_name["f_f"]] == [0o13, 0o14]
+
+
+class _C:
+    def __init__(self, code, name):
+        self.code, self.name = code, name
+
+
+def test_master_glyphs_refuse_a_duplicate_name():
+    chars = {0o13: _C(0o13, "The ligature ff"), 0o14: _C(0o14, "The ligature ff")}
+    with pytest.raises(PlanError, match="both 'f_f'"):
+        master_glyphs(Master(ANCHORS["cmr5"], chars, chars))
+
+
+def test_master_glyphs_refuse_alt_chars_without_the_a():
+    a = {97: _C(97, "The letter a")}
+    with pytest.raises(PlanError, match=r"cmr5|opsz=5.*lack 'a'"):
+        master_glyphs(Master(ANCHORS["cmr5"], a, {}))
+
+
+def test_masters_at_names_every_failure(monkeypatch):
+    from tools.space.pool import Result
+
+    def fail_all(jobs, *args, **kwargs):
+        return [Result(error=f"GenerationError: run {i}") for i, _ in enumerate(jobs)]
+
+    monkeypatch.setattr(masters_mod, "run_parallel", fail_all)
+    with pytest.raises(Exception) as e:
+        masters_at([DEFAULT, ANCHORS["cmb10"]])
+    msg = str(e.value)
+    for i in range(4):
+        assert f"run {i}" in msg
+    assert "alt side" in msg and "default side" in msg

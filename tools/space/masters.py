@@ -51,27 +51,41 @@ def masters_at(locs: list[Location]) -> list[Master]:
     """The masters at `locs`. Every location's two runs go to the pool at
     once to fill generate's cache, and are then read from it."""
     jobs = [(generate.chars_at, (loc,), {"forced": sides(alt)}) for loc in locs for alt in (False, True)]
-    failed = [r.error for r in run_parallel(jobs, quiet=True, keep=False) if not r.ok]
+    results = run_parallel(jobs, quiet=True, keep=False)
+    failed = [
+        f"{loc} {'alt' if alt else 'default'} side: {r.error}"
+        for (loc, alt), r in zip(((loc, alt) for loc in locs for alt in (False, True)), results)
+        if not r.ok
+    ]
     if failed:
-        raise generate.GenerationError(failed[0])
+        raise generate.GenerationError("; ".join(failed))
     return [
         Master(loc, generate.chars_at(loc, forced=sides(False)), generate.chars_at(loc, forced=sides(True)))
         for loc in locs
     ]
 
 
-def _by_name(chars: dict[int, Char]) -> dict[str, Char]:
+def _by_name(chars: dict[int, Char], where: object = "") -> dict[str, Char]:
     """`chars` by glyph name, in code order. Characters are matched across
-    masters by name, never by slot (tools.build.glyphs)."""
-    return {glyph_identity(chars[code].name)[0]: chars[code] for code in sorted(chars)}
+    masters by name, never by slot (tools.build.glyphs). PlanError if two
+    share a name."""
+    out: dict[str, Char] = {}
+    for code in sorted(chars):
+        name = glyph_identity(chars[code].name)[0]
+        if name in out:
+            raise PlanError(f"{where}: codes {out[name].code} and {code} are both {name!r}")
+        out[name] = chars[code]
+    return out
 
 
 def master_glyphs(m: Master) -> dict[str, Char]:
     """`m`'s glyphs by name: its `chars`, and `a.alt` and `seven.alt` from
     its `alt_chars`."""
-    out, alt = _by_name(m.chars), _by_name(m.alt_chars)
+    out, alt = _by_name(m.chars, m.loc), _by_name(m.alt_chars, m.loc)
     for glyph in BRANCHES:
         if glyph in out:
+            if glyph not in alt:
+                raise PlanError(f"{m.loc}: alt_chars lack {glyph!r}")
             out[alternate_name(glyph)] = alt[glyph]
     return out
 

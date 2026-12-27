@@ -177,6 +177,12 @@ class Compatibility:
     build_errors: dict[tuple[str, str], str] = field(default_factory=dict)  # (font, glyph)
     # (font, glyph) for glyphs cmr10 lacks: not compared
     not_in_base: list[tuple[str, str]] = field(default_factory=list)
+    # glyph name -> the fonts it was planned across (those that have it)
+    fonts_of: dict[str, list[str]] = field(default_factory=dict)
+
+    def missing_from(self) -> list[tuple[str, str]]:
+        """(font, glyph) for cmr10's glyphs a font lacks: planned without it."""
+        return sorted((f, n) for n, fs in self.fonts_of.items() for f in self.fonts if f not in fs)
 
 
 def flip_kinds(signatures: dict[str, dict[str, tuple]]) -> dict[tuple[str, str], str]:
@@ -265,10 +271,10 @@ def planned_compatibility(fonts: list[str], tmp: Path) -> Compatibility:
     planned or built."""
     order = [BASE_FONT, *(f for f in dict.fromkeys(fonts) if f != BASE_FONT)]
     glyphs = [master_glyphs(m) for m in font_masters(order, tmp)]
-    compat = Compatibility(order, {f: {} for f in order})
     # each of cmr10's glyphs across the fonts that have it (cmr5, ligs = 1,
     # has arrows and other characters where the others have ligatures)
     fonts_of = {n: [f for f, g in zip(order, glyphs) if n in g] for n in glyphs[0]}
+    compat = Compatibility(order, {f: {} for f in order}, fonts_of=fonts_of)
     by_name = {n: [g[n] for g in glyphs if n in g] for n in glyphs[0]}
     compat.not_in_base = sorted(
         (f, n) for f, g in zip(order[1:], glyphs[1:]) for n in g.keys() - glyphs[0].keys()
@@ -725,9 +731,25 @@ def compatibility_markdown(compat: Compatibility | None) -> list[str]:
         f"- {f} {n}: planned build failed: {e}" for (f, n), e in sorted(compat.build_errors.items())
     ]
     problems += [f"- {f} {n}: {kind} flip" for (f, n), kind in flip_kinds(compat.signatures).items()]
-    planned = len(next(iter(compat.signatures.values()), {}))
-    lines.append(f"Planned and built: {planned} glyphs.")
+    built = compat.signatures.get(compat.fonts[0], {})
+    n = len(compat.fonts)
+    fewer = {g: fs for g, fs in compat.fonts_of.items() if len(fs) < n}
+    lines.append(
+        f"Planned and built: {len(built)} glyphs, {len(built.keys() - fewer.keys())} "
+        f"of them across all {n} fonts."
+    )
     lines.append("")
+    if fewer:
+        lines.append(f"Planned across fewer than {n} fonts:")
+        lines.append("")
+        lines += [f"- {g}: {len(fs)} of {n} ({', '.join(fs)})" for g, fs in fewer.items()]
+        lines.append("")
+    missing = compat.missing_from()
+    for font in compat.fonts[1:]:
+        names = [g for f, g in missing if f == font]
+        if names:
+            lines.append(f"In cmr10, not in {font}: {', '.join(names)}.")
+            lines.append("")
     if compat.not_in_base:
         lines.append(
             "Not in cmr10, not compared: "
