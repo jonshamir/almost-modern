@@ -1,0 +1,254 @@
+"""The variable font build (tools/build/variable.py)."""
+
+import shutil
+import time
+import warnings
+
+import pytest
+from fontTools.designspaceLib import processRules
+from fontTools.ttLib import TTFont
+from fontTools.varLib.models import normalizeLocation
+
+from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
+from tools.space.branches import BRANCHES, rule_side, switch_rule
+from tools.space.masters import Master, font_plan, masters_at
+from tools.build.variable import (
+    AXIS_NAMES,
+    INSTANCE_NAMES,
+    build_variable,
+    FIXED_EPOCH,
+    check_glyph_sets,
+    compile_designspace,
+    designspace_rules,
+    head_created,
+    location_text,
+    uncovered_axis_ends,
+)
+
+needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
+
+
+def tex(f):
+    return pytest.mark.tex(needs_tex(f))
+
+
+# --- no TeX ----------------------------------------------------------------
+
+
+def test_instance_names():
+    assert INSTANCE_NAMES.keys() == ANCHORS.keys()
+    assert INSTANCE_NAMES["cmr10"] == "Regular 10"
+    assert INSTANCE_NAMES["cmbx12"] == "Bold Extended 12"
+    assert INSTANCE_NAMES["cmsl10"] == "Slanted 10"
+    assert INSTANCE_NAMES["cmb10"] == "Bold 10"
+    assert INSTANCE_NAMES["cmbxsl10"] == "Bold Extended Slanted 10"
+    assert INSTANCE_NAMES["cmr17"] == "Regular 17"
+    assert len(set(INSTANCE_NAMES.values())) == 21
+    assert not any("cm" in n.lower() for n in INSTANCE_NAMES.values())
+
+
+def test_location_text():
+    assert location_text(ANCHORS["cmb10"]) == "wght=700 wdth=100 opsz=10 slnt=0"
+    assert location_text(ANCHORS["cmr17"]) == "wght=400 wdth=100 opsz=17.28 slnt=0"
+
+
+def test_designspace_rules_are_the_switch_rule():
+    rules = designspace_rules()
+    assert [r.subs for r in rules] == [[(g, f"{g}.alt")] for g in BRANCHES]
+    for rule, g in zip(rules, BRANCHES):
+        assert len(rule.conditionSets) == len(switch_rule(g))
+        for cs in rule.conditionSets:
+            assert cs, "a condition set needs a condition"
+            for c in cs:
+                lo, hi = AXES[{n: t for t, n in AXIS_NAMES.items()}[c["name"]]]
+                assert c.get("minimum", lo) >= lo and c.get("maximum", hi) <= hi
+    # the designspace's own evaluation agrees with the rule on a grid
+    for wght in range(300, 801, 50):
+        for wdth in (90, 100, 110, 115, 120, 125):
+            for opsz in (5, 6, 7.5, 9, 10, 11.5, 12, 14, 17.28, 24):
+                for slnt in (0, -9.46, -12):
+                    loc = Location(wght, wdth, opsz, slnt)
+                    named = {AXIS_NAMES[t]: v for t, v in vars(loc).items()}
+                    got = processRules(rules, named, list(BRANCHES))
+                    want = [f"{g}.alt" if rule_side(g, loc) else g for g in BRANCHES]
+                    assert got == want, loc
+
+
+class _C:
+    def __init__(self, code):
+        self.code, self.name = code, f"The letter {chr(code)}"
+
+
+def _stand_in(loc, codes):
+    return Master(loc, {c: _C(c) for c in codes}, {c: _C(c) for c in codes})
+
+
+def test_check_glyph_sets_names_glyph_and_location():
+    m0 = _stand_in(DEFAULT, (ord("P"), ord("Q")))
+    m1 = _stand_in(ANCHORS["cmb10"], (ord("P"),))
+    with pytest.raises(ValueError, match="Q missing at wght=700 wdth=100 opsz=10 slnt=0"):
+        check_glyph_sets([m0, m1])
+    # the default missing one: named at the default's location
+    with pytest.raises(ValueError, match="Q missing at wght=400 wdth=100 opsz=10 slnt=0"):
+        check_glyph_sets([_stand_in(DEFAULT, (ord("P"),)), _stand_in(ANCHORS["cmb10"], (ord("P"), ord("Q")))])
+    check_glyph_sets([m0, _stand_in(ANCHORS["cmb10"], (ord("Q"), ord("P")))])
+
+
+def test_build_refuses_bad_master_lists(tmp_path):
+    with pytest.raises(ValueError, match="DEFAULT"):
+        build_variable([_stand_in(ANCHORS["cmb10"], (ord("P"),))], tmp_path)
+    with pytest.raises(ValueError, match="twice"):
+        build_variable([_stand_in(DEFAULT, (ord("P"),)), _stand_in(DEFAULT, (ord("P"),))], tmp_path)
+
+
+def test_uncovered_axis_ends():
+    ends = uncovered_axis_ends([_stand_in(DEFAULT, ()), _stand_in(ANCHORS["cmb10"], ())])
+    assert ends == [
+        "wght=300 (min)", "wght=800 (max)", "wdth=90 (min)", "wdth=125 (max)",
+        "opsz=5 (min)", "opsz=24 (max)", "slnt=-12 (min)",
+    ]
+    corners = [DEFAULT, Location(300, 90, 5, -12), Location(800, 125, 24, 0)]
+    assert uncovered_axis_ends([_stand_in(loc, ()) for loc in corners]) == []
+
+
+def test_build_warns_of_axis_ends_no_master_reaches(tmp_path):
+    m0 = _stand_in(DEFAULT, (ord("P"), ord("Q")))
+    m1 = _stand_in(ANCHORS["cmb10"], (ord("P"),))
+    with pytest.warns(UserWarning, match=r"wght=300 \(min\).*slnt=-12 \(min\)"):
+        with pytest.raises(ValueError, match="Q missing"):
+            build_variable([m0, m1], tmp_path)
+
+
+def test_head_created_from_source_date_epoch(monkeypatch):
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    fixed = head_created()
+    assert fixed == time.strftime("%Y/%m/%d %H:%M:%S", time.gmtime(FIXED_EPOCH))
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "86400")
+    assert head_created() == "1970/01/02 00:00:00"
+
+
+# --- the two-master font ---------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def two_masters():
+    return masters_at([DEFAULT, ANCHORS["cmb10"]])
+
+
+@pytest.fixture(scope="module")
+def two_plans(two_masters):
+    return font_plan(two_masters)
+
+
+@pytest.fixture(scope="module")
+def two_master_font(two_masters, two_plans, tmp_path_factory):
+    with pytest.warns(UserWarning, match="no master"):
+        return build_variable(two_masters, tmp_path_factory.mktemp("variable"), plans=two_plans)
+
+
+def _substitutions(font: TTFont, loc: Location) -> dict[str, str]:
+    """What the FeatureVariations substitute at `loc`: the first matching
+    record's single substitutions."""
+    axes = {a.axisTag: (a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes}
+    tags = list(axes)
+    norm = normalizeLocation(vars(loc), axes)
+    gsub = font["GSUB"].table
+    for rec in gsub.FeatureVariations.FeatureVariationRecord:
+        conds = rec.ConditionSet.ConditionTable
+        if all(
+            c.FilterRangeMinValue <= norm[tags[c.AxisIndex]] <= c.FilterRangeMaxValue
+            for c in conds
+        ):
+            out = {}
+            for sub in rec.FeatureTableSubstitution.SubstitutionRecord:
+                for li in sub.Feature.LookupListIndex:
+                    for st in gsub.LookupList.Lookup[li].SubTable:
+                        out.update(st.mapping)
+            return out
+    return {}
+
+
+@tex
+def test_build_two_master_font(two_master_font):
+    rep = two_master_font
+    f = TTFont(rep.ttf)
+    assert [a.axisTag for a in f["fvar"].axes] == ["wght", "wdth", "opsz", "slnt"]
+    assert [(a.minValue, a.defaultValue, a.maxValue) for a in f["fvar"].axes] == [
+        (*AXES[t][:1], getattr(DEFAULT, t), AXES[t][1]) for t in ("wght", "wdth", "opsz", "slnt")
+    ]
+    assert len(f["fvar"].instances) == 21
+    assert "a.alt" in f.getGlyphOrder() and "GSUB" in f  # feature variations
+    assert "seven.alt" in f.getGlyphOrder()
+    glyf = f["glyf"]
+    assert all(glyf[g].flags[0] & 0x40 for g in f.getGlyphOrder() if glyf[g].numberOfContours > 0)
+    assert rep.ttf.name == "AlmostModern[wght,wdth,opsz,slnt].ttf"
+    assert rep.woff2.name == "AlmostModern[wght,wdth,opsz,slnt].woff2"
+    assert rep.woff2_bytes == rep.woff2.stat().st_size and TTFont(rep.woff2).flavor == "woff2"
+    assert rep.masters == 2 and rep.glyphs == len(f.getGlyphOrder())
+    assert rep.glyf == len(f.getTableData("glyf")) and rep.gvar == len(f.getTableData("gvar"))
+    assert f["head"].unitsPerEm == 2000
+    assert (rep.ttf.parent / "AlmostModern.designspace").exists()
+
+
+@tex
+def test_names_have_no_cm(two_master_font):
+    f = TTFont(two_master_font.ttf)
+    names = [r.toUnicode() for r in f["name"].names]
+    assert "Almost Modern" in names
+    assert not any("cm" in n.lower() for n in names), [n for n in names if "cm" in n.lower()]
+    styles = {f["name"].getDebugName(i.subfamilyNameID) for i in f["fvar"].instances}
+    assert styles == set(INSTANCE_NAMES.values())
+    assert not any("cm" in p.name.lower() for p in two_master_font.ttf.parent.iterdir())
+
+
+@tex
+def test_rules_reach_gsub(two_master_font):
+    f = TTFont(two_master_font.ttf)
+    gsub = f["GSUB"].table
+    tags = {fr.FeatureTag for fr in gsub.FeatureList.FeatureRecord}
+    assert tags == {"rvrn"}
+    for loc in (DEFAULT, *ANCHORS.values(), Location(600, 100, 8, 0), Location(800, 125, 5, -12)):
+        subs = _substitutions(f, loc)
+        want = {g: f"{g}.alt" for g in BRANCHES if rule_side(g, loc)}
+        assert subs == want, loc
+
+
+@tex
+def test_build_is_reproducible(two_master_font, tmp_path):
+    """The same designspace compiled twice, a second or more apart, gives the
+    same bytes: no timestamp gets in."""
+    ds = two_master_font.ttf.parent / "AlmostModern.designspace"
+    outs = []
+    for run in ("one", "two"):
+        if outs:
+            time.sleep(1.1)
+        ttf, woff2 = tmp_path / f"{run}.ttf", tmp_path / f"{run}.woff2"
+        compile_designspace(ds, ttf, woff2)
+        outs.append((ttf.read_bytes(), woff2.read_bytes()))
+    assert outs[0][0] == outs[1][0] == two_master_font.ttf.read_bytes()
+    assert outs[0][1] == outs[1][1] == two_master_font.woff2.read_bytes()
+    head = TTFont(two_master_font.ttf)["head"]
+    assert head.modified == head.created
+
+
+@tex
+def test_build_fails_on_missing_glyph(two_masters, tmp_path):
+    a, b = (Master(m.loc, dict(m.chars), dict(m.alt_chars)) for m in two_masters)
+    del b.chars[ord("Q")]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # the axis ends; tested above
+        with pytest.raises(ValueError, match=r"Q.*cmb10|cmb10.*Q|wght=700"):
+            build_variable([a, b], tmp_path)
+
+
+@tex
+def test_specimen_shapes_with_the_rules(two_master_font, tmp_path):
+    uharfbuzz = pytest.importorskip("uharfbuzz")
+    from tools.build.specimen import render, shaped_line
+
+    font = uharfbuzz.Font(uharfbuzz.Face(uharfbuzz.Blob.from_file_path(str(two_master_font.ttf))))
+    for wght, a in ((400, "a"), (700, "a.alt")):
+        font.set_variations({"wght": wght, "wdth": 100, "opsz": 10, "slnt": 0})
+        assert a in shaped_line(font, "Hamburg a7", 600)[2]
+    render(two_master_font.ttf, tmp_path / "s.png", "Hamburgefonstiv", [400, 700])
+    assert (tmp_path / "s.png").stat().st_size > 0
