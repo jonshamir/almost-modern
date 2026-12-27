@@ -11,6 +11,13 @@ UPM) wider than the `tiny` pen at every location, so that Knuth's own check
 (`pos`, cmbase.mf:676, "bad pos") passes at wght 300. Knuth's own gap is at
 least 5.5 units at every anchor, so the anchors keep his parameters.
 `params_at(loc, omit={HAIRLINE_FLOOR})` leaves it out.
+
+A second, provisional one: the overshoot floor. `o#` is held at max(value, 0)
+at every location. It extrapolates below 0 at the heavy, large corner (wght
+800 opsz 24), where the lower sloped serifs' drop `min(oo, serif_drop)` falls
+to <= 0 and `if drop>0` (cmbase.mf:83) skips their erase, so d, u, fi and ffi
+lose a paint item there. `o#` is at least 22 units at every anchor.
+`omit={OVERSHOOT_FLOOR}` leaves it out.
 """
 
 from __future__ import annotations
@@ -54,6 +61,9 @@ Numbers = dict[str, float]
 HAIRLINE_FLOOR = "hairline-floor"  # its id in the register
 FLOORED = ("hair#", "cap_hair#")  # the hairlines whose `pos` trips "bad pos"
 FLOOR_UNITS = 4.0  # font units at UPM, above `tiny#`
+
+OVERSHOOT_FLOOR = "overshoot-floor"  # its id in the register: o# >= 0
+PARAM_DEVIATIONS = frozenset({HAIRLINE_FLOOR, OVERSHOOT_FLOOR})  # the ones params_at takes
 
 
 @cache
@@ -106,9 +116,10 @@ def _bold(s: float) -> Numbers:
 
 
 def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
-    """The parameters at `loc`, with the hairline floor unless `omit` names it."""
-    if set(omit) - {HAIRLINE_FLOOR}:
-        raise ValueError(f"not a parameter deviation: {sorted(set(omit) - {HAIRLINE_FLOOR})}")
+    """The parameters at `loc`, with the hairline and overshoot floors unless
+    `omit` names them."""
+    if set(omit) - PARAM_DEVIATIONS:
+        raise ValueError(f"not a parameter deviation: {sorted(set(omit) - PARAM_DEVIATIONS)}")
     numbers = _lerp(_regular(loc.opsz), _bold(loc.opsz), (loc.wght - 400) / 300)
     for k, r in _width_ratios().items():
         numbers[k] *= r ** ((loc.wdth - 100) / 15)
@@ -118,6 +129,8 @@ def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
         floor = numbers["tiny#"] + FLOOR_UNITS / UPM  # sharp lengths are per em
         for k in FLOORED:
             numbers[k] = max(numbers[k], floor)
+    if OVERSHOOT_FLOOR not in omit:
+        numbers["o#"] = max(numbers["o#"], 0.0)
     # booleans are the same in every font of the family
     values = {k: numbers.get(k, v) for k, v in _template().values.items()}
     return Params(values, loc.opsz)

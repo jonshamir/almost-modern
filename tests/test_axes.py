@@ -120,3 +120,47 @@ def test_floor_is_continuous_and_only_raises():
 def test_unknown_parameter_deviation_is_refused():
     with pytest.raises(ValueError):
         params_at(DEFAULT, frozenset({"bulb-cut"}))
+
+
+# --- the overshoot floor (a provisional deviation: tools/space/deviations.py) ---
+
+from tools.space.axes import OVERSHOOT_FLOOR, PARAM_DEVIATIONS  # noqa: E402
+
+NO_O_FLOOR = frozenset({OVERSHOOT_FLOOR})
+HEAVY_BIG = Location(800, 125, 24, 0)  # Task 7: o# < 0 here, the d loses its erase
+
+
+@pytest.mark.parametrize("font", list(ANCHORS))
+def test_overshoot_floor_changes_no_anchor(font):
+    assert params_at(ANCHORS[font], NO_O_FLOOR).values["o#"] > 0
+    assert params_at(ANCHORS[font]) == params_at(ANCHORS[font], NO_O_FLOOR)
+
+
+def test_overshoot_floor_holds_o_at_zero_and_nothing_else():
+    raw, floored = params_at(HEAVY_BIG, NO_O_FLOOR).values, params_at(HEAVY_BIG).values
+    assert raw["o#"] < 0 and floored["o#"] == 0
+    for k, v in raw.items():  # apex_o# and the rest stay
+        if k != "o#":
+            assert floored[k] == v, k
+    assert raw["apex_o#"] < 0  # on the watch list, not floored
+
+
+def test_overshoot_floor_is_continuous():
+    for d, s in ((90, 24), (125, 24), (100, 20)):
+        prev = None
+        for w in range(700, 801, 5):
+            loc = Location(w, d, s, 0)
+            v, raw = params_at(loc).values["o#"], params_at(loc, NO_O_FLOOR).values["o#"]
+            assert v == max(raw, 0.0)
+            if prev is not None:  # no jump
+                assert abs(v - prev[0]) <= abs(raw - prev[1]) + 1e-15
+            prev = v, raw
+
+
+def test_both_floors_are_parameter_deviations():
+    assert PARAM_DEVIATIONS == {HAIRLINE_FLOOR, OVERSHOOT_FLOOR}
+    both = params_at(HEAVY_BIG, PARAM_DEVIATIONS).values
+    assert both == params_at(HEAVY_BIG, NO_O_FLOOR).values  # the hairlines don't bind here
+    assert both["o#"] < 0
+    lean = Location(300, 100, 6, 0)
+    assert params_at(lean, PARAM_DEVIATIONS) == params_at(lean, NO_FLOOR)
