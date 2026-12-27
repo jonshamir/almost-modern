@@ -6,15 +6,43 @@
     "boxes": [
       {
         "lo": {
-          "wght": 587.5,
-          "wdth": 90.0,
-          "opsz": 5.0,
+          "wght": 512.5,
+          "wdth": 90,
+          "opsz": 5,
           "slnt": -12.0
         },
         "hi": {
-          "wght": 800.0,
-          "wdth": 125.0,
-          "opsz": 18.96,
+          "wght": 800,
+          "wdth": 111.25,
+          "opsz": 11.5,
+          "slnt": 0
+        }
+      },
+      {
+        "lo": {
+          "wght": 637.5,
+          "wdth": 90,
+          "opsz": 5,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800,
+          "wdth": 125,
+          "opsz": 13.32,
+          "slnt": 0
+        }
+      },
+      {
+        "lo": {
+          "wght": 662.5,
+          "wdth": 90,
+          "opsz": 5,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800,
+          "wdth": 111.25,
+          "opsz": 24,
           "slnt": 0
         }
       }
@@ -26,15 +54,43 @@
     "boxes": [
       {
         "lo": {
-          "wght": 300.0,
+          "wght": 300,
           "wdth": 111.25,
-          "opsz": 5.0,
+          "opsz": 5,
           "slnt": -12.0
         },
         "hi": {
-          "wght": 800.0,
-          "wdth": 125.0,
+          "wght": 800,
+          "wdth": 125,
           "opsz": 7.75,
+          "slnt": 0
+        }
+      },
+      {
+        "lo": {
+          "wght": 412.5,
+          "wdth": 118.75,
+          "opsz": 5,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800,
+          "wdth": 125,
+          "opsz": 11.5,
+          "slnt": 0
+        }
+      },
+      {
+        "lo": {
+          "wght": 487.5,
+          "wdth": 93.75,
+          "opsz": 5,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800,
+          "wdth": 125,
+          "opsz": 6.25,
           "slnt": 0
         }
       }

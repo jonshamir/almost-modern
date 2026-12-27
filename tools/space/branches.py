@@ -3,25 +3,37 @@
 Two glyphs change construction inside the design space. The overlay hooks
 force either construction (tools.space.overlay):
 
-    alm_a_foot    1 = the a's foot, 0 = its hook (romanl.mf:38,
-                  `hair#+.5stem#>1.5u#`)
+    alm_a_foot    1 = the a's foot, 0 = its hook (romanl.mf:16 and :38,
+                  `hair#+.5stem#>1.5u#`; :16 moves the advance by .25u)
     alm_arm_flip  1/0 for the beak's upward extension of the 7
                   (cmbase.mf:110 inside the arm call at romand.mf:230)
 
 The variable font carries both forms and swaps them by feature-variation
-rules: a few axis-aligned boxes per glyph (`switch_rule`), read from
-sources/designspace/rules.json. Inside a box the glyph takes the side other
-than its side at DEFAULT. The rule puts every Knuth anchor on Knuth's side;
-between anchors it may differ from Knuth's test, and there the 20-unit check
+rules: a union of at most MAX_BOXES axis-aligned boxes per glyph
+(`switch_rule`), read from sources/designspace/rules.json. Inside any of its
+boxes the glyph takes the side other than its side at DEFAULT. The rule puts
+every Knuth anchor on Knuth's side; between anchors it may differ from Knuth's test, and there the 20-unit check
 compares against direct generation forced the way the rule says
 (`forced_for`).
+
+rules.json holds, for each glyph (`a`, `seven`):
+
+    {"hook": "alm_a_foot", "default": 0,
+     "boxes": [{"lo": {wght, wdth, opsz, slnt}, "hi": {...}}, ...]}
+
+in user coordinates, edges inclusive. The boxes are alternatives (OpenType
+FeatureVariations condition sets) for the one substitution; they may overlap.
+An edge at an axis' end means no limit on that side. A font applies only the
+first FeatureVariations record that matches, so a build with both glyphs
+needs records for the overlaps of the a's and the 7's boxes too
+(fontTools.varLib.featureVars.addFeatureVariations makes them).
 
     python -m tools.space.branches [--no-scan | --scan-all]
 
 maps Knuth's side on the grid over AXES (wght step 25, wdth step 7.5 and
 the ends, opsz at Knuth's sizes, 24 and the midpoints; slant on a subset at
 both ends, where it is checked to change neither side, then slnt 0 only),
-fits one box per glyph, writes rules.json and writes the evidence
+fits the boxes, writes rules.json and writes the evidence
 (notes/evidence/phase2/branches.md and branches.png). A location that fails
 to generate is recorded there and counts for neither side. It also scans
 every glyph's structure signature against cmr10's (the a and the 7 against
@@ -38,7 +50,6 @@ import json
 import os
 import pickle
 import sys
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from itertools import combinations_with_replacement, product
 from pathlib import Path
@@ -48,6 +59,7 @@ import numpy as np
 from tools.check.make_reference import ROOT
 from tools.space import generate
 from tools.space.axes import ANCHORS, AXES, DEFAULT, SLNT_SL, Location, params_at
+from tools.space.pool import run_parallel, warm
 
 BRANCHES = {"a": ("alm_a_foot", ord("a")), "seven": ("alm_arm_flip", ord("7"))}
 # the hooks' values at DEFAULT (cmr10): the a's hook, Knuth's arm test
@@ -64,6 +76,11 @@ GRID_WDTH = (90, 97.5, 100, 107.5, 115, 122.5, 125)
 # Knuth's own range: the structure scan's default grid
 KNUTH_BOX = {"wght": (400, 700), "wdth": (100, 115), "opsz": (5, 17.28)}
 BOX_AXES = ("wght", "wdth", "opsz")  # a box spans the whole slnt axis
+MAX_BOXES = 3  # per glyph
+# the fit's starts besides the empty rule: the best single boxes, and boxes
+# drawn with a fixed seed
+TOP_STARTS, RANDOM_STARTS = 100, 400
+WORKERS = 12
 # glyphs known to change structure on the grid for a reason other than a
 # construction branch: the f's knot snap at a cut crossing, found at cmb10
 # in Phase 1 (notes/phase1-carryover.md §4), settled by the structure plan
@@ -95,12 +112,16 @@ def _signature(ch) -> tuple:
 
 
 def _seven_signatures(loc: Location) -> tuple:
-    """The 7's signature unforced, forced 0 and forced 1."""
+    """What tells the 7's three runs apart (unforced, forced 0, forced 1): the
+    spy items when they are those of exactly one forced run (equal items give
+    equal signatures, without building outlines), else the signatures."""
     hook, code = BRANCHES["seven"]
-    return tuple(
-        _signature(generate.chars_at(loc, f)[code])
-        for f in (None, {hook: 0}, {hook: 1})
+    chars = tuple(
+        generate.chars_at(loc, f)[code] for f in (None, {hook: 0}, {hook: 1})
     )
+    if (chars[0] == chars[1]) != (chars[0] == chars[2]):
+        return chars
+    return tuple(map(_signature, chars))
 
 
 def knuth_side(glyph: str, loc: Location) -> int:
@@ -171,44 +192,144 @@ def _edges(values: list[float], axis: str) -> tuple[list[float], list[float]]:
     return [lo_end, *mids], [*mids, hi_end]
 
 
-def fit_box(
-    sides: dict[Location, int | None], anchors: dict[Location, int], default: int
-) -> Box:
-    """The single box that puts every anchor on its side and disagrees with
-    `sides` at the fewest grid points (ties: the box reaching the most axis
-    ends, then the most grid points). A side of None (the location failed)
-    counts for neither."""
-    values = {a: sorted({getattr(loc, a) for loc in sides}) for a in BOX_AXES}
-    edges = {a: _edges(values[a], a) for a in BOX_AXES}
-    ranges = [
-        list(combinations_with_replacement(range(len(values[a])), 2)) for a in BOX_AXES
-    ]
-    far = 1 - default
-    # grid cells as value indices, anchors as values
-    known = {loc: s for loc, s in sides.items() if s is not None}
-    cells = np.array([[values[a].index(getattr(loc, a)) for a in BOX_AXES] for loc in known])
-    cell_far = np.array([s == far for s in known.values()])
-    points = np.array([[getattr(loc, a) for a in BOX_AXES] for loc in anchors])
-    anchor_far = np.array([s == far for s in anchors.values()])
-    best, best_key = None, None
-    for box in product(*ranges):
-        lo = np.array([edges[a][0][i] for a, (i, _) in zip(BOX_AXES, box)])
-        hi = np.array([edges[a][1][j] for a, (_, j) in zip(BOX_AXES, box)])
-        held = np.all((lo <= points) & (points <= hi), axis=1)
-        if np.any(held != anchor_far):
-            continue
-        ij = np.array(box)
-        inside = np.all((ij[:, 0] <= cells) & (cells <= ij[:, 1]), axis=1)
-        wrong = int(np.sum(inside != cell_far))
-        ends = sum((i == 0) + (j == len(values[a]) - 1) for a, (i, j) in zip(BOX_AXES, box))
-        key = (wrong, -ends, -int(inside.sum()))
-        if best_key is None or key < best_key:
-            best, best_key = (dict(zip(BOX_AXES, lo.tolist())), dict(zip(BOX_AXES, hi.tolist()))), key
-    if best is None:
-        raise BranchError("no single box puts every anchor on Knuth's side")
-    lo, hi = best
+class _Fit:
+    """The search for one glyph's boxes. A box is a triple of indices into
+    each BOX_AXES' list of index intervals; a rule is a tuple of boxes."""
+
+    def __init__(self, sides, anchors, default):
+        values = {a: sorted({getattr(loc, a) for loc in sides}) for a in BOX_AXES}
+        self.edges = {a: _edges(values[a], a) for a in BOX_AXES}
+        self.n = [len(values[a]) for a in BOX_AXES]
+        self.pairs = [np.array(list(combinations_with_replacement(range(n), 2))) for n in self.n]
+        self.shape = tuple(len(p) for p in self.pairs)
+        # +1 a far cell, -1 a near one, 0 unknown (the location failed)
+        self.weight = np.zeros(self.n, dtype=np.int32)
+        far = 1 - default
+        for loc, side in sides.items():
+            if side is not None:
+                at = tuple(values[a].index(getattr(loc, a)) for a in BOX_AXES)
+                self.weight[at] = 1 if side == far else -1
+        self.held = np.zeros(self.shape, dtype=np.uint64)  # anchors, as bits
+        self.need = 0  # the far anchors' bits
+        near = 0
+        for k, (loc, side) in enumerate(anchors.items()):
+            on = []
+            for a, pairs in zip(BOX_AXES, self.pairs):
+                lo, hi = (np.array(e) for e in self.edges[a])
+                v = getattr(loc, a)
+                on.append((lo[pairs[:, 0]] <= v) & (v <= hi[pairs[:, 1]]))
+            inside = on[0][:, None, None] & on[1][None, :, None] & on[2][None, None, :]
+            self.held[inside] |= np.uint64(1 << k)
+            if side == far:
+                self.need |= 1 << k
+            else:
+                near |= 1 << k
+        self.valid = (self.held & np.uint64(near)) == 0
+        # ties between boxes: the most edges at axis ends, then the most cells
+        ends = [(p[:, 0] == 0).astype(np.int64) + (p[:, 1] == n - 1) for p, n in zip(self.pairs, self.n)]
+        sizes = [p[:, 1] - p[:, 0] + 1 for p in self.pairs]
+        self.ends = ends[0][:, None, None] + ends[1][None, :, None] + ends[2][None, None, :]
+        size = sizes[0][:, None, None] * sizes[1][None, :, None] * sizes[2][None, None, :]
+        self.tie = self.ends * 10_000 + size
+
+    def cells(self, box) -> np.ndarray:
+        mask = np.zeros(self.n, dtype=bool)
+        mask[tuple(slice(p[k][0], p[k][1] + 1) for p, k in zip(self.pairs, box))] = True
+        return mask
+
+    def union(self, rule) -> tuple[np.ndarray, int]:
+        """(the cells, the anchors' bits) the rule's boxes hold."""
+        mask, held = np.zeros(self.n, dtype=bool), 0
+        for box in rule:
+            mask |= self.cells(box)
+            held |= int(self.held[box])
+        return mask, held
+
+    def key(self, rule) -> tuple[int, int, int, int, int]:
+        """Smaller is better: far anchors left out, grid disagreements, boxes,
+        then axis ends and cells held."""
+        mask, held = self.union(rule)
+        wrong = int(np.sum(np.where(mask, self.weight < 0, self.weight > 0)))
+        ends = sum(int(self.ends[box]) for box in rule)
+        return (self.need & ~held).bit_count(), wrong, len(rule), -ends, -int(mask.sum())
+
+    def best_box(self, rule) -> tuple:
+        """The box, among those holding no near anchor, that helps most when
+        added to `rule` (exact: every box is tried). Far anchors that `rule`
+        leaves out count above any number of cells."""
+        mask, held = self.union(rule)
+        gain = np.where(mask, 0, self.weight)
+        for axis, pairs in enumerate(self.pairs):
+            total = np.insert(np.cumsum(gain, axis=axis), 0, 0, axis=axis)
+            gain = total.take(pairs[:, 1] + 1, axis=axis) - total.take(pairs[:, 0], axis=axis)
+        missing = np.uint64(self.need & ~held)
+        gain = gain + np.int64(1_000_000) * np.bitwise_count(self.held & missing)
+        score = np.where(self.valid, gain * 1_000_000 + self.tie, np.iinfo(np.int64).min)
+        return tuple(int(i) for i in np.unravel_index(np.argmax(score), self.shape))
+
+    def descend(self, rule: tuple, max_boxes: int) -> tuple:
+        """Improve `rule` by replacing, dropping or adding one box, the best
+        move first, until none helps."""
+        key = self.key(rule)
+        while True:
+            moves = []
+            for i in range(len(rule)):
+                rest = rule[:i] + rule[i + 1 :]
+                moves += [rest, (*rest, self.best_box(rest))]
+            if len(rule) < max_boxes:
+                moves.append((*rule, self.best_box(rule)))
+            best_key, best = min((self.key(m), m) for m in moves)
+            if best_key >= key:
+                return rule
+            key, rule = best_key, best
+
+    def starts(self) -> list[tuple]:
+        valid = np.flatnonzero(self.valid)
+        gain = self.weight.astype(np.int64)
+        for axis, pairs in enumerate(self.pairs):
+            total = np.insert(np.cumsum(gain, axis=axis), 0, 0, axis=axis)
+            gain = total.take(pairs[:, 1] + 1, axis=axis) - total.take(pairs[:, 0], axis=axis)
+        top = valid[np.argsort(-gain.ravel()[valid], kind="stable")[:TOP_STARTS]]
+        rng = np.random.default_rng(0)
+        rand = rng.choice(valid, size=min(RANDOM_STARTS, len(valid)), replace=False)
+        flat = [*top, *rand]
+        return [(), *((tuple(int(i) for i in np.unravel_index(f, self.shape)),) for f in flat)]
+
+
+def fit_boxes(
+    sides: dict[Location, int | None],
+    anchors: dict[Location, int],
+    default: int,
+    max_boxes: int = MAX_BOXES,
+) -> list[Box]:
+    """At most `max_boxes` boxes whose union puts every anchor on its side and
+    disagrees with `sides` at few grid points (ties: fewer boxes, then more
+    edges at axis ends, then more grid points held). A side of None (the
+    location failed) counts for neither.
+
+    A deterministic local search from many starts: exact for one box, not
+    proven optimal for more."""
+    fit = _Fit(sides, anchors, default)
+    starts = fit.starts() if max_boxes > 1 else [()]
+    best_key, best = min((fit.key(r), r) for r in (fit.descend(s, max_boxes) for s in starts))
+    if best_key[0]:
+        raise BranchError(f"no {max_boxes} boxes put every anchor on Knuth's side")
     slnt = AXES["slnt"]
-    return Box(Location(**lo, slnt=slnt[0]), Location(**hi, slnt=slnt[1]))
+    boxes = []
+    for box in sorted(best):
+        lo, hi = {}, {}
+        for axis, pairs, k in zip(BOX_AXES, fit.pairs, box):
+            lo[axis] = fit.edges[axis][0][pairs[k][0]]
+            hi[axis] = fit.edges[axis][1][pairs[k][1]]
+        boxes.append(Box(Location(**lo, slnt=slnt[0]), Location(**hi, slnt=slnt[1])))
+    return boxes
+
+
+def _disagreements(boxes: list[Box], sides: dict, default: int) -> int:
+    return sum(
+        s is not None and s != (1 - default if any(b.contains(loc) for b in boxes) else default)
+        for loc, s in sides.items()
+    )
 
 
 def _seven_side_job(loc: Location) -> tuple[int | None, str]:
@@ -218,18 +339,24 @@ def _seven_side_job(loc: Location) -> tuple[int | None, str]:
         return None, f"{type(e).__name__}: {e}"
 
 
-def map_sides(
-    locs: list[Location], pool: ProcessPoolExecutor, failures: dict | None = None
-) -> dict[str, dict]:
+def map_sides(locs: list[Location], failures: dict | None = None) -> dict[str, dict]:
     """Knuth's side of each glyph at each location; a location whose 7 cannot
     be generated or matched gets None, and its error goes into `failures`."""
-    sevens = list(pool.map(_seven_side_job, locs, chunksize=4))
+    results = warm(_seven_side_job, locs, workers=WORKERS, keep=True)
+    sevens = [_value(results[loc]) for loc in locs]
     if failures is not None:
         failures.update({loc: err for loc, (_, err) in zip(locs, sevens) if err})
     return {
         "a": {loc: knuth_side("a", loc) for loc in locs},
         "seven": {loc: side for loc, (side, _) in zip(locs, sevens)},
     }
+
+
+def _value(result):
+    """A pool result's value; a job's unexpected error stops the run."""
+    if not result.ok:
+        raise BranchError(result.error)
+    return result.value
 
 
 # --- the structure scan ----------------------------------------------------
@@ -257,23 +384,19 @@ def signatures(loc: Location, forced: dict[str, int] | None = None) -> dict:
     return sigs
 
 
-def _signatures_job(job: tuple[Location, dict[str, int] | None]) -> dict:
-    return signatures(*job)
-
-
 def _name(glyph: str) -> str:
     return generate.chars_at(DEFAULT)[BRANCHES[glyph][1]].name
 
 
 def scan(
-    locs: list[Location], sides: dict[str, dict], pool: ProcessPoolExecutor
+    locs: list[Location], sides: dict[str, dict]
 ) -> dict[str, list[Location]]:
     """Glyph name -> locations where its signature differs from cmr10's (the
     a and the 7: from cmr10's forced to Knuth's side there)."""
     hooks = [hook for hook, _ in BRANCHES.values()]
     bases = [(DEFAULT, None), *((DEFAULT, {h: s}) for h in hooks for s in (0, 1))]
     jobs = [*bases, *((loc, None) for loc in locs)]
-    results = list(pool.map(_signatures_job, jobs))
+    results = [_value(r) for r in run_parallel([(signatures, j, {}) for j in jobs], WORKERS)]
     base, forced = results[0], iter(results[1 : len(bases)])
     branch = {}
     for g in BRANCHES:
@@ -310,11 +433,11 @@ def _box_json(box: Box) -> dict:
     return {"lo": box.lo.__dict__, "hi": box.hi.__dict__}
 
 
-def write_rules(boxes: dict[str, Box]) -> None:
+def write_rules(boxes: dict[str, list[Box]]) -> None:
     data = {
         "_generated_by": COMMAND,
         **{
-            g: {"hook": hook, "default": DEFAULT_SIDE[g], "boxes": [_box_json(boxes[g])]}
+            g: {"hook": hook, "default": DEFAULT_SIDE[g], "boxes": [_box_json(b) for b in boxes[g]]}
             for g, (hook, _) in BRANCHES.items()
         },
     }
@@ -378,7 +501,7 @@ def _figure(sides: dict[str, dict], path: Path) -> None:
         axs[row][0].set_ylabel("opsz")
     fig.suptitle(
         "Knuth's side (orange = hook value 1, grey = failed) on the slnt 0 grid; "
-        "solid box = rule; dashed = Knuth's range; x = rule differs; dot = anchor",
+        "solid boxes = rule (their union); dashed = Knuth's range; x = rule differs; dot = anchor",
         fontsize=9,
     )
     fig.tight_layout()
@@ -387,7 +510,8 @@ def _figure(sides: dict[str, dict], path: Path) -> None:
 
 
 def _report(
-    boxes: dict[str, Box],
+    boxes: dict[str, list[Box]],
+    fits: dict[str, dict[int, int]],
     sides: dict[str, dict],
     anchor_sides: dict[str, dict[str, int]],
     slant: tuple[int, int],
@@ -402,7 +526,7 @@ def _report(
         f"Generated by `{COMMAND}`. Figure: `{figure.name}`.",
         "",
         "Hooks: `alm_a_foot` (1 = foot, Knuth's test `hair#+.5stem#>1.5u#` at "
-        "romanl.mf:38) and `alm_arm_flip` (the 7's beak extension, cmbase.mf:110 "
+        "romanl.mf:16 and :38) and `alm_arm_flip` (the 7's beak extension, cmbase.mf:110 "
         "in the arm call at romand.mf:230). Knuth's side of the a is its test on "
         "`params_at`; of the 7, the forced run whose 7 has the unforced run's "
         "structure signature.",
@@ -426,16 +550,35 @@ def _report(
         "",
         "## Boxes (sources/designspace/rules.json)",
         "",
-        "| glyph | default | box: wght | wdth | opsz | slnt | grid points | far side (Knuth) | rule differs |",
-        "|---|---|---|---|---|---|---|---|---|",
+        f"A glyph takes its non-default side inside any of its boxes (at most {MAX_BOXES}). "
+        "They are fitted to keep every anchor on Knuth's side and to disagree "
+        "with Knuth's side at few grid points, by a local search from many starts "
+        "(exact for one box).",
+        "",
+        "| glyph | default | box | wght | wdth | opsz | slnt |",
+        "|---|---|---|---|---|---|---|",
     ]
-    for g, box in boxes.items():
+    for g, rule in boxes.items():
+        for i, box in enumerate(rule, 1):
+            lines.append(
+                f"| {g} | {DEFAULT_SIDE[g]} | {i} | {box.lo.wght:g}-{box.hi.wght:g} | "
+                f"{box.lo.wdth:g}-{box.hi.wdth:g} | {box.lo.opsz:g}-{box.hi.opsz:g} | "
+                f"{box.lo.slnt:.2f}-{box.hi.slnt:g} |"
+            )
+    lines += [
+        "",
+        "Grid points where the rule differs from Knuth's test, by the number of "
+        "boxes allowed:",
+        "",
+        "| glyph | grid points | far side (Knuth) | "
+        + " | ".join(f"up to {k}" for k in range(1, MAX_BOXES + 1)) + " |",
+        "|---|---|---|" + "---|" * MAX_BOXES,
+    ]
+    for g in boxes:
         far = sum(s is not None and s != DEFAULT_SIDE[g] for s in sides[g].values())
-        wrong = sum(s is not None and rule_side(g, loc) != s for loc, s in sides[g].items())
         lines.append(
-            f"| {g} | {DEFAULT_SIDE[g]} | {box.lo.wght:g}-{box.hi.wght:g} | "
-            f"{box.lo.wdth:g}-{box.hi.wdth:g} | {box.lo.opsz:g}-{box.hi.opsz:g} | "
-            f"{box.lo.slnt:.2f}-{box.hi.slnt:g} | {len(sides[g])} | {far} | {wrong} |"
+            f"| {g} | {len(sides[g])} | {far} | "
+            + " | ".join(str(fits[g][k]) for k in range(1, MAX_BOXES + 1)) + " |"
         )
     lines += [
         "",
@@ -508,47 +651,49 @@ def main(argv: list[str] | None = None) -> int:
     ]
     locs = grid()
     failures: dict[Location, str] = {}
-    with ProcessPoolExecutor() as pool:
-        sides = map_sides(locs, pool, failures)
-        sl = map_sides(subset_sl, pool, failures)
-        pairs = [(g, a, b) for g in BRANCHES for a, b in zip(subset, subset_sl)
-                 if sides[g][a] is not None and sl[g][b] is not None]
-        slant = (sum(sl[g][b] == sides[g][a] for g, a, b in pairs), len(pairs))
-        anchor_locs = list(ANCHORS.values())
-        at_anchors = map_sides(anchor_locs, pool, failures)
-        anchor_sides = {
-            font: {g: at_anchors[g][loc] for g in BRANCHES} for font, loc in ANCHORS.items()
+    sides = map_sides(locs, failures)
+    sl = map_sides(subset_sl, failures)
+    pairs = [(g, a, b) for g in BRANCHES for a, b in zip(subset, subset_sl)
+             if sides[g][a] is not None and sl[g][b] is not None]
+    slant = (sum(sl[g][b] == sides[g][a] for g, a, b in pairs), len(pairs))
+    anchor_locs = list(ANCHORS.values())
+    at_anchors = map_sides(anchor_locs, failures)
+    anchor_sides = {
+        font: {g: at_anchors[g][loc] for g in BRANCHES} for font, loc in ANCHORS.items()
+    }
+    if any(v is None for k in anchor_sides.values() for v in k.values()):
+        raise BranchError("an anchor's 7 could not be generated or matched")
+    boxes, fits = {}, {}
+    for g in BRANCHES:
+        anchors = {
+            Location(loc.wght, loc.wdth, loc.opsz, 0): anchor_sides[f][g]
+            for f, loc in ANCHORS.items()
         }
-        if any(v is None for k in anchor_sides.values() for v in k.values()):
-            raise BranchError("an anchor's 7 could not be generated or matched")
-        boxes = {}
-        for g in BRANCHES:
-            anchors = {
-                Location(loc.wght, loc.wdth, loc.opsz, 0): anchor_sides[f][g]
-                for f, loc in ANCHORS.items()
-            }
-            boxes[g] = fit_box(sides[g], anchors, DEFAULT_SIDE[g])
-        write_rules(boxes)
-        changed = None
-        if args.scan_all:
-            scan_locs, scope_text = [*locs, *scan_sl], "the whole slnt 0 grid and the cmsl-slant subset"
-        else:
-            scan_locs = [loc for loc in [*locs, *scan_sl] if _in_knuth_box(loc)]
-            scope_text = (
-                "the slnt 0 grid inside Knuth's range (wght 400-700, wdth 100-115, "
-                "opsz 5-17.28) and its subset at cmsl's slant (wght 400/550/700 x "
-                "wdth 100/115 x Knuth's sizes); the extrapolated grid takes "
-                "`--scan-all`"
-            )
-        if not args.no_scan:
-            ssl = map_sides([loc for loc in scan_sl if loc in scan_locs], pool, failures)
-            all_sides = {g: {**sides[g], **ssl[g]} for g in BRANCHES}
-            ok = [loc for loc in scan_locs if all_sides["seven"].get(loc) is not None]
-            changed = scan(ok, all_sides, pool)
+        fits[g] = {}
+        for k in range(1, MAX_BOXES + 1):
+            boxes[g] = fit_boxes(sides[g], anchors, DEFAULT_SIDE[g], k)
+            fits[g][k] = _disagreements(boxes[g], sides[g], DEFAULT_SIDE[g])
+    write_rules(boxes)
+    changed = None
+    if args.scan_all:
+        scan_locs, scope_text = [*locs, *scan_sl], "the whole slnt 0 grid and the cmsl-slant subset"
+    else:
+        scan_locs = [loc for loc in [*locs, *scan_sl] if _in_knuth_box(loc)]
+        scope_text = (
+            "the slnt 0 grid inside Knuth's range (wght 400-700, wdth 100-115, "
+            "opsz 5-17.28) and its subset at cmsl's slant (wght 400/550/700 x "
+            "wdth 100/115 x Knuth's sizes); the extrapolated grid takes "
+            "`--scan-all`"
+        )
+    if not args.no_scan:
+        ssl = map_sides([loc for loc in scan_sl if loc in scan_locs], failures)
+        all_sides = {g: {**sides[g], **ssl[g]} for g in BRANCHES}
+        ok = [loc for loc in scan_locs if all_sides["seven"].get(loc) is not None]
+        changed = scan(ok, all_sides)
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     figure = EVIDENCE / "branches.png"
     _figure(sides, figure)
-    text = _report(boxes, sides, anchor_sides, slant, changed, figure, failures,
+    text = _report(boxes, fits, sides, anchor_sides, slant, changed, figure, failures,
                    scope_text if not args.no_scan else "nothing")
     (EVIDENCE / "branches.md").write_text(text)
     bad = [n for n in (changed or {}) if n not in KNOWN_FLIPS]

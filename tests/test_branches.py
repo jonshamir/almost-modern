@@ -7,10 +7,11 @@ from tools.space.axes import ANCHORS, AXES, DEFAULT, SLNT_SL, Location
 from tools.space.branches import (
     BRANCHES,
     DEFAULT_SIDE,
+    MAX_BOXES,
     RULES,
     Box,
     BranchError,
-    fit_box,
+    fit_boxes,
     forced_for,
     grid,
     knuth_side,
@@ -107,13 +108,21 @@ def test_grid():
     assert len(grid(SLNT_SL)) == len(locs)
 
 
-def test_fit_box_is_the_best_single_box():
+def _rule(boxes, loc):
+    return int(any(box.contains(loc) for box in boxes))
+
+
+def _wrong(boxes, sides):
+    return sum(s is not None and _rule(boxes, loc) != s for loc, s in sides.items())
+
+
+def test_fit_one_box_is_the_best_single_box():
     # far side: wght >= 600 and opsz <= 6, on a small grid
     locs = [Location(w, d, s, 0) for w in (400, 500, 600, 700) for d in (100, 115) for s in (5, 6, 7)]
     sides = {loc: int(loc.wght >= 600 and loc.opsz <= 6) for loc in locs}
     sides[Location(700, 100, 7, 0)] = 1  # one stray far cell
     anchors = {loc: sides[loc] for loc in (Location(700, 115, 5, 0), Location(700, 115, 7, 0), Location(400, 100, 5, 0))}
-    box = fit_box(sides, anchors, default=0)
+    (box,) = fit_boxes(sides, anchors, default=0, max_boxes=1)
     # an edge past the last grid value goes to the axis' end
     assert box.lo.wght == 550 and box.hi.wght == AXES["wght"][1]
     assert box.lo.opsz == AXES["opsz"][0] and box.hi.opsz == 6.5
@@ -121,16 +130,44 @@ def test_fit_box_is_the_best_single_box():
     assert (box.lo.slnt, box.hi.slnt) == AXES["slnt"]
 
 
-def test_fit_box_skips_unknown_cells():
+def test_fit_follows_a_staircase_and_takes_no_box_it_does_not_need():
+    locs = [Location(w, 100, s, 0) for w in (400, 500, 600, 700) for s in (5, 6, 7, 8)]
+    # far where wght is high enough for the size: three steps
+    least = {5: 500, 6: 600, 7: 700, 8: 800}
+    sides = {loc: int(loc.wght >= least[loc.opsz]) for loc in locs}
+    anchors = {Location(700, 100, 5, 0): 1, Location(400, 100, 8, 0): 0}
+    boxes = fit_boxes(sides, anchors, default=0)
+    assert len(boxes) == 3 and _wrong(boxes, sides) == 0
+    assert _wrong(fit_boxes(sides, anchors, default=0, max_boxes=1), sides) > 0
+    two = {loc: int(loc.wght >= least[loc.opsz] and loc.opsz < 7) for loc in locs}
+    assert len(fit_boxes(two, {Location(700, 100, 5, 0): 1}, default=0)) == 2
+
+
+def test_fit_skips_unknown_cells():
     locs = [Location(w, 100, s, 0) for w in (400, 700) for s in (5, 6)]
     sides = {loc: int(loc.wght == 700) for loc in locs}
     sides[Location(400, 100, 6, 0)] = None  # failed to generate
-    box = fit_box(sides, {Location(700, 100, 5, 0): 1, Location(400, 100, 5, 0): 0}, default=0)
+    (box,) = fit_boxes(sides, {Location(700, 100, 5, 0): 1, Location(400, 100, 5, 0): 0}, default=0)
     assert box.lo.wght == 550
 
 
-def test_fit_box_raises_when_no_single_box_fits():
-    locs = [Location(w, 100, s, 0) for w in (400, 700) for s in (5, 6, 7)]
-    sides = {loc: int(loc.wght == 700 and loc.opsz != 6) for loc in locs}
+def test_fit_keeps_the_anchors_over_the_grid():
+    locs = [Location(w, 100, s, 0) for w in (400, 500, 600, 700) for s in (5, 6, 7)]
+    sides = {loc: int(loc.wght >= 600) for loc in locs}
+    anchors = {Location(400, 100, 5, 0): 1, Location(700, 100, 7, 0): 0}  # against the grid
+    boxes = fit_boxes(sides, anchors, default=0)
+    for loc, side in anchors.items():
+        assert _rule(boxes, loc) == side
+
+
+def test_fit_raises_when_the_anchors_need_more_boxes():
+    locs = [Location(w, 100, s, 0) for w in (400, 500, 600, 700) for s in (5, 6, 7, 8)]
+    # a checkerboard: every far anchor needs a box of its own
+    sides = {loc: int((loc.wght / 100 + loc.opsz) % 2) for loc in locs}
     with pytest.raises(BranchError):
-        fit_box(sides, dict(sides), default=0)
+        fit_boxes(sides, dict(sides), default=0)
+
+
+def test_rules_have_at_most_max_boxes():
+    for glyph in BRANCHES:
+        assert 1 <= len(switch_rule(glyph)) <= MAX_BOXES
