@@ -37,8 +37,15 @@ from tools.check.raster import units_per_px, winding
 from tools.geom.engine import build_outline
 from tools.geom.outline import Outline
 from tools.mfrun.spy import Char, Item
-from tools.space.axes import ANCHORS, DEFAULT, FLOOR_UNITS, HAIRLINE_FLOOR, Location
-from tools.space.generate import DEVIATIONS, GenerationError, chars_at
+from tools.space.axes import (
+    ANCHORS,
+    DEFAULT,
+    FLOOR_UNITS,
+    HAIRLINE_FLOOR,
+    Location,
+    params_at,
+)
+from tools.space.generate import DEVIATIONS, GenerationError, cache_key, chars_at
 from tools.space.overlay import BULB_CUT, BULB_NICK
 
 COMMAND = "python -m tools.space.deviations"
@@ -310,14 +317,25 @@ def _chars(args: tuple[Location, frozenset[str]]) -> dict[int, Char] | str:
         return f"{type(e).__name__}: {e}" if not isinstance(e, GenerationError) else str(e)
 
 
+def _run_key(loc: Location, omit: frozenset[str]) -> str:
+    """generate.chars_at's cache key for this run."""
+    floor = omit & {HAIRLINE_FLOOR}
+    return cache_key(params_at(loc, floor), "overlay", {}, omit - floor)
+
+
 def measure(workers: int = WORKERS) -> Measurement:
     variants = {"knuth": KNUTH, **{d: omit_for(d) for d in [*MEASURED, ALL]}}
     locs = locations()
-    # each (location, omit) once: the runs go in parallel, each to its own
-    # cache entry (generate._run_dir), and the comparisons read them back
-    runs = list(dict.fromkeys((loc, omit) for _, loc in locs for omit in variants.values()))
+    # one run per cache key: different (location, omit) pairs can give the
+    # same run (the floor binds nowhere near the anchors, so leaving it out
+    # changes nothing there). The runs go in parallel, each to its own cache
+    # entry (generate._run_dir).
+    pairs = {(loc, omit) for _, loc in locs for omit in variants.values()}
+    key_of = {pair: _run_key(*pair) for pair in pairs}
+    runs = {key: pair for pair, key in sorted(key_of.items(), key=lambda kv: kv[1])}
     with ProcessPoolExecutor(workers) as pool:
-        got = dict(zip(runs, pool.map(_chars, runs)))
+        by_key = dict(zip(runs, pool.map(_chars, runs.values())))
+        got = {pair: by_key[key] for pair, key in key_of.items()}
         failed, jobs = {}, []
         structures: dict[str, dict[int, set]] = {v: defaultdict(set) for v in variants}
         names: dict[int, str] = {}
@@ -609,7 +627,10 @@ def main() -> int:
         es = [e for e in m.effects if e.deviation == d]
         print(f"{d}: {len({e.code for e in es})} glyphs, {len(es)} (glyph, location) pairs, "
               f"max removed {max((e.removed for e in es), default=0):.1f} u²")  # fmt: skip
-    return 0
+    print(f"failed runs: {len(m.failed)}")
+    for (variant, where), err in sorted(m.failed.items()):
+        print(f"  {variant} at {where}: {err}", file=sys.stderr)
+    return 1 if m.failed else 0
 
 
 if __name__ == "__main__":
