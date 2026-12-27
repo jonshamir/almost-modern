@@ -36,9 +36,11 @@ CORNERS = list(itertools.product((300, 800), (90, 125), (5, 24), (0, -12)))
 CHANGING = {"Q": "Q", "q": "q", "5": "5", "fl": 0o15, "ffl": 0o17, "fi": 0o14,
             "ffi": 0o16, "d": "d", "u": "u"}  # fmt: skip
 OTHERS = "aAHnoegy7&6Kkxhr"
-# o# goes negative past wght ~730 at opsz 24, so romanl.mf's lower sloped
-# serif (drop = min(oo, serif_drop)) skips its erase there: these glyphs lose
-# a paint item, which no plan can make up (reported to Jon)
+# in Knuth's design o# goes negative past wght ~730 at opsz 24, so the sloped
+# serifs that drop by min(oo, serif_drop) (romanl.mf:138, 634; romlig.mf:66,
+# 126) skip their erase there and these glyphs lose a paint item, which no plan
+# can make up. The shipped design holds o# at 1 unit (the overshoot-floor
+# deviation, tools/space/axes.py), which keeps the erase
 NO_ERASE = {0o14, 0o16, ord("d"), ord("u")}
 
 
@@ -58,7 +60,7 @@ def location(t):
 SIDED = {ord("a"), ord("7")}
 
 
-def chars(code, locs, side=None):
+def chars(code, locs, side=None, omit=frozenset()):
     from tools.space.branches import BRANCHES, forced_for
     from tools.space.generate import chars_at
 
@@ -68,7 +70,7 @@ def chars(code, locs, side=None):
         f = forced_for(loc)
         return f if side is None or code not in hooks else {**f, hooks[code]: side}
 
-    return [chars_at(loc, forced=forced(loc))[code] for loc in map(location, locs)]
+    return [chars_at(loc, forced=forced(loc), omit=omit)[code] for loc in map(location, locs)]
 
 
 def _sides(code):
@@ -100,13 +102,11 @@ def planned_glyphs():
 @pytest.fixture(scope="module")
 def planned_corners():
     """plan_glyph() for each changing glyph at the four masters and the box's
-    corners (less wght 800 opsz 24 for the glyphs that lose an erase there)."""
+    16 corners: 20 masters."""
     from tools.space.pool import run_parallel
 
-    jobs = []
-    for code in map(code_of, CHANGING.values()):
-        corners = [c for c in CORNERS if not (code in NO_ERASE and c[0] == 800 and c[2] == 24)]
-        jobs.append((plan_glyph, (code, tuple(FOUR + corners)), {}))
+    jobs = [(plan_glyph, (code, tuple(FOUR + CORNERS)), {})
+            for code in map(code_of, CHANGING.values())]  # fmt: skip
     results = run_parallel(jobs, quiet=True)
     assert all(r.ok and "error" not in r.value for r in results), [
         r.error or r.value.get("error") for r in results]  # fmt: skip
@@ -175,9 +175,23 @@ def test_changing_glyph_is_compatible_across_the_box(planned_corners, name):
 @pytest.mark.tex
 @pytest.mark.parametrize("code", sorted(NO_ERASE))
 def test_a_lost_paint_item_is_reported(code):
-    # wght 800 opsz 24: o# < 0, so the lower sloped serif's erase is skipped
+    # Knuth's design (the overshoot floor left out): at wght 800 opsz 24 o# < 0,
+    # so the sloped serif's erase is skipped
+    from tools.space.axes import OVERSHOOT_FLOOR
+
+    knuth = frozenset({OVERSHOOT_FLOOR})
     with pytest.raises(PlanError, match="paint items differ"):
-        make_plan(chars(code, [FOUR[0], (800, 90, 24, 0)]))
+        make_plan(chars(code, [FOUR[0], (800, 90, 24, 0)], omit=knuth))
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("code", sorted(NO_ERASE))
+def test_the_overshoot_floor_keeps_the_erase_glyphs_compatible(planned_corners, code):
+    # the shipped design: fi, ffi, d and u across all 20 masters, wght 800 opsz 24 too
+    (res,) = [r for r in planned_corners.values() if r["code"] == code]
+    assert len(res["tight"]) == len(FOUR + CORNERS) == 20
+    assert res["compatible"], code
+    assert max(res["tight"]) <= TIGHT_UNITS, (code, res["tight"])
 
 
 # --- the rules one by one ----------------------------------------------------
