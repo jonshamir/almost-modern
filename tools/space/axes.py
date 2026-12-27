@@ -12,13 +12,14 @@ UPM) wider than the `tiny` pen at every location, so that Knuth's own check
 least 5.5 units at every anchor, so the anchors keep his parameters.
 `params_at(loc, omit={HAIRLINE_FLOOR})` leaves it out.
 
-A second, provisional one: the overshoot floor. `o#` is held at
-max(value, OVERSHOOT_FLOOR_UNITS) at every location (0 for now). It
-extrapolates below 0 at the heavy, large corner (wght 800 opsz 24), where the
-sloped serifs whose drop is `min(oo, serif_drop)` (d, u, and the i of fi and
-ffi) skip their erase (`if drop>0`, cmbase.mf:71, 83), so those glyphs lose a
-paint item there. `o#` is at least 22 units at every anchor.
-`omit={OVERSHOOT_FLOOR}` leaves it out.
+A second, provisional one: the overshoot floor. `o#` is held at least
+OVERSHOOT_FLOOR_UNITS (1 unit at UPM) at every location. It extrapolates below
+0 at the heavy, large corner (wght 800 opsz 24), where the sloped serifs whose
+drop is `min(oo, serif_drop)` (d, u, and the i of fi and ffi) skip their erase
+(`if drop>0`, cmbase.mf:71, 83), so those glyphs lose a paint item there. Not
+0: there the erase has no height and cuts nothing, which the structure plan
+(tools/geom/plan.py) still sees as a change. `o#` is at least 22 units at every
+anchor. `omit={OVERSHOOT_FLOOR}` leaves it out.
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ FLOORED = ("hair#", "cap_hair#")  # the hairlines whose `pos` trips "bad pos"
 FLOOR_UNITS = 4.0  # font units at UPM, above `tiny#`
 
 OVERSHOOT_FLOOR = "overshoot-floor"  # its id in the register
-OVERSHOOT_FLOOR_UNITS = 0.0  # font units at UPM: o#'s least value
+OVERSHOOT_FLOOR_UNITS = 1.0  # font units at UPM: o#'s least value
 PARAM_DEVIATIONS = frozenset({HAIRLINE_FLOOR, OVERSHOOT_FLOOR})  # the ones params_at takes
 
 

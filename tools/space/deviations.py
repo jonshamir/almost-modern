@@ -112,7 +112,7 @@ REGISTER: list[Deviation] = [
     ),  # fmt: skip
     Deviation(
         OVERSHOOT_FLOOR,
-        "Overshoot floor: o# is never below 0 (provisional)",
+        f"Overshoot floor: o# is at least {OVERSHOOT_FLOOR_UNITS:g} unit (provisional)",
         f"`o#` is held at max(value, {OVERSHOOT_FLOOR_UNITS:g} units) at every "
         "location. Nothing derived from it is touched otherwise (`o` and `oo` "
         "follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, is "
@@ -125,11 +125,17 @@ REGISTER: list[Deviation] = [
         "skips the erase of the excess, so fi, ffi, d and u lose a paint item at "
         "those corners and no structure plan keeps them compatible (`make_plan` "
         "raises PlanError). `o#` is at least 22 units at every anchor, so the "
-        "anchors are untouched and the floor is continuous. At 0 the restored "
-        "erase has no height (`oo` is `eps`), so it removes no ink: what changes "
-        "is that round strokes and those serifs come back to the baseline and x "
-        "height (about 2.3 units at wght 800 opsz 24) instead of falling short.",
-        "controller, provisional, 2026-12-27 (pending Jon)",
+        "anchors are untouched and the floor is continuous. The floor is not 0: "
+        "at `o#` = 0 the restored erase has no height (`oo` is `eps`) and cuts "
+        "nothing, and the structure plan still sees a cut there in the other "
+        "masters and none here (`PlanError: cuts differently`). Every positive "
+        "floor tried (0.1 to 8 units) planned the four glyphs compatibly across "
+        "Task 7's 20 masters; 1 unit is the smallest with margin. Its ink is "
+        "small: round strokes and those serifs come back to about the baseline "
+        "and x height (about 2.8 units at wght 800 opsz 24) instead of falling "
+        "short, and the erase trims half a unit.",
+        "controller, provisional, 2026-12-27; floor 1 unit (not 0), controller, "
+        "2026-12-28 (pending Jon)",
         ("notes/evidence/phase2/deviations/overshoot-floor.png",),
         ("tools/space/axes.py (params_at, OVERSHOOT_FLOOR)",),
         True,

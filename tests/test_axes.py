@@ -140,10 +140,10 @@ def test_overshoot_floor_changes_no_anchor(font):
     assert params_at(ANCHORS[font]) == params_at(ANCHORS[font], NO_O_FLOOR)
 
 
-def test_overshoot_floor_holds_o_at_zero_and_nothing_else():
+def test_overshoot_floor_holds_o_at_one_unit_and_nothing_else():
     raw, floored = params_at(HEAVY_BIG, NO_O_FLOOR).values, params_at(HEAVY_BIG).values
-    assert OVERSHOOT_FLOOR_UNITS == 0  # the controller's ruling, 2026-12-27
-    assert raw["o#"] < 0 and floored["o#"] == 0
+    assert OVERSHOOT_FLOOR_UNITS == 1.0  # the controller's ruling, 2026-12-28
+    assert raw["o#"] < 0 and floored["o#"] == pytest.approx(1.0 / UPM)
     for k, v in raw.items():  # apex_o# and the rest stay
         if k != "o#":
             assert floored[k] == v, k
@@ -156,7 +156,7 @@ def test_overshoot_floor_is_continuous():
         for w in range(700, 801, 5):
             loc = Location(w, d, s, 0)
             v, raw = params_at(loc).values["o#"], params_at(loc, NO_O_FLOOR).values["o#"]
-            assert v == max(raw, 0.0)
+            assert v == max(raw, OVERSHOOT_FLOOR_UNITS / UPM)
             if prev is not None:  # no jump
                 assert abs(v - prev[0]) <= abs(raw - prev[1]) + 1e-15
             prev = v, raw
