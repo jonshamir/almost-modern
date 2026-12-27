@@ -119,8 +119,8 @@ def _bold(s: float) -> Numbers:
 
 
 def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
-    """The parameters at `loc`, with the hairline and overshoot floors unless
-    `omit` names them."""
+    """The parameters at `loc`, with the floors in PARAM_DEVIATIONS that
+    `omit` doesn't name (one taken out of PARAM_DEVIATIONS is off)."""
     if set(omit) - PARAM_DEVIATIONS:
         raise ValueError(f"not a parameter deviation: {sorted(set(omit) - PARAM_DEVIATIONS)}")
     numbers = _lerp(_regular(loc.opsz), _bold(loc.opsz), (loc.wght - 400) / 300)
@@ -128,11 +128,12 @@ def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
         numbers[k] *= r ** ((loc.wdth - 100) / 15)
     numbers["slant"] = math.tan(math.radians(-loc.slnt))
     numbers["ligs"] = 2  # cmr5's 1 would change the glyph set
-    if HAIRLINE_FLOOR not in omit:
+    shipped = PARAM_DEVIATIONS - set(omit)
+    if HAIRLINE_FLOOR in shipped:
         floor = numbers["tiny#"] + FLOOR_UNITS / UPM  # sharp lengths are per em
         for k in FLOORED:
             numbers[k] = max(numbers[k], floor)
-    if OVERSHOOT_FLOOR not in omit:
+    if OVERSHOOT_FLOOR in shipped:
         numbers["o#"] = max(numbers["o#"], OVERSHOOT_FLOOR_UNITS / UPM)
     # booleans are the same in every font of the family
     values = {k: numbers.get(k, v) for k, v in _template().values.items()}

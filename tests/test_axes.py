@@ -169,3 +169,17 @@ def test_both_floors_are_parameter_deviations():
     assert both["o#"] < 0
     lean = Location(300, 100, 6, 0)
     assert params_at(lean, PARAM_DEVIATIONS) == params_at(lean, NO_FLOOR)
+
+
+def test_a_floor_left_out_of_the_shipped_set_is_not_applied(monkeypatch):
+    # reverting a floor is taking its id out of PARAM_DEVIATIONS: then it is off
+    from tools.space import axes
+
+    monkeypatch.setattr(axes, "PARAM_DEVIATIONS", frozenset({HAIRLINE_FLOOR}))
+    assert params_at(HEAVY_BIG).values["o#"] < 0
+    assert params_at(HEAVY_BIG) == params_at(HEAVY_BIG, NO_FLOOR)
+    lean = Location(300, 100, 6, 0)
+    assert params_at(lean) != params_at(lean, NO_FLOOR)  # the hairline floor still holds
+    monkeypatch.setattr(axes, "PARAM_DEVIATIONS", frozenset({OVERSHOOT_FLOOR}))
+    assert params_at(lean).values["hair#"] == params_at(lean, NO_O_FLOOR).values["hair#"]
+    assert params_at(lean) == params_at(lean, NO_O_FLOOR)

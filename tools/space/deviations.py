@@ -8,6 +8,8 @@ original is recorded:
 
     python -m tools.space.deviations   ->  notes/deviations.md
                                            notes/evidence/phase2/deviations/
+    python -m tools.space.deviations probe-floor
+                                       ->  .../deviations/overshoot-floor-probe.md
 
 Each measured deviation is applied alone to Knuth's design (the pixel
 constants at zero, every other deviation left out) and compared with Knuth's
@@ -61,6 +63,10 @@ DECISIONS = "notes/evidence/phase2/decisions"
 PIXEL_ZERO = "pixel-constants-zero"
 
 
+def _units(n: float) -> str:
+    return f"{n:g} unit" + ("" if n == 1 else "s")
+
+
 @dataclass(frozen=True)
 class Deviation:
     id: str
@@ -112,13 +118,14 @@ REGISTER: list[Deviation] = [
     ),  # fmt: skip
     Deviation(
         OVERSHOOT_FLOOR,
-        f"Overshoot floor: o# is at least {OVERSHOOT_FLOOR_UNITS:g} unit (provisional)",
-        f"`o#` is held at max(value, {OVERSHOOT_FLOOR_UNITS:g} units) at every "
+        f"Overshoot floor: o# is at least {_units(OVERSHOOT_FLOOR_UNITS)} (provisional)",
+        f"`o#` is held at max(value, {_units(OVERSHOOT_FLOOR_UNITS)}) at every "
         "location. Nothing derived from it is touched otherwise (`o` and `oo` "
         "follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, is "
         "left alone (see the watch list).",
         "Task 7 found that `o#` extrapolates below 0 at the heavy, large corner "
-        "(wght >= about 730 at opsz 24; -4.6 units at wght 800 opsz 24). Some "
+        "(wght >= about 730 at opsz 24; -4.7 units at wght 800 opsz 24, at every "
+        "wdth). Some "
         "sloped serifs drop by `min(oo, serif_drop)`: the lower right serif of d "
         "and u (romanl.mf:138, 634) and the i's serif in fi and ffi (romlig.mf:66, "
         "126). There the drop falls to <= 0 and `if drop>0` (cmbase.mf:71, 83) "
@@ -129,15 +136,17 @@ REGISTER: list[Deviation] = [
         "at `o#` = 0 the restored erase has no height (`oo` is `eps`) and cuts "
         "nothing, and the structure plan still sees a cut there in the other "
         "masters and none here (`PlanError: cuts differently`). Every positive "
-        "floor tried (0.1 to 8 units) planned the four glyphs compatibly across "
+        "floor tried (0.1, 1 and 8 units: overshoot-floor-probe.md, from "
+        f"`{COMMAND} probe-floor`) planned the four glyphs compatibly across "
         "Task 7's 20 masters; 1 unit is the smallest with margin. Its ink is "
         "small: round strokes and those serifs come back to about the baseline "
         "and x height (about 2.8 units at wght 800 opsz 24) instead of falling "
         "short, and the erase trims half a unit.",
         "controller, provisional, 2026-12-27; floor 1 unit (not 0), controller, "
         "2026-12-28 (pending Jon)",
-        ("notes/evidence/phase2/deviations/overshoot-floor.png",),
-        ("tools/space/axes.py (params_at, OVERSHOOT_FLOOR)",),
+        ("notes/evidence/phase2/deviations/overshoot-floor.png",
+         "notes/evidence/phase2/deviations/overshoot-floor-probe.md"),
+        ("tools/space/axes.py (params_at, OVERSHOOT_FLOOR, OVERSHOOT_FLOOR_UNITS)",),
         True,
     ),
     Deviation(
@@ -413,7 +422,8 @@ KNUTH_RANGE = [
     Location(w, d, s, sl)
     for w in (400, 700) for d in (100, 115) for s in (5, 17.28) for sl in (0, SLNT_SL)
 ]  # fmt: skip
-FLOORED_BY = {"o#": OVERSHOOT_FLOOR, **{k: HAIRLINE_FLOOR for k in FLOORED}}
+FLOORED_BY = {k: d for k, d in {"o#": OVERSHOOT_FLOOR, **dict.fromkeys(FLOORED, HAIRLINE_FLOOR)}
+              .items() if d in PARAM_DEVIATIONS}  # fmt: skip
 # what a parameter's new sign probably does (read from Knuth's sources; untested)
 WATCH_EFFECTS = {
     "o#": "`oo` <= 0, so the sloped serifs that drop by `min(oo, serif_drop)` skip "
@@ -634,7 +644,7 @@ def _figure(dev: str, effects: list[Effect], locs: dict[str, Location], pool) ->
     fig.suptitle(f"{dev}: {first}each glyph where it changes most (at an anchor if it "
                  "changes at one). Grey: Knuth's ink; red: added; blue: removed",
                  fontsize=10)  # fmt: skip
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.6 / fig.get_figheight()))  # the title's band
     FIGURES.mkdir(parents=True, exist_ok=True)
     path = FIGURES / f"{dev}.png"
     fig.savefig(path, dpi=90)
@@ -811,7 +821,77 @@ def _structure_section(m: Measurement) -> list[str]:
     return out + [""]
 
 
-def main() -> int:
+# --- the overshoot floor's probe ----------------------------------------------
+
+PROBE = FIGURES / "overshoot-floor-probe.md"
+PROBE_FLOORS = (0.0, 0.1, 1.0, 8.0)  # units at UPM
+PROBE_GLYPHS = (0o14, 0o16, ord("d"), ord("u"))  # fi, ffi, d, u
+# Task 7's 20 masters (tests/test_plan.py: FOUR + CORNERS); the first is the default
+PROBE_MASTERS = (
+    (400, 100, 10, 0), (700, 100, 10, 0), (400, 100, 5, 0), (400, 100, 24, 0),
+    *[(w, d, s, sl) for w in AXES["wght"] for d in AXES["wdth"] for s in AXES["opsz"]
+      for sl in (0, -12)],
+)  # fmt: skip
+
+
+def _probe(args: tuple[float, int]) -> dict:
+    """plan_glyph for one glyph over PROBE_MASTERS with the overshoot floor at
+    `units`, in a worker: the floor is set in this worker's axes module only."""
+    units, code = args
+    from tools.check.point_budget import plan_glyph
+    from tools.space import axes
+
+    axes.OVERSHOOT_FLOOR_UNITS = units
+    try:
+        return plan_glyph(code, PROBE_MASTERS)
+    except Exception as e:  # noqa: BLE001 — recorded in the note
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def probe_markdown(res: dict[tuple[float, int], dict], floors, glyphs) -> str:
+    out = [
+        "# Overshoot floor: which floors keep fi, ffi, d and u plannable",
+        "",
+        f"Generated by `{COMMAND} probe-floor`; do not edit. Each glyph is planned "
+        "(tools/geom/plan.py, via tools.check.point_budget.plan_glyph) across Task 7's "
+        f"{len(PROBE_MASTERS)} masters (cmr10, cmb10, opsz 5 and 24 at the default, and "
+        "the box's 16 corners) with `o#` held at least the floor. The shipped floor is "
+        f"{_units(OVERSHOOT_FLOOR_UNITS)}.",
+        "",
+        "| floor (units) | " + " | ".join(_name(c) for c in glyphs) + " |",
+        "|---|" + "---|" * len(glyphs),
+    ]
+    for f in floors:
+        cells = []
+        for c in glyphs:
+            r = res[(f, c)]
+            if "error" in r:
+                cells.append("PlanError: " + r["error"].split(": [")[0])
+            elif r["compatible"]:
+                cells.append(f"compatible, tight ≤ {max(r['tight']):.2f} u")
+            else:
+                cells.append(f"not compatible, tight ≤ {max(r['tight']):.2f} u")
+        out.append(f"| {f:g} | " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n"
+
+
+def probe_floor(workers: int = WORKERS) -> int:
+    jobs = [(f, c) for f in PROBE_FLOORS for c in PROBE_GLYPHS]
+    with ProcessPoolExecutor(workers, max_tasks_per_child=1) as pool:
+        res = dict(zip(jobs, pool.map(_probe, jobs)))
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    PROBE.write_text(probe_markdown(res, PROBE_FLOORS, PROBE_GLYPHS))
+    print(f"wrote {PROBE}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["probe-floor"]:
+        return probe_floor()
+    if argv:
+        print(f"usage: {COMMAND} [probe-floor]", file=sys.stderr)
+        return 2
     m = measure()
     locs = dict(locations())
     with ProcessPoolExecutor(WORKERS) as pool:

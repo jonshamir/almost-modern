@@ -25,6 +25,10 @@ def test_register_entries():
     o_floor = next(d for d in dv.REGISTER if d.id == "overshoot-floor")
     assert "o#" in o_floor.change and "provisional" in o_floor.decided
     assert "cmbase.mf:71, 83" in o_floor.reason
+    assert "max(value, 1 unit)" in o_floor.change
+    assert "-4.7 units" in o_floor.reason  # as the watch list rounds it
+    assert "notes/evidence/phase2/deviations/overshoot-floor-probe.md" in o_floor.evidence
+    assert set(dv.FLOORED_BY.values()) <= dv.PARAM_DEVIATIONS
     assert "not" in dv.NOT_DEVIATIONS
 
 
@@ -117,3 +121,12 @@ def test_new_erase_window_finds_only_the_added_erase():
     moved = _char([_item([(0, 0), (40, 0), (40, 100)]),
                    _item([(0, 92), (10, 92), (10, 102)], op="erase"), lower])  # fmt: skip
     assert dv.new_erase_window(a, moved) == (20 * k, 0, 30 * k, 1 * k)
+
+
+def test_probe_note():
+    res = {(0.0, 0o14): {"error": "The ligature fi: item 9 cuts differently: [...]"},
+           (1.0, 0o14): {"compatible": True, "tight": [0.5, 0.25]}}  # fmt: skip
+    text = dv.probe_markdown(res, (0.0, 1.0), (0o14,))
+    assert "| 0 | PlanError: The ligature fi: item 9 cuts differently |" in text
+    assert "| 1 | compatible, tight ≤ 0.50 u |" in text
+    assert len(dv.PROBE_MASTERS) == 20 and dv.PROBE_MASTERS[0] == (400, 100, 10, 0)
