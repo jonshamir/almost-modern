@@ -186,3 +186,16 @@ def test_build_fails_on_missing_glyph(two_masters, tmp_path):
     del b.chars[ord("Q")]
     with pytest.raises(ValueError, match=r"Q.*cmb10|cmb10.*Q|wght=700"):
         build_variable([a, b], tmp_path)
+
+
+@tex
+def test_specimen_shapes_with_the_rules(two_master_font, tmp_path):
+    uharfbuzz = pytest.importorskip("uharfbuzz")
+    from tools.build.specimen import render, shaped_line
+
+    font = uharfbuzz.Font(uharfbuzz.Face(uharfbuzz.Blob.from_file_path(str(two_master_font.ttf))))
+    for wght, a in ((400, "a"), (700, "a.alt")):
+        font.set_variations({"wght": wght, "wdth": 100, "opsz": 10, "slnt": 0})
+        assert a in shaped_line(font, "Hamburg a7", 600)[2]
+    render(two_master_font.ttf, tmp_path / "s.png", "Hamburgefonstiv", [400, 700])
+    assert (tmp_path / "s.png").stat().st_size > 0
