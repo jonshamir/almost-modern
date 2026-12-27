@@ -111,3 +111,19 @@ def test_font_plan_compatible_over_phase1_anchors(phase1_masters, phase1_plans):
     assert set(signatures) == set(phase1_plans)
     differ = sorted(n for n, s in signatures.items() if len(s) != 1)
     assert differ == []
+
+
+def test_glyph_chars_match_by_name_not_slot():
+    class C:
+        def __init__(self, code, name):
+            self.code, self.name = code, name
+
+    def master(loc, chars):
+        d = {c.code: c for c in chars}
+        return Master(loc, d, d)
+
+    m0 = master(DEFAULT, [C(0o13, "The ligature ff"), C(98, "The letter b")])
+    m1 = master(ANCHORS["cmr5"], [C(98, "The letter b"), C(0o14, "The ligature ff")])
+    by_name = glyph_chars([m0, m1])
+    assert list(by_name) == ["f_f", "b"]  # the default's code order
+    assert [c.code for c in by_name["f_f"]] == [0o13, 0o14]

@@ -60,40 +60,56 @@ def masters_at(locs: list[Location]) -> list[Master]:
     ]
 
 
+def _by_name(chars: dict[int, Char]) -> dict[str, Char]:
+    """`chars` by glyph name, in code order. Characters are matched across
+    masters by name, never by slot (tools.build.glyphs)."""
+    return {glyph_identity(chars[code].name)[0]: chars[code] for code in sorted(chars)}
+
+
+def master_glyphs(m: Master) -> dict[str, Char]:
+    """`m`'s glyphs by name: its `chars`, and `a.alt` and `seven.alt` from
+    its `alt_chars`."""
+    out, alt = _by_name(m.chars), _by_name(m.alt_chars)
+    for glyph in BRANCHES:
+        if glyph in out:
+            out[alternate_name(glyph)] = alt[glyph]
+    return out
+
+
 def glyph_chars(masters: list[Master]) -> dict[str, list]:
     """Per glyph name, its Char in every master: the a and the 7 from `chars`,
     and as `a.alt` and `seven.alt` from `alt_chars`. PlanError if the
-    masters do not have the same characters."""
-    codes = masters[0].chars.keys()
-    for m in masters[1:]:
-        if m.chars.keys() != codes or m.alt_chars.keys() != m.chars.keys():
-            odd = sorted(m.chars.keys() ^ codes | m.alt_chars.keys() ^ m.chars.keys())
-            raise PlanError(f"{m.loc}: other characters than the default's: {[chr(c) for c in odd]}")
-    out: dict[str, list] = {}
-    for code in sorted(codes):
-        name = glyph_identity(masters[0].chars[code].name)[0]
-        out[name] = [m.chars[code] for m in masters]
-    for glyph, (_, code) in BRANCHES.items():
-        if code in codes:
-            out[alternate_name(glyph)] = [m.alt_chars[code] for m in masters]
-    return out
+    masters do not have the same glyphs."""
+    glyphs = [master_glyphs(m) for m in masters]
+    for m, g in zip(masters[1:], glyphs[1:]):
+        if g.keys() != glyphs[0].keys():
+            odd = sorted(g.keys() ^ glyphs[0].keys())
+            raise PlanError(f"{m.loc}: other glyphs than the default's: {odd}")
+    return {name: [g[name] for g in glyphs] for name in glyphs[0]}
 
 
 def _plan_job(chars: list[Char]) -> GlyphPlan:
     return make_plan(chars, default=0)
 
 
+def plan_chars(
+    by_name: dict[str, list[Char]], workers: int | None = None
+) -> dict[str, GlyphPlan | str]:
+    """Per glyph name, the plan across its Chars (the first the default's),
+    or the error that stopped it as text ("PlanError: ..."). One glyph per
+    job in the pool."""
+    jobs = [(_plan_job, (chars,), {}) for chars in by_name.values()]
+    results = run_parallel(jobs, workers, quiet=True)
+    return {name: r.value if r.ok else r.error for name, r in zip(by_name, results)}
+
+
 def plan_glyphs(masters: list[Master], workers: int | None = None) -> dict[str, GlyphPlan | str]:
-    """Per glyph name, its plan across `masters`, or the error that stopped
-    it as text ("PlanError: ..."). One glyph per job."""
+    """plan_chars over every glyph of `masters` (masters[0] at DEFAULT)."""
     if not masters:
         raise ValueError("no masters")
     if masters[0].loc != DEFAULT:
         raise ValueError(f"masters[0] is at {masters[0].loc}, not at DEFAULT")
-    by_name = glyph_chars(masters)
-    jobs = [(_plan_job, (chars,), {}) for chars in by_name.values()]
-    results = run_parallel(jobs, workers, quiet=True)
-    return {name: r.value if r.ok else r.error for name, r in zip(by_name, results)}
+    return plan_chars(glyph_chars(masters), workers)
 
 
 def font_plan(masters: list[Master], workers: int | None = None) -> dict[str, GlyphPlan]:
@@ -113,17 +129,20 @@ def master_outlines(
     """`m`'s glyphs built with `plans`, by code, and the alternates by the
     name of the glyph they stand for ({"a": ..., "seven": ...}). PlanError
     if a glyph's paint is not its plan's, or a build fails."""
-    names = {code: glyph_identity(ch.name)[0] for code, ch in m.chars.items()}
-    todo = [(names[c], m.chars[c]) for c in sorted(m.chars)]
-    alts = [(g, m.alt_chars[code]) for g, (_, code) in BRANCHES.items() if code in m.alt_chars]
-    jobs = [(build_outline, (ch, EngineConfig(), plans[n]), {}) for n, ch in todo]
-    jobs += [(build_outline, (ch, EngineConfig(), plans[alternate_name(g)]), {}) for g, ch in alts]
+    glyphs = master_glyphs(m)
+    jobs = [(build_outline, (ch, EngineConfig(), plans[n]), {}) for n, ch in glyphs.items()]
     results = run_parallel(jobs, workers, quiet=True)
-    failed = [f"{n}: {r.error}" for (n, _), r in zip(todo + alts, results) if not r.ok]
+    failed = [f"{n}: {r.error}" for n, r in zip(glyphs, results) if not r.ok]
     if failed:
         raise PlanError(f"{m.loc}: " + "; ".join(failed))
-    outlines = [r.value for r in results]
-    return outlines[: len(todo)], {g: o for (g, _), o in zip(alts, outlines[len(todo) :])}
+    alternates = {alternate_name(g): g for g in BRANCHES}
+    outlines, alts = [], {}
+    for n, r in zip(glyphs, results):
+        if n in alternates:
+            alts[alternates[n]] = r.value
+        else:
+            outlines.append(r.value)
+    return outlines, alts
 
 
 def compat_signature(o: Outline) -> tuple:

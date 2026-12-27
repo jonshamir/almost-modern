@@ -12,8 +12,8 @@ from tools.check import compare, phase1
 from tools.check.compare import GlyphCheck
 from tools.check.make_reference import ROOT
 from tools.check.phase1 import (
-    ALLOWED_FLIPS,
     FONTS,
+    Compatibility,
     FontReport,
     check_font,
     choose_defaults,
@@ -28,6 +28,7 @@ from tools.check.phase1 import (
 from tools.geom.engine import EngineConfig
 from tools.geom.negative import cut_piece
 from tools.geom.outline import Contour, Element, Outline, Piece
+from tools.space.masters import compat_signature
 from tools.space.params import driver_text, read_params
 
 DATA = ROOT / "notes" / "phase1-data.md"
@@ -55,57 +56,58 @@ def fake_report(font, signatures, checks=None) -> FontReport:
     )
 
 
-def test_fonts_and_allowed_flips():
+def no_compat(fonts, tmp):
+    return Compatibility(["cmr10", *(f for f in fonts if f != "cmr10")])
+
+
+@pytest.fixture
+def compat_ok(monkeypatch):
+    """main() without the planned compatibility check (it runs TeX and builds)."""
+    monkeypatch.setattr(phase1, "planned_compatibility", no_compat)
+
+
+def test_fonts_and_no_allowed_flips():
+    # the a's flip is carried by a.alt, fl's and ffl's by the plan
     assert FONTS == ["cmr10", "cmb10", "cmr5", "cmr17"]
-    assert ALLOWED_FLIPS == {
-        ("cmb10", "The letter a"),
-        ("cmb10", "The ligature fl"),
-        ("cmb10", "The ligature ffl"),
+    assert not hasattr(phase1, "ALLOWED_FLIPS")
+
+
+def test_signature_flips_skip_missing():
+    # planned signatures by font, then by glyph name
+    sigs = {
+        "cmr10": {"f_f": SIG_A, "a": SIG_A},
+        "cmr5": {"arrowup": SIG_B},  # no ff in cmr5
+        "cmb10": {"f_f": SIG_A},
     }
+    assert signature_flips(sigs) == []
+    assert signature_flips({}) == []
 
 
-def test_signature_flips_skip_missing_and_allowed():
-    # fake_report(font, {name: signature}) builds a FontReport with only signatures
-    r10 = fake_report("cmr10", {"The ligature ff": SIG_A, "The letter a": SIG_A})
-    r5 = fake_report("cmr5", {"Upward arrow": SIG_B})  # no ff in cmr5
-    rb = fake_report("cmb10", {"The ligature ff": SIG_A, "The letter a": SIG_B})
-    assert signature_flips([r10, r5, rb]) == []
-
-
-def test_signature_flips_find_structure_and_direction():
-    r10 = fake_report(
-        "cmr10", {"The letter b": SIG_A, "The letter c": SIG_A, "The letter d": SIG_A}
-    )
-    r17 = fake_report(
-        "cmr17",
-        {"The letter b": SIG_B, "The letter c": SIG_A_TURNED, "The letter d": SIG_A},
-    )
-    assert signature_flips([r10, r17]) == [
-        ("cmr17", "The letter b"),
-        ("cmr17", "The letter c"),
-    ]
-    assert flip_kinds([r10, r17]) == {
-        ("cmr17", "The letter b"): "structure",
-        ("cmr17", "The letter c"): "direction",
+def test_signature_flips_find_structure_direction_and_lines():
+    lines_a = (*SIG_A, (((True,),),))
+    lines_b = (*SIG_A, (((False,),),))
+    sigs = {
+        "cmr10": {"b": SIG_A, "c": SIG_A, "d": SIG_A, "e": lines_a},
+        "cmr17": {"b": SIG_B, "c": SIG_A_TURNED, "d": SIG_A, "e": lines_b},
+    }
+    assert signature_flips(sigs) == [("cmr17", "b"), ("cmr17", "c"), ("cmr17", "e")]
+    assert flip_kinds(sigs) == {
+        ("cmr17", "b"): "structure",
+        ("cmr17", "c"): "direction",
+        ("cmr17", "e"): "lines",
     }
 
 
 def test_signature_flips_cover_every_glyph():
     # no scope: a glyph outside Phase 1's 91 names flips like any other
     assert "The ligature ff" not in PHASE1_SCOPE
-    r10 = fake_report("cmr10", {"The ligature ff": SIG_A})
-    r17 = fake_report("cmr17", {"The ligature ff": SIG_B})
-    assert signature_flips([r10, r17]) == [("cmr17", "The ligature ff")]
+    sigs = {"cmr10": {"f_f": SIG_A}, "cmr17": {"f_f": SIG_B}}
+    assert signature_flips(sigs) == [("cmr17", "f_f")]
 
 
 def test_signature_flips_compare_with_cmr10_wherever_it_is_listed():
-    r17 = fake_report("cmr17", {"The letter b": SIG_B})
-    r5 = fake_report("cmr5", {"The letter b": SIG_B})
-    r10 = fake_report("cmr10", {"The letter b": SIG_A})
-    assert signature_flips([r17, r5, r10]) == [
-        ("cmr17", "The letter b"),
-        ("cmr5", "The letter b"),
-    ]
+    sigs = {"cmr17": {"b": SIG_B}, "cmr5": {"b": SIG_B}, "cmr10": {"b": SIG_A}}
+    assert signature_flips(sigs) == [("cmr17", "b"), ("cmr5", "b")]
 
 
 def _cut_square(cutter) -> Outline:
@@ -125,9 +127,8 @@ def test_signature_flips_see_which_source_elements_a_cut_keeps():
     b = _cut_square(rect_segs(-10, -10, 90, 20))
     assert [e.src for e in a.pieces[0].contours[0].elements] == [1, 2, 3, 4, 5, 6, -1]
     assert [e.src for e in b.pieces[0].contours[0].elements] == [2, 3, 4, 5, 6, 7, -1]
-    r10 = fake_report("cmr10", {"The letter b": phase1._signature(a)})
-    r17 = fake_report("cmr17", {"The letter b": phase1._signature(b)})
-    assert flip_kinds([r10, r17]) == {("cmr17", "The letter b"): "structure"}
+    sigs = {"cmr10": {"b": compat_signature(a)}, "cmr17": {"b": compat_signature(b)}}
+    assert flip_kinds(sigs) == {("cmr17", "b"): "structure"}
 
 
 def test_a_turned_contour_is_a_direction_flip_not_a_structure_flip():
@@ -135,9 +136,8 @@ def test_a_turned_contour_is_a_direction_flip_not_a_structure_flip():
     turned = Outline(0, "The letter b", 100.0, [Piece(0, "fill", [_square(0, 10).turned()])])
     plain = Outline(0, "The letter b", 100.0, [Piece(0, "fill", [_square(0, 10)])])
     assert plain.signature() == turned.signature()
-    r10 = fake_report("cmr10", {"The letter b": phase1._signature(plain)})
-    r17 = fake_report("cmr17", {"The letter b": phase1._signature(turned)})
-    assert flip_kinds([r10, r17]) == {("cmr17", "The letter b"): "direction"}
+    sigs = {"cmr10": {"b": compat_signature(plain)}, "cmr17": {"b": compat_signature(turned)}}
+    assert flip_kinds(sigs) == {("cmr17", "b"): "direction"}
     assert square.signature() != plain.signature()
 
 
@@ -214,13 +214,27 @@ def test_report_lists_failures_flips_and_unresolved():
         "The letter b": _check("The letter b", unresolved=[(3, 1, "dish→cut")]),
     }
     r10 = fake_report("cmr10", {"The letter b": SIG_A}, checks)
-    r17 = fake_report("cmr17", {"The letter b": SIG_A_TURNED}, checks)
-    text = report_markdown([r10, r17], sweep_rows=[(2, 2, 3.54, 1000)], chosen=None)
+    r17 = fake_report("cmr17", {"The letter b": SIG_A}, checks)
+    compat = Compatibility(
+        ["cmr10", "cmr17"],
+        {"cmr10": {"b": SIG_A, "Q": SIG_A}, "cmr17": {"b": SIG_A_TURNED}},
+        plan_errors={"a.alt": "PlanError: a.alt: the masters' paint items differ"},
+        build_errors={("cmr17", "Q"): "PlanError: The letter Q: its paint items are not the plan's"},
+    )
+    text = report_markdown(
+        [r10, r17], sweep_rows=[(2, 2, 3.54, 1000)], chosen=None, compat=compat
+    )
     assert "The letter Q" in text
     assert "3.54" in text
     assert "dish→cut" in text
-    assert "direction" in text
     assert "No (k, m) meets" in text
+    section = text.split("### Compatibility: planned against cmr10")[1].split("###")[0]
+    assert "Masters: cmr10, cmr17" in section
+    assert "- cmr17 b: direction flip" in section
+    assert "- a.alt: cannot be planned: PlanError: a.alt: the masters' paint" in section
+    assert "- cmr17 Q: planned build failed: PlanError" in section
+    assert "Allowed" not in text
+    assert phase1.compatibility_failures(compat) == 3
 
 
 def test_report_lists_loose_only_failures_and_crossing_strokes():
@@ -253,7 +267,7 @@ def test_loose_only_requires_engine_loose_equal_to_ref_loose():
         assert name in other and name not in loose
 
 
-def test_report_and_main_need_no_scope(tmp_path, monkeypatch):
+def test_report_and_main_need_no_scope(tmp_path, monkeypatch, compat_ok):
     # a font of one glyph, all ok, passes: no scope name is required
     def one_glyph(font, cfg, tmp, out_dir, pool=None):
         return fake_report(font, {}, {"The letter b": _check("The letter b")})
@@ -264,7 +278,7 @@ def test_report_and_main_need_no_scope(tmp_path, monkeypatch):
     assert "Missing" not in out.read_text()
 
 
-def test_main_fails_on_a_code_metafont_has_and_metapost_did_not_build(tmp_path, monkeypatch):
+def test_main_fails_on_a_code_metafont_has_and_metapost_did_not_build(tmp_path, monkeypatch, compat_ok):
     def fake_check_font(font, cfg, tmp, out_dir, pool=None):
         rep = _all_ok(font, cfg, tmp, out_dir)
         rep.missing = [81]
@@ -308,7 +322,7 @@ def test_metrics_mismatches_are_advances_that_round_off_the_tfm_width():
     ]
 
 
-def test_main_fails_on_an_advance_off_the_tfm_width(tmp_path, monkeypatch):
+def test_main_fails_on_an_advance_off_the_tfm_width(tmp_path, monkeypatch, compat_ok):
     def fake_check_font(font, cfg, tmp, out_dir, pool=None):
         rep = _all_ok(font, cfg, tmp, out_dir)
         rep.widths = {"The letter i": (551.98, 555.56), "The letter o": (1000.0, 1000.0)}
@@ -386,7 +400,7 @@ def test_every_glyph_passes_through_the_overlay(font, tmp_path):
 
 
 @tex
-def test_build_error_fails_font(tmp_path, monkeypatch, cmr10):
+def test_build_error_fails_font(tmp_path, monkeypatch, cmr10, compat_ok):
     # a glyph outside Phase 1's scope that cannot be built fails the font
     ff, b = cmr10[0o13], cmr10[ord("b")]
     assert ff.name == "The ligature ff" and ff.name not in PHASE1_SCOPE
@@ -424,7 +438,7 @@ def _fake_table(fonts, ks, ms, tmp, pool=None):
     }
 
 
-def test_sweep_run_writes_the_sweep_record(tmp_path, monkeypatch):
+def test_sweep_run_writes_the_sweep_record(tmp_path, monkeypatch, compat_ok):
     monkeypatch.setattr(phase1, "check_font", _all_ok)
     monkeypatch.setattr(phase1, "sweep_table", _fake_table)
     record, out = tmp_path / "sweep.md", tmp_path / "data.md"
@@ -434,7 +448,7 @@ def test_sweep_run_writes_the_sweep_record(tmp_path, monkeypatch):
     assert record.read_text() in out.read_text()
 
 
-def test_plain_run_keeps_the_last_sweep(tmp_path, monkeypatch):
+def test_plain_run_keeps_the_last_sweep(tmp_path, monkeypatch, compat_ok):
     monkeypatch.setattr(phase1, "check_font", _all_ok)
     monkeypatch.setattr(phase1, "sweep_table", _fake_table)
     record, out = tmp_path / "sweep.md", tmp_path / "data.md"
@@ -447,7 +461,7 @@ def test_plain_run_keeps_the_last_sweep(tmp_path, monkeypatch):
     assert "Chosen: k = 3, m = 1" in text
 
 
-def test_plain_run_fails_on_a_sweep_record_for_other_defaults(tmp_path, monkeypatch):
+def test_plain_run_fails_on_a_sweep_record_for_other_defaults(tmp_path, monkeypatch, compat_ok):
     monkeypatch.setattr(phase1, "check_font", _all_ok)
     record, out = tmp_path / "sweep.md", tmp_path / "data.md"
     record.write_text("## Segment-count sweep\n\nChosen: k = 2, m = 2, the fewest points.\n")
@@ -473,3 +487,74 @@ def test_phase1_reference_is_the_shipped_design(tmp_path):
     assert gf.chars[y].bitmap.sum() > knuth.chars[y].bitmap.sum()
     assert np.array_equal(gf.chars[o].bitmap, knuth.chars[o].bitmap)
     assert widths == pytest.approx(compare.reference_widths("cmb10", tmp_path))
+
+
+def test_main_fails_on_a_glyph_that_cannot_be_planned(tmp_path, monkeypatch):
+    seen = {}
+
+    def unplannable(fonts, tmp):
+        seen["fonts"] = fonts
+        return Compatibility(
+            ["cmr10", "cmb10"],
+            {"cmr10": {}, "cmb10": {}},
+            plan_errors={"f_l": "PlanError: The ligature fl: item 5 cuts differently"},
+        )
+
+    monkeypatch.setattr(phase1, "check_font", _all_ok)
+    monkeypatch.setattr(phase1, "planned_compatibility", unplannable)
+    out = tmp_path / "data.md"
+    assert phase1.main(["--fonts", "cmb10", "--out", str(out)]) == 1
+    assert seen["fonts"] == ["cmb10"]
+    assert "- f_l: cannot be planned: PlanError" in out.read_text()
+
+
+@tex
+def test_planned_compatibility_carries_cmb10s_a_fl_and_ffl(tmp_path):
+    # the flips Phase 1 allowed: the a on its own side (a.alt), fl and ffl
+    # by the plan; cmr10 is added, first, as the default master
+    compat = phase1.planned_compatibility(["cmb10"], tmp_path)
+    assert compat.fonts == ["cmr10", "cmb10"]
+    assert compat.plan_errors == {} and compat.build_errors == {}
+    assert flip_kinds(compat.signatures) == {}
+    for name in ("a", "a.alt", "seven", "seven.alt", "f_l", "f_f_l"):
+        assert name in compat.signatures["cmb10"]
+    assert len(compat.signatures["cmb10"]) == 130
+
+
+def test_planned_compatibility_matches_glyphs_by_name_not_slot(tmp_path, monkeypatch):
+    # Knuth's cmr5 (ligs = 1) has an arrow in the ff's slot: the ff is
+    # planned from the fonts that have it, the arrow is listed, not compared
+    from tools.space.axes import ANCHORS
+    from tools.space.masters import Master
+
+    class C:
+        def __init__(self, code, name):
+            self.code, self.name = code, name
+
+    def master(font, chars):
+        d = {c.code: c for c in chars}
+        return Master(ANCHORS[font], d, d)
+
+    ff, b, arrow = (0o13, "The ligature ff"), (98, "The letter b"), (0o13, "Upward arrow")
+    masters = [
+        master("cmr10", [C(*ff), C(*b)]),
+        master("cmb10", [C(*b), C(0o14, ff[1])]),  # ff elsewhere
+        master("cmr5", [C(*arrow), C(*b)]),
+    ]
+    seen = {}
+
+    def plan_chars(by_name):
+        seen.update(by_name)
+        return {n: "PlanError: stand-in" for n in by_name}
+
+    monkeypatch.setattr(phase1, "font_masters", lambda fonts, tmp: masters)
+    monkeypatch.setattr(phase1, "plan_chars", plan_chars)
+    compat = phase1.planned_compatibility(["cmb10", "cmr5"], tmp_path)
+    assert compat.fonts == ["cmr10", "cmb10", "cmr5"]
+    assert [c.code for c in seen["f_f"]] == [0o13, 0o14]
+    assert [c.name for c in seen["b"]] == ["The letter b"] * 3
+    assert compat.not_in_base == [("cmr5", "arrowup")]
+    assert sorted(compat.plan_errors) == ["b", "f_f"]
+    assert "Not in cmr10, not compared: cmr5 arrowup." in "\n".join(
+        phase1.compatibility_markdown(compat)
+    )
