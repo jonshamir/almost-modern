@@ -19,6 +19,7 @@ class Element:
     kind: str  # "seg" | "join" | "cap" | "cut"
     src: int  # source segment or knot index; -1 for cuts
     segs: Segs
+    line: bool = False  # one straight cubic, written as a line (tools/geom/plan.py)
 
 
 @dataclass
@@ -49,7 +50,7 @@ class Contour:
         """
         order = self.elements[:1] + self.elements[:0:-1]
         return Contour(
-            [Element(e.kind, e.src, e.segs[::-1, ::-1].copy()) for e in order],
+            [Element(e.kind, e.src, e.segs[::-1, ::-1].copy(), e.line) for e in order],
             reversed=not self.reversed,
         )
 
