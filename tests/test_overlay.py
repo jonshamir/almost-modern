@@ -185,7 +185,8 @@ def test_shipped_bulb_text():
     assert knuth_prelude() == "\n".join(lines) + "\n"
     ball, end = lines[5], lines[7]
     assert ball.startswith(" alm_t_:=xpart(path_.r intersectiontimes path_.l);")
-    assert "if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l)); fi" in ball
+    assert ("if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l));"
+            ' if alm_t_<0: errmessage "bulb: no cut"; fi fi') in ball
     assert "filldraw subpath(0,alm_t_) of path_.r" in ball
     assert end.startswith(" filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle; enddef;")
 
@@ -271,3 +272,26 @@ def test_the_y_keeps_its_knots(tmp_path):
     assert all(k == shipped[0] for k in shipped)
     knuth = [y_knots(params_at(locs[i]), tmp_path / f"k{i}", NO_BULB) for i in (1, 3)]
     assert knuth[0] != knuth[1]  # Knuth's ball loses a knot at opsz 6
+
+
+def test_a_bulb_with_no_cut_stops_with_an_error():
+    # the fallback's own miss is an error in both runs, never a degenerate ball
+    stop = 'if alm_t_<0: errmessage "bulb: no cut"; fi'
+    assert stop in render_overlay()["almbase.mf"].split("\n")[LO + 4]
+    assert stop in knuth_prelude()
+    assert stop in driver_text(read_params("cmr10"), "knuth")
+    assert stop not in " ".join(bulb_lines(frozenset({BULB_CUT})))  # only with bulb-cut
+
+
+@pytest.mark.tex
+@needs_mpost
+def test_witness_y_generates_with_the_error_check(tmp_path):
+    from tools.space.axes import Location, params_at
+
+    loc = Location(700, 100, 6, 0)  # Knuth's y has no crossing here
+    chars = chars_of(driver_text(params_at(loc), "overlay"), tmp_path / "mp")
+    assert [len(it.knots) for it in chars[ord("y")].items][3] == 3
+    from tools.space.generate import reference_at
+
+    gf, _ = reference_at(loc)  # METAFONT, the same prelude
+    assert gf.chars[ord("y")].bitmap.any()

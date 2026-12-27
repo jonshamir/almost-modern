@@ -101,8 +101,11 @@ _KNUTH_BALL = [
     " enddef;",
 ]
 _CUT_TIME = " alm_t_:=xpart(path_.r intersectiontimes path_.l);"
+# if the extension misses as well, stop with an error rather than draw
+# Knuth's degenerate ball (no piece depends on the test)
+_NO_CUT = ' if alm_t_<0: errmessage "bulb: no cut"; fi'
 _CUT_FALLBACK = (" if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes"
-                 " ((z$l-(x$$r-x$r,0))--z$l)); fi")  # fmt: skip
+                 " ((z$l-(x$$r-x$r,0))--z$l));" + _NO_CUT + " fi")  # fmt: skip
 _NICK = " filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle;"
 
 

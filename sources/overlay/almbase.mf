@@ -125,7 +125,7 @@ def bulb(suffix $,$$,$$$) =
  path_.l:=z$l{x$$r-x$r,0}...{0,y$$r-y$r}z$$l;
  filldraw path_.l--z$$r{0,y$r-y$$r}...{x$r-x$$r,0}z$r--cycle; % link
  path_.r:=z$$$l{0,y$r-y$$r}..z$$$r{0,y$$r-y$r}; % near-circle
- alm_t_:=xpart(path_.r intersectiontimes path_.l); if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l)); fi filldraw subpath(0,alm_t_) of path_.r % Almost Modern: bulb-cut
+ alm_t_:=xpart(path_.r intersectiontimes path_.l); if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l)); if alm_t_<0: errmessage "bulb: no cut"; fi fi filldraw subpath(0,alm_t_) of path_.r % Almost Modern: bulb-cut
   --z$$r{0,y$$r-y$r}..cycle; % bulb
  filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle; enddef; % Almost Modern: bulb-nick
 
