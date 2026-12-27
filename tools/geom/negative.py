@@ -16,6 +16,7 @@ source segment i and its cubics run against the source.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -386,25 +387,53 @@ def _turns(path: Segs) -> np.ndarray:
     return out
 
 
+def _on_stretch(
+    knife: _Path, start: float, span: float
+) -> tuple[np.ndarray, float, float]:
+    """(the arc length from `start` to each cutter knot in the stretch's
+    direction, the stretch's length, its direction as +1 or -1)."""
+    length, sign = abs(span), (1.0 if span >= 0 else -1.0)
+    knots = np.array([knife.length_at(j) for j in range(len(knife.segs))])
+    offsets = ((knots - start) * sign) % knife.length if knife.length else knots * 0
+    return offsets, length, sign
+
+
+def corner_knots(knife: _Path, start: float, span: float, n: int) -> list[int]:
+    """The cutter knots on the stretch that _stretch() makes joints: its
+    sharpest corners (turning more than CORNER), up to n - 1, sharpest first."""
+    offsets, length, _ = _on_stretch(knife, start, span)
+    turns = _turns(knife.segs)
+    on = (offsets > TINY) & (offsets < length - TINY) & (turns > CORNER)
+    chosen: list[int] = []
+    for j in sorted(np.flatnonzero(on), key=lambda j: -turns[j]):
+        if len(chosen) < n - 1 and all(abs(offsets[j] - offsets[c]) > TINY for c in chosen):
+            chosen.append(int(j))
+    return chosen
+
+
 def _stretch(
-    knife: _Path, start: float, span: float, p0: np.ndarray, p1: np.ndarray, n: int
+    knife: _Path,
+    start: float,
+    span: float,
+    p0: np.ndarray,
+    p1: np.ndarray,
+    n: int,
+    joints: list[int] | None = None,
 ) -> Segs:
     """n cubics along the cutter from arc length `start` for `span` (negative:
     backwards), from exactly p0 to exactly p1.
 
     fit_points() over CUT_SAMPLES samples, except that the cutter's sharpest
-    corners on the stretch (up to n - 1 of them) become joints, the stretches
-    between them sharing out the n cubics by length.
+    corners on the stretch (up to n - 1 of them, corner_knots()) become
+    joints, the stretches between them sharing out the n cubics by length.
+    `joints` names the cutter knots to use instead (those on the stretch).
     """
-    length, sign = abs(span), (1.0 if span >= 0 else -1.0)
-    knots = np.array([knife.length_at(j) for j in range(len(knife.segs))])
-    offsets = ((knots - start) * sign) % knife.length if knife.length else knots * 0
-    turns = _turns(knife.segs)
-    on = (offsets > TINY) & (offsets < length - TINY) & (turns > CORNER)
-    corners: list[float] = []
-    for j in sorted(np.flatnonzero(on), key=lambda j: -turns[j]):
-        if len(corners) < n - 1 and all(abs(offsets[j] - c) > TINY for c in corners):
-            corners.append(float(offsets[j]))
+    offsets, length, sign = _on_stretch(knife, start, span)
+    if joints is None:
+        joints = corner_knots(knife, start, span, n)
+    corners = [
+        float(offsets[j]) for j in joints[: n - 1] if TINY < offsets[j] < length - TINY
+    ]
     bounds = [0.0] + sorted(corners) + [length]
     sizes = np.diff(bounds)
     counts = np.ones(len(sizes), dtype=int)
@@ -560,3 +589,259 @@ def cut_piece(piece: Piece, cutter: Segs, n: int) -> list[Contour]:
         return rest.contours
     _cut(piece.contours[0], cutter, n, *found[0])  # raises, saying why
     raise AssertionError("unreachable")
+
+
+# --- planned cuts (tools/geom/plan.py) --------------------------------------
+#
+# With a structure plan, a cut is found in two steps, so that the decisions it
+# involves can be made once across masters: probe() finds where the cutter
+# crosses (the expensive part) and apply() makes the cut as planned. The
+# planned splice never deletes an element whose fate differs between masters:
+# it is kept at zero length where it vanished (spec §1c, "never delete").
+
+Stretch = tuple[int, int, int, int]  # (first, last) entering, (first, last) leaving
+
+
+def stretch_of(contour: Contour, enter: tuple[int, float], leave: tuple[int, float]) -> tuple[int, int]:
+    """(E, L): the element the stretch cut away starts in, and E plus the
+    number of element boundaries it passes. L = E for a bite into one element,
+    E + n when all that is kept lies inside one element."""
+    n = len(contour.elements)
+    (e0, u0), (e1, u1) = enter, leave
+    if e0 == e1:
+        return e0, e0 if u0 <= u1 else e0 + n
+    return e0, e0 + (e1 - e0) % n
+
+
+def _zero(e: Element, at: np.ndarray) -> Element:
+    """The element shrunk to the point `at`, its cubic count kept."""
+    return Element(e.kind, e.src, np.tile(np.asarray(at, float), (len(e.segs), 4, 1)))
+
+
+def splice_planned(
+    contour: Contour,
+    enter: tuple[int, float],
+    leave: tuple[int, float],
+    part: Callable[[np.ndarray, np.ndarray], Segs],
+    stretch: Stretch | None = None,
+) -> Contour:
+    """splice() at given (element, u) crossings, with the element list the
+    plan's `stretch` gives: whatever any master keeps, every master keeps.
+
+    The stretch (a, A, B, b) counts elements on from element 0, round the
+    cycle as needed: elements a..A come before the cut element and B..b after
+    it, the rest (b + 1 .. a + n - 1) are untouched. Each master keeps an
+    element of a..A whole up to where its own stretch enters (E), truncated
+    there, and at zero length at the entering point after it; elements of
+    B..b are kept at zero length at the leaving point up to where its stretch
+    leaves (L), truncated there, and whole after it. Elements between A and B
+    go in every master. The contour starts at element 0's first copy (or, if
+    element 0 is cut away everywhere, just after the cut), as splice() does.
+    Without a stretch, the master's own (E, E, L, L).
+    """
+    els = contour.elements
+    n = len(els)
+    (e0, u0), (e1, u1) = enter, leave
+    E, L = stretch_of(contour, enter, leave)
+    if stretch is None:
+        stretch = (E, E, L, L)
+    a, A, B, b = stretch
+    if L - E == n:  # all that is kept is inside one element
+        if (b - a, A - a, B - a) != (n, 0, n) or (a - E) % n:
+            raise CutError("a planned cut that keeps part of one element only")
+        p0, p1 = _element_point(els[e0].segs, u0), _element_point(els[e0].segs, u1)
+        kept = [_truncate(els[e0], u1, u0), Element("cut", -1, part(p0, p1))]
+        return Contour(kept, reversed=contour.reversed)
+    if not (b - a <= n - 1 and B <= b and a <= A):
+        raise CutError(f"a planned stretch that wraps round the contour: {stretch}")
+    d = L - E
+    E += n * -((E - a) // n)  # the copy of E counted on from a
+    L = E + d
+    if not (a <= E <= A and B <= L <= b):
+        raise CutError(f"the cut ({E}, {L}) falls outside its planned stretch {stretch}")
+    p_enter = _element_point(els[e0].segs, u0)
+    p_leave = _element_point(els[e1].segs, u1)
+    before, after = [], []
+    for p in range(a, A + 1):
+        e = els[p % n]
+        if p < E:
+            before.append((p % n, e))
+        elif p == E:
+            before.append((p % n, _truncate(e, 0.0, u0)))
+        else:
+            before.append((p % n, _zero(e, p_enter)))
+    for p in range(B, b + 1):
+        e = els[p % n]
+        if p < L:
+            after.append((p % n, _zero(e, p_leave)))
+        elif p == L:
+            after.append((p % n, _truncate(e, u1, float(len(e.segs)))))
+        else:
+            after.append((p % n, e))
+    rest = [(p % n, els[p % n]) for p in range(b + 1, a + n)]
+    cyc = before + [(-1, Element("cut", -1, part(p_enter, p_leave)))] + after + rest
+    first = len(before) + 1  # just after the cut
+    for group, offset in ((before, 0), (after, len(before) + 1),
+                          (rest, len(before) + 1 + len(after))):  # fmt: skip
+        hit = next((i for i, (pos, _) in enumerate(group) if pos == 0), None)
+        if hit is not None:
+            first = offset + hit
+            break
+    cyc = cyc[first:] + cyc[:first]
+    return Contour([e for _, e in cyc], reversed=contour.reversed)
+
+
+def locate(contour: Contour, g: float) -> tuple[int, float]:
+    """(element index, u) of contour parameter g; see _locate()."""
+    return _locate(contour, g)
+
+
+def at(contour: Contour, where: tuple[int, float]) -> np.ndarray:
+    """The point at (element index, u)."""
+    e, u = where
+    return _element_point(contour.elements[e].segs, u)
+
+
+def extent(e: Element) -> float:
+    """How far the element's control points reach from its start."""
+    return float(np.hypot(*(e.segs - e.segs[0, 0]).reshape(-1, 2).T).max())
+
+
+def knot_target(
+    contour: Contour, where: tuple[int, float], enters: bool, window: float
+) -> int | None:
+    """The element a crossing within `window` of an element boundary goes on,
+    as splice() would put it: an entering crossing on the element before the
+    boundary, a leaving one on the element after it, past any elements no
+    longer than `window` that share the boundary (they go with the cut).
+    None if no boundary is that near."""
+    els = contour.elements
+    n = len(els)
+    e, u = where
+    q = at(contour, where)
+    start, end = els[e].segs[0, 0], els[e].segs[-1, 3]
+    ds, de = float(np.hypot(*(q - start))), float(np.hypot(*(q - end)))
+    if min(ds, de) > window:
+        return None
+    j = e if ds <= de else (e + 1) % n  # element j starts at the boundary
+    if enters:
+        t = (j - 1) % n
+        for _ in range(n - 1):
+            if extent(els[t]) > window:
+                break
+            t = (t - 1) % n
+        return t
+    for _ in range(n - 1):
+        if extent(els[j]) > window:
+            break
+        j = (j + 1) % n
+    return j
+
+
+def snap_to(
+    contour: Contour, where: tuple[int, float], target: int, window: float
+) -> tuple[int, float] | None:
+    """The crossing moved onto the near end of element `target`: its end if
+    the target comes before the crossing's element, its start if after. Only
+    if that end is within `window` of the crossing and every element between
+    is no longer than `window`; else None."""
+    els = contour.elements
+    n = len(els)
+    e, _ = where
+    if target == e:
+        return where
+    q = at(contour, where)
+    back, ahead = (e - target) % n, (target - e) % n
+    if back <= ahead:
+        between = [(target + i) % n for i in range(1, back)]
+        end, snapped = els[target].segs[-1, 3], (target, float(len(els[target].segs)))
+    else:
+        between = [(e + i) % n for i in range(1, ahead)]
+        end, snapped = els[target].segs[0, 0], (target, 0.0)
+    if np.hypot(*(q - end)) > window or any(extent(els[i]) > window for i in between):
+        return None
+    return snapped
+
+
+@dataclass
+class CutProbe:
+    """Where a cutter crosses a piece, found but not yet cut (cut_piece's
+    first half)."""
+
+    crossed: int | None  # the contour it crosses; None: it becomes a hole
+    swallowed: set[int]  # hole contours it covers, which go
+    g_enter: float = 0.0
+    g_leave: float = 0.0
+    knife: _Path | None = None
+    k_enter: float = 0.0  # the cutter's arc length where the cut starts
+    span: float = 0.0
+    joints: list[int] = field(default_factory=list)  # corner_knots()
+
+
+def probe_cut(piece: Piece, cutter: Segs, n: int) -> CutProbe:
+    """cut_piece() up to the splice. CutError as cut_piece()."""
+    found = [_transitions(c, cutter) for c in piece.contours]
+    if found[0][1]:
+        raise CutError("swallowed: the cutter covers the whole piece")
+    crossed = [i for i, (hits, _) in enumerate(found) if hits]
+    swallowed = {i for i, (_, inside) in enumerate(found) if inside}
+    if len(crossed) > 1:
+        raise CutError(f"multi-contour: the cutter crosses {len(crossed)} contours")
+    if not crossed:
+        if swallowed:
+            return CutProbe(None, swallowed)
+        _cut(piece.contours[0], cutter, n, *found[0])  # raises, saying why
+        raise AssertionError("unreachable")
+    (i,) = crossed
+    hits, inside = found[i]
+    if inside:
+        raise CutError("the contour lies wholly inside the cutter")
+    if len(hits) != 2:
+        raise CutError(f"needs exactly 2 crossings, found {len(hits)}")
+    contour = piece.contours[i]
+    knife = _Path(cutter)
+    (g_enter, h_enter, _), (g_leave, h_leave, _) = sorted(hits, key=lambda h: not h[2])
+    out_side = -1.0 if Contour([Element("cut", -1, cutter)]).area() > 0 else 1.0
+    k_enter, k_leave = knife.length_at(h_enter), knife.length_at(h_leave)
+
+    def over_ink(s0: float, span: float) -> float:
+        s = s0 + span * np.linspace(0, 1, 11)[1:-1]
+        pts = knife.points(s) + out_side * SIDE * knife.left(s)
+        return float(_material(contour, pts).mean())
+
+    ahead, behind = knife.ahead(k_enter, k_leave), knife.ahead(k_leave, k_enter)
+    forward, backward = over_ink(k_enter, ahead), over_ink(k_enter, -behind)
+    if forward == backward:
+        raise CutError("cannot tell which stretch of the cutter is inside")
+    span = ahead if forward > backward else -behind
+    joints = corner_knots(knife, k_enter, span, n)
+    return CutProbe(i, swallowed, g_enter, g_leave, knife, k_enter, span, joints)
+
+
+def apply_cut(
+    piece: Piece,
+    probe: CutProbe,
+    cutter: Segs,
+    n: int,
+    enter: tuple[int, float],
+    leave: tuple[int, float],
+    stretch: Stretch | None,
+    joints: list[int],
+) -> list[Contour]:
+    """The piece's contours cut as probed, at the crossings `enter` and
+    `leave` (element, u), with the planned stretch and cutter joints."""
+    if probe.crossed is None:
+        kept = [c for j, c in enumerate(piece.contours) if j not in probe.swallowed]
+        rest = Piece(piece.ordinal, piece.op, kept)
+        add_hole(rest, cutter)
+        return rest.contours
+    knife = probe.knife
+
+    def part(p0: np.ndarray, p1: np.ndarray) -> Segs:
+        return _stretch(knife, probe.k_enter, probe.span, p0, p1, n, joints)
+
+    return [
+        splice_planned(c, enter, leave, part, stretch) if j == probe.crossed else c
+        for j, c in enumerate(piece.contours)
+        if j not in probe.swallowed
+    ]

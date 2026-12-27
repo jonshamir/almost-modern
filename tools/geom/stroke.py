@@ -7,6 +7,7 @@ Contours follow the source's direction.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import partial
 
 import numpy as np
@@ -111,14 +112,22 @@ def _translate(s: np.ndarray, d: np.ndarray, r: float, k: int) -> Segs:
     return np.array([p[3 * i : 3 * i + 4] for i in range(k)])
 
 
+Ks = int | Sequence[int]  # cubics per offset: one count for all segments, or one each
+
+
+def _per_segment(k: Ks, n: int) -> list[int]:
+    return [k] * n if isinstance(k, (int, np.integer)) else list(k)
+
+
 def _offsets(
     segs: Segs,
     r: float,
-    k: int,
+    k: Ks,
     cyclic: bool,
     default: tuple[float, float] = (1.0, 0.0),
 ) -> list[Segs]:
-    """Each segment offset by r to the right of travel (left if r < 0).
+    """Each segment offset by r to the right of travel (left if r < 0), in k
+    cubics (k[i] for segment i if k is a sequence).
 
     A segment with an inherited direction is only moved aside, so its own
     tangents, which are noise at that size, play no part.
@@ -126,11 +135,17 @@ def _offsets(
     return [
         # fit_offset's parts can be shorter than TINY: they fall back on the
         # whole segment's direction at the same place
-        _close_gaps(fit_offset(s, r, k, partial(unit_tangent, s)))
+        _close_gaps(fit_offset(s, r, ki, partial(unit_tangent, s)))
         if d is None
-        else _translate(s, d, r, k)
-        for s, d in zip(segs, _directions(segs, cyclic, default))
+        else _translate(s, d, r, ki)
+        for s, d, ki in zip(segs, _directions(segs, cyclic, default), _per_segment(k, len(segs)))
     ]
+
+
+def offset_parts(segs: Segs, r: float, k: int, cyclic: bool) -> list[Segs]:
+    """Each segment's offset by r in k cubics, as the pieces build it (for
+    choosing k: tools/geom/plan.py)."""
+    return _offsets(segs, r, k, cyclic)
 
 
 def _round(
@@ -186,9 +201,10 @@ def fill_piece(segs: Segs, ordinal: int, op: str) -> Piece:
 
 
 def filldraw_piece(
-    segs: Segs, r: float, k: int, m: int, ordinal: int, op: str
+    segs: Segs, r: float, k: Ks, m: int, ordinal: float, op: str
 ) -> Piece:
-    """A closed path's region grown by a circular pen of radius r.
+    """A closed path's region grown by a circular pen of radius r (k cubics
+    per segment's offset: one count, or one per segment).
 
     At a concave knot the join runs backwards, inside the shape.
     """
@@ -206,9 +222,9 @@ def filldraw_piece(
 def draw_piece(
     segs: Segs,
     r: float,
-    k: int,
+    k: Ks,
     m: int,
-    ordinal: int,
+    ordinal: float,
     op: str,
     cyclic: bool | None = None,
 ) -> Piece:
@@ -225,9 +241,10 @@ def draw_piece(
         raise NotImplementedError("cyclic draw")
     n = len(segs)
     back = segs[::-1, ::-1]
-    there = _offsets(segs, r, k, cyclic=False)
+    ks = _per_segment(k, n)
+    there = _offsets(segs, r, ks, cyclic=False)
     # a path that is a single point is travelled back the other way: a disc
-    again = _offsets(back, r, k, cyclic=False, default=(-1.0, 0.0))
+    again = _offsets(back, r, ks[::-1], cyclic=False, default=(-1.0, 0.0))
     # per side: the path as travelled, its offsets, their source segments, what
     # to add to a source index for the knot where it is entered, the far knot
     out = (segs, there, range(n), 0, n)
