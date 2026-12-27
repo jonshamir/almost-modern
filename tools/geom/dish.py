@@ -24,11 +24,13 @@ from tools.geom.negative import (
     SNAP,
     SPACING,
     CutError,
+    Stretch,
     _element_point,
     _Path,
     _snap,
     flips_along,
     splice,
+    splice_planned,
 )
 from tools.geom.outline import Contour
 
@@ -215,16 +217,35 @@ def _to_element_end(
     the leaving one the last, so those elements always go with the cut.
     Crossings away from both tips are left where they are.
     """
+    return _element_end(contour, path, g, enters, lens)[0]
+
+
+def near_tip(path: _Path, g: float, lens: Lens) -> bool:
+    """Whether contour parameter g lies within TIP_REACH of a lens tip."""
+    q = path.at(g)[0]
+    return min(np.hypot(*(q - t)) for t in (lens.tip_a, lens.tip_b)) <= TIP_REACH
+
+
+def tip_gap(path: _Path, g0: float, g1: float) -> float:
+    """Arc length between two contour parameters, the short way round."""
+    s0, s1 = path.length_at(g0), path.length_at(g1)
+    return abs((s1 - s0 + path.length / 2) % path.length - path.length / 2)
+
+
+def _element_end(
+    contour: Contour, path: _Path, g: float, enters: bool, lens: Lens
+) -> tuple[float, bool]:
+    """(_to_element_end's parameter, whether it moved onto a boundary)."""
     q = path.at(g)[0]
     if min(np.hypot(*(q - t)) for t in (lens.tip_a, lens.tip_b)) > TIP_REACH:
-        return g
+        return g, False
     starts = np.cumsum([0] + [len(e.segs) for e in contour.elements])[:-1]
     s = path.length_at(g)
     bound_s = np.array([path.length_at(float(b)) for b in starts])
     gaps = np.abs((bound_s - s + path.length / 2) % path.length - path.length / 2)
     k = int(np.argmin(gaps))
     if gaps[k] > TIP_REACH:
-        return g
+        return g, False
     count = len(starts)
     same = {
         j
@@ -233,12 +254,12 @@ def _to_element_end(
         <= 1e-9
     }
     if len(same) == count:
-        return float(starts[k])
+        return float(starts[k]), True
     step = -1 if enters else 1
     j = k
     while (j + step) % count in same:
         j = (j + step) % count
-    return float(starts[j])
+    return float(starts[j]), True
 
 
 def dish_cut(contour: Contour, lens: Lens, n: int) -> Contour:
@@ -277,3 +298,73 @@ def dish_cut(contour: Contour, lens: Lens, n: int) -> Contour:
         return _snap(fit_points(pts, n), p0, p1)
 
     return splice(contour, g_enter, g_leave, part)
+
+
+@dataclass
+class DishProbe:
+    """Where a lens crosses a contour, found but not yet cut (dish_cut's
+    first half): the crossings as found, and as _to_element_end moves them."""
+
+    lens: Lens
+    path: _Path
+    g_enter: float
+    h_enter: float
+    g_leave: float
+    h_leave: float
+    tip_enter: float | None  # the boundary _to_element_end moves it to
+    tip_leave: float | None
+
+
+def probe_dish(contour: Contour, lens: Lens) -> DishProbe:
+    """dish_cut() up to the splice; CutError as dish_cut()."""
+    hits = _crossings(contour, lens)
+    if len(hits) != 2 or hits[0][2] == hits[1][2]:
+        raise CutError(f"needs exactly 2 crossings, found {len(hits)}")
+    (g_enter, h_enter, _), (g_leave, h_leave, _) = sorted(hits, key=lambda h: not h[2])
+    path = _Path(contour.segs())
+    e_enter, moved_enter = _element_end(contour, path, g_enter, True, lens)
+    e_leave, moved_leave = _element_end(contour, path, g_leave, False, lens)
+    _check_band(path, e_enter, e_leave, lens)
+    return DishProbe(lens, path, g_enter, h_enter, g_leave, h_leave,
+                     e_enter if moved_enter else None, e_leave if moved_leave else None)  # fmt: skip
+
+
+def _check_band(path: _Path, g_enter: float, g_leave: float, lens: Lens) -> None:
+    s0 = path.length_at(g_enter)
+    span = path.ahead(s0, path.length_at(g_leave))
+    count = max(64, int(np.ceil(span / SPACING)))
+    away = path.points(s0 + span * np.linspace(0, 1, count + 1)[1:-1])
+    past = (lens.chord_y - away[:, 1]) * (1.0 if lens.below else -1.0)
+    if past.size and past.max() > BAND:
+        raise CutError(f"the piece reaches {past.max():.3g} units past the dish's chord")
+
+
+def apply_dish(
+    contour: Contour,
+    probe: DishProbe,
+    g_enter: float,
+    g_leave: float,
+    enter: tuple[int, float],
+    leave: tuple[int, float],
+    n: int,
+    stretch: Stretch | None,
+) -> Contour:
+    """The contour cut along the lens as probed, its crossings at contour
+    parameters g_enter, g_leave, which are (element, u) `enter` and `leave`
+    after any knot snap. Where a crossing was moved off the curve (onto an
+    element boundary), the cut's end is the curve's point nearest it, so the
+    cut follows the dish's own depth there."""
+    lens = probe.lens
+    graph = _graph(lens)
+    h_enter, h_leave = probe.h_enter, probe.h_leave
+    if g_enter != probe.g_enter:
+        h_enter = _curve_param(lens, graph, probe.path.at(g_enter)[0])
+    if g_leave != probe.g_leave:
+        h_leave = _curve_param(lens, graph, probe.path.at(g_leave)[0])
+    us = np.linspace(h_enter, h_leave, FIT_SAMPLES)
+    pts = np.array([_element_point(lens.curve, u) for u in us])
+
+    def part(p0: np.ndarray, p1: np.ndarray) -> Segs:
+        return _snap(fit_points(pts, n), p0, p1)
+
+    return splice_planned(contour, enter, leave, part, stretch)
