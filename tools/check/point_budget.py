@@ -43,6 +43,62 @@ def zero_length(segs: np.ndarray) -> bool:
     return bool((np.hypot(*(segs - segs[:, :1]).transpose(2, 0, 1)).max(axis=1) <= TINY).all())
 
 
+def points(outline) -> int:
+    """Points of an outline in the font: 3 per cubic (on- and off-curve), 1
+    per line element (tools/geom/plan.py)."""
+    return sum(
+        1 if e.line else 3 * len(e.segs)
+        for p in outline.pieces
+        for c in p.contours
+        for e in c.elements
+    )
+
+
+def plan_glyph(
+    code: int, locations: tuple[tuple[float, ...], ...], side: int | None = None
+) -> dict:
+    """One glyph planned across masters at `locations` (wght, wdth, opsz,
+    slnt; the first is the default), each master on its a and 7 rule's side,
+    or for the a and the 7 on `side` in all of them (the glyph and its
+    alternate): whether the planned masters are compatible, their tight
+    distances, and the default's points without and with the plan. A pool
+    worker."""
+    from tools.check.compare import tight_distance
+    from tools.geom.plan import PlanError, make_plan
+    from tools.space.axes import Location
+    from tools.space.branches import BRANCHES, forced_for
+    from tools.space.generate import chars_at
+
+    hooks = {c: hook for hook, c in BRANCHES.values()}
+
+    def forced(loc: Location) -> dict[str, int]:
+        if side is None or code not in hooks:
+            return forced_for(loc)
+        return {**forced_for(loc), hooks[code]: side}
+
+    locs = [Location(*map(float, loc)) for loc in locations]
+    chs = [chars_at(loc, forced=forced(loc))[code] for loc in locs]
+    before = points(build_outline(chs[0]))
+    try:
+        plan = make_plan(chs)
+    except PlanError as e:
+        return {"code": code, "side": side, "error": str(e), "before": before}
+    outs = [build_outline(ch, plan=plan) for ch in chs]
+    flags = {tuple(c.reversed for p in o.pieces for c in p.contours) for o in outs}
+    return {
+        "code": code,
+        "name": chs[0].name,
+        "side": side,
+        "compatible": len({o.signature() for o in outs}) == 1 and len(flags) == 1,
+        "tight": [tight_distance(ch, o) for ch, o in zip(chs, outs)],
+        "before": before,
+        "after": points(outs[0]),
+        "lines": len(plan.lines),
+        "drop": len(plan.drop),
+        "k": dict(Counter(plan.k.values())),
+    }
+
+
 def survey(font: str) -> tuple[Counter, Counter, dict]:
     """(points by kind, elements by kind, {element key: (kind, straight, zero)})."""
     with tempfile.TemporaryDirectory() as tmp:
