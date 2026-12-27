@@ -27,9 +27,9 @@ makes it:
 - stretches: never delete. Where masters' cuts cross different elements, the
   cut keeps every element any master keeps; a master that cuts one away keeps
   it at zero length where it vanished (negative.splice_planned);
-- lines and drop: elements straight (within STRAIGHT) in every master become
-  one straight cubic written as a line, and elements of no length in every
-  master go.
+- lines and drop: elements straight (within STRAIGHT, and not past their
+  ends) in every master become one straight cubic written as a line, and
+  elements of no length in every master go.
 
 The keys follow the engine's order of work: items and pieces by index, cut
 crossings as negative.crossing_key(), elements as ElementKey in the source's
@@ -44,7 +44,7 @@ from functools import partial
 
 import numpy as np
 
-from tools.check.point_budget import straight, zero_length
+from tools.check.point_budget import STRAIGHT, straight, zero_length
 from tools.check.raster import units_per_px
 from tools.geom.bezier import TINY, fit_offset, flatten, knots_to_segs, unit_tangent
 from tools.geom.dish import TIP_REACH, near_tip, tip_gap
@@ -53,11 +53,13 @@ from tools.geom.engine import (
     SNAP_WINDOW,
     Action,
     EngineConfig,
+    PlanError,
     Planned,
     _negative,
     crossing_key,
     element_keys,
     own_target,
+    paint_shape,
     snapped,
     tip_params,
 )
@@ -76,11 +78,6 @@ ElementKey = tuple[int, int, int]  # piece index, contour index, element index (
 __all__ = ["K_ERROR", "K_MAX", "SNAP_WINDOW", "ElementKey", "GlyphPlan", "PlanError", "make_plan"]
 
 
-class PlanError(ValueError):
-    """Masters the plan cannot make compatible (their paint differs, or a
-    cut does a different thing in one)."""
-
-
 @dataclass
 class GlyphPlan:
     k: dict[tuple[float, int], int] = field(default_factory=dict)  # (item ordinal, segment) -> cubics
@@ -97,6 +94,9 @@ class GlyphPlan:
     dish_tips: dict[tuple[float, int], tuple[float, float]] = field(default_factory=dict)
     # (cutter ordinal, piece) -> the elements kept round the cut (splice_planned)
     stretches: dict[tuple[float, int], Stretch] = field(default_factory=dict)
+    # engine.paint_shape() of every master; build_outline refuses other paint
+    # (empty: not checked)
+    paint: tuple = ()
 
 
 # --- k and crossing: from the paint alone --------------------------------
@@ -109,15 +109,23 @@ def _offset_error(s: np.ndarray, r: float, k: int, ref: np.ndarray) -> float:
                      _dist_to_polyline(ref, pts, False).max()))  # fmt: skip
 
 
-def _line(s: np.ndarray) -> bool:
-    """Whether a cubic is a straight run from its start to its end: controls
-    within TINY of the chord, and not past its ends."""
-    if not straight(s[None], TINY):
+def _runs_straight(segs: np.ndarray, tol: float) -> bool:
+    """Whether cubics run straight from their first point to their last:
+    every point within tol of the chord, and none more than tol past its
+    ends (a cubic that doubles back along its chord is not a line)."""
+    if not straight(segs, tol):
         return False
-    d = s[3] - s[0]
-    length = float(d @ d)
-    along = (s[1:3] - s[0]) @ d
-    return length > 0 and bool(((along >= 0) & (along <= length)).all())
+    d = segs[-1, 3] - segs[0, 0]
+    length = float(np.hypot(*d))
+    if length <= 0:
+        return False
+    along = (segs.reshape(-1, 2) - segs[0, 0]) @ d / length
+    return bool(((along >= -tol) & (along <= length + tol)).all())
+
+
+def _line(s: np.ndarray) -> bool:
+    """Whether a cubic is a straight run from its start to its end, to TINY."""
+    return _runs_straight(s[None], TINY)
 
 
 def _pen_items(ch: Char) -> list[tuple[Item, np.ndarray, float]]:
@@ -174,14 +182,13 @@ def plan_k(masters: Sequence[Char], crossing: dict[float, list[int]]) -> dict[tu
 # --- the rest: decided while building every master together -----------------
 
 
-def _check_paint(masters: Sequence[Char]) -> None:
-    def shape(ch: Char) -> list[tuple]:
-        return [(i.kind, i.sign, i.cyclic, len(i.knots), i.op, i.ordinal) for i in ch.items]
-
-    first = shape(masters[0])
+def _check_paint(masters: Sequence[Char]) -> tuple:
+    """The masters' common paint_shape(); PlanError if they differ."""
+    first = paint_shape(masters[0])
     for ch in masters[1:]:
-        if shape(ch) != first:
+        if paint_shape(ch) != first:
             raise PlanError(f"{ch.name}: the masters' paint items differ")
+    return first
 
 
 def _decide_cut(
@@ -265,9 +272,9 @@ def make_plan(
     """The plan for one glyph, from its Char in every master (masters[default]
     is the default location). PlanError if the masters cannot be made
     compatible."""
-    _check_paint(masters)
+    paint = _check_paint(masters)
     crossing = plan_crossing(masters)
-    plan = GlyphPlan(k=plan_k(masters, crossing), crossing=crossing)
+    plan = GlyphPlan(k=plan_k(masters, crossing), crossing=crossing, paint=paint)
     builds = [Planned(ch, cfg, plan) for ch in masters]
     name = masters[default].name
     for index, first in enumerate(masters[default].items):
@@ -314,6 +321,6 @@ def make_plan(
         segs = [els[key].segs for els in keyed]
         if all(zero_length(s) for s in segs):
             plan.drop.add(key)
-        elif all(straight(s) for s in segs):
+        elif all(_runs_straight(s, STRAIGHT) for s in segs):
             plan.lines.add(key)
     return plan

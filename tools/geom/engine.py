@@ -169,6 +169,8 @@ def build_outline(
     its decisions are the plan's, made once across masters; without one,
     each is made from this character alone (Phase 1)."""
     if plan is not None:
+        if plan.paint and paint_shape(ch) != plan.paint:
+            raise PlanError(f"{ch.name}: its paint items are not the plan's")
         build = Planned(ch, cfg, plan)
         for item in ch.items:
             if _negative(item):
@@ -209,6 +211,18 @@ def _negative(item: Item) -> bool:
 
 
 SNAP_WINDOW = 0.01  # units; a cut crossing this near a knot in any master is at it
+
+
+class PlanError(ValueError):
+    """Masters the plan cannot make compatible (their paint differs, or a
+    cut does a different thing in one), or a character built with a plan
+    made for other paint (the a's other side, say)."""
+
+
+def paint_shape(ch: Char) -> tuple:
+    """What every master of a plan must share: each paint item's kind, sign,
+    cyclic flag, knot count, op and ordinal."""
+    return tuple((i.kind, i.sign, i.cyclic, len(i.knots), i.op, i.ordinal) for i in ch.items)
 
 
 @dataclass

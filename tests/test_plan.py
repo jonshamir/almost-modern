@@ -330,11 +330,23 @@ def test_the_plan_is_a_dataclass_of_the_brief():
 
 
 def test_a_turned_contour_keeps_its_lines():
-    # Task 8 writes line elements as UFO line points
+    # Task 8 writes line elements as UFO line points. Turning keeps element 0
+    # first and runs the rest backwards, so the flag must travel with element 1
     line = np.array([[[0, 0], [1, 0], [2, 0], [3, 0]]], float)
-    c = Contour([Element("seg", 0, line, line=True), Element("seg", 1, line[:, ::-1].copy())])
-    assert [e.line for e in c.turned().elements] == [True, False]
-    assert [e.line for e in c.turned().turned().elements] == [True, False]
+    c = Contour([Element("seg", i, line.copy(), line=i == 1) for i in range(3)])
+    turned = c.turned().elements
+    assert [e.src for e in turned] == [0, 2, 1]
+    assert [e.line for e in turned] == [False, False, True]
+    assert [e.line for e in c.turned().turned().elements] == [False, True, False]
+
+
+def test_a_plan_refuses_other_paint():
+    one = [square_item(0, 0, 100, "fill", y1=100)]
+    plan = make_plan([char_of(one)])
+    assert plan.paint
+    two = char_of([square_item(0, 0, 100, "fill", y1=100), square_item(200, 0, 300, "fill", y1=100)])
+    with pytest.raises(PlanError, match="not the plan's"):
+        build_outline(two, plan=plan)
 
 
 @pytest.mark.tex
@@ -342,3 +354,13 @@ def test_the_a_across_its_switch_is_two_glyphs():
     # on its rule's side, cmb10's a has the foot and cmr10's the hook
     with pytest.raises(PlanError, match="paint items differ"):
         make_plan(chars(ord("a"), FOUR))
+
+
+@pytest.mark.tex
+def test_an_a_from_the_other_side_fails_its_plan():
+    # Task 9 builds a and a.alt from one plan each: an a from the other side
+    # of the switch must not fall back to some unplanned outline
+    plan = make_plan(chars(ord("a"), FOUR, side=0))
+    other = chars(ord("a"), FOUR[:1], side=1)[0]
+    with pytest.raises(PlanError, match="not the plan's"):
+        build_outline(other, plan=plan)
