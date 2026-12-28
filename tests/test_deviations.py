@@ -13,8 +13,8 @@ from tools.space.generate import DEVIATIONS
 
 def test_register_entries():
     ids = [d.id for d in dv.REGISTER]
-    assert ids == ["pixel-constants-zero", "hairline-floor", "overshoot-floor", "bulb-cut",
-                   "bulb-nick"]  # fmt: skip
+    assert ids == ["pixel-constants-zero", "hairline-floor", "overshoot-floor", "apex-floor",
+                   "bulb-cut", "bulb-nick"]  # fmt: skip
     assert set(dv.MEASURED) == DEVIATIONS  # every omittable deviation is measured
     for d in dv.REGISTER:
         assert d.title and d.change and d.reason and d.decided and d.code
@@ -23,7 +23,14 @@ def test_register_entries():
     floor = next(d for d in dv.REGISTER if d.id == "hairline-floor")
     assert "hair#" in floor.change and "cap_hair#" in floor.change
     o_floor = next(d for d in dv.REGISTER if d.id == "overshoot-floor")
-    assert "o#" in o_floor.change and "provisional" in o_floor.decided
+    assert "o#" in o_floor.change and "Jon" in o_floor.decided
+    assert "provisional" not in (o_floor.title + o_floor.decided).lower()
+    assert "pending" not in o_floor.decided
+    apex = next(d for d in dv.REGISTER if d.id == "apex-floor")
+    assert "max(value, 0 units)" in apex.change and "Jon, 2026-12-28" in apex.decided
+    assert "-4.7 units" in apex.reason and "-16.2 units" in apex.reason
+    assert f"{dv.DECISIONS}/review-apex-weights.png" in apex.evidence
+    assert "notes/evidence/phase2/deviations/apex-floor-probe.md" in apex.evidence
     assert "cmbase.mf:71, 83" in o_floor.reason
     assert "max(value, 1 unit)" in o_floor.change
     assert "-4.7 units" in o_floor.reason  # as the watch list rounds it
@@ -94,7 +101,7 @@ def test_overshoot_figure_shows_fi_d_u_at_the_heavy_large_corner():
 
 def test_watch_list():
     w = {x.param: x for x in dv.watch_list()}
-    assert set(w) == {"o#", "apex_o#", "apex_corr#", "width_adj#", "stem_corr#"}
+    assert set(w) == {"o#", "apex_corr#", "width_adj#", "stem_corr#"}  # apex_o#: Jon floored it
     assert w["o#"].floored_by == "overshoot-floor"
     assert all(x.floored_by is None for k, x in w.items() if k != "o#")
     for x in w.values():
@@ -107,7 +114,21 @@ def test_markdown_has_the_watch_list():
     m = dv.Measurement([], {}, {}, {})
     text = dv.markdown(m, {})
     assert "## Watch list (not deviations)" in text
-    assert "`apex_o#`" in text
+    assert "| `apex_o#` |" not in text and "| `apex_corr#` |" in text
+
+
+def test_a_reverted_apex_floor_is_watched_again(monkeypatch):
+    monkeypatch.setattr(dv, "PARAM_DEVIATIONS", dv.PARAM_DEVIATIONS - {"apex-floor"})
+    assert "apex_o#" in {x.param for x in dv.watch_list()}
+
+
+def test_apex_probe_note():
+    res = {(None, 0o1): {"compatible": True, "tight": [0.5]},
+           (0.0, 0o1): {"error": "The letter Delta: item 2 cuts differently: [...]"}}  # fmt: skip
+    text = dv.apex_probe_markdown(res, (0o1,))
+    assert "| Delta | compatible, tight ≤ 0.50 u | PlanError: The letter Delta: item 2 cuts differently |" in text
+    # the masters straddle the clamp
+    assert 0 < dv.apex_clamped_masters() < len(dv.PROBE_MASTERS)
 
 
 def test_new_erase_window_finds_only_the_added_erase():

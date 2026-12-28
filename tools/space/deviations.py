@@ -10,6 +10,8 @@ original is recorded:
                                            notes/evidence/phase2/deviations/
     python -m tools.space.deviations probe-floor
                                        ->  .../deviations/overshoot-floor-probe.md
+    python -m tools.space.deviations probe-apex
+                                       ->  .../deviations/apex-floor-probe.md
 
 Each measured deviation is applied alone to Knuth's design (the pixel
 constants at zero, every other deviation left out) and compared with Knuth's
@@ -25,6 +27,7 @@ the overlay's `alm_*` branch hooks only select one of Knuth's own branches.
 
 from __future__ import annotations
 
+import math
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -35,12 +38,14 @@ import numpy as np
 
 from tools.check.compare import boundary_distance
 from tools.check.make_reference import ROOT
-from tools.check.raster import units_per_px, winding
+from tools.check.raster import UPM, units_per_px, winding
 from tools.geom.engine import build_outline
 from tools.geom.outline import Outline
 from tools.mfrun.spy import Char, Item
 from tools.space.axes import (
     ANCHORS,
+    APEX_FLOOR,
+    APEX_FLOOR_UNITS,
     AXES,
     DEFAULT,
     FLOOR_UNITS,
@@ -118,11 +123,11 @@ REGISTER: list[Deviation] = [
     ),  # fmt: skip
     Deviation(
         OVERSHOOT_FLOOR,
-        f"Overshoot floor: o# is at least {_units(OVERSHOOT_FLOOR_UNITS)} (provisional)",
+        f"Overshoot floor: o# is at least {_units(OVERSHOOT_FLOOR_UNITS)} ",
         f"`o#` is held at max(value, {_units(OVERSHOOT_FLOOR_UNITS)}) at every "
         "location. Nothing derived from it is touched otherwise (`o` and `oo` "
-        "follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, is "
-        "left alone (see the watch list).",
+        "follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, has "
+        f"its own floor (`{APEX_FLOOR}`).",
         "Task 7 found that `o#` extrapolates below 0 at the heavy, large corner "
         "(wght >= about 730 at opsz 24; -4.7 units at wght 800 opsz 24, at every "
         "wdth). Some "
@@ -142,13 +147,36 @@ REGISTER: list[Deviation] = [
         "small: round strokes and those serifs come back to about the baseline "
         "and x height (about 2.8 units at wght 800 opsz 24) instead of falling "
         "short, and the erase trims half a unit.",
-        "controller, provisional, 2026-12-27; floor 1 unit (not 0), controller, "
-        "2026-12-28 (pending Jon)",
+        "controller, 2026-12-27; floor 1 unit (not 0), controller, 2026-12-28; "
+        "confirmed by Jon, 2026-12-28",
         ("notes/evidence/phase2/deviations/overshoot-floor.png",
          "notes/evidence/phase2/deviations/overshoot-floor-probe.md"),
         ("tools/space/axes.py (params_at, OVERSHOOT_FLOOR, OVERSHOOT_FLOOR_UNITS)",),
         True,
     ),
+    Deviation(
+        APEX_FLOOR,
+        f"Apex floor: apex_o# is at least {_units(APEX_FLOOR_UNITS)}",
+        f"`apex_o#` is held at max(value, {_units(APEX_FLOOR_UNITS)}) at every "
+        "location; `apex_o` and `apex_oo` follow it (cmbase.mf:529, 536). Its users "
+        "are Delta and Lambda (greeku.mf:30, 75), the ring accent (accent.mf:92), 4 "
+        "(romand.mf:124), A, V and W (romanu.mf:19, 575, 605) and v and w "
+        "(romanl.mf:645, 675).",
+        "Knuth's `apex_o#` extrapolates below 0 at the heavy, large corner (wght "
+        "from about 700 at opsz 24). There the A's apex falls below the cap height "
+        "(-4.7 units at wght 700, -16.2 units at wght 800) and the V's point stops "
+        "above the baseline (3.1 and 10.8 units). The floor puts both exactly on "
+        "their lines. It changes nothing at opsz 10, and nothing at the anchors, "
+        "where `apex_o#` is >= 0. All nine glyphs stay plannable across Task 7's "
+        f"masters, which straddle the clamp (apex-floor-probe.md, from `{COMMAND} "
+        "probe-apex`).",
+        "Jon, 2026-12-28",
+        (f"{DECISIONS}/review-apex-weights.png",
+         "notes/evidence/phase2/deviations/apex-floor.png",
+         "notes/evidence/phase2/deviations/apex-floor-probe.md"),
+        ("tools/space/axes.py (params_at, APEX_FLOOR, APEX_FLOOR_UNITS)",),
+        True,
+    ),  # fmt: skip
     Deviation(
         BULB_CUT,
         "Bulb cut: the ball is always cut where the link's edge meets it",
@@ -422,8 +450,11 @@ KNUTH_RANGE = [
     Location(w, d, s, sl)
     for w in (400, 700) for d in (100, 115) for s in (5, 17.28) for sl in (0, SLNT_SL)
 ]  # fmt: skip
-FLOORED_BY = {k: d for k, d in {"o#": OVERSHOOT_FLOOR, **dict.fromkeys(FLOORED, HAIRLINE_FLOOR)}
+FLOORED_BY = {k: d for k, d in {"o#": OVERSHOOT_FLOOR, "apex_o#": APEX_FLOOR,
+                                **dict.fromkeys(FLOORED, HAIRLINE_FLOOR)}
               .items() if d in PARAM_DEVIATIONS}  # fmt: skip
+# floored and settled: off the watch list while the floor ships
+UNWATCHED = {"apex_o#": APEX_FLOOR}
 # what a parameter's new sign probably does (read from Knuth's sources; untested)
 WATCH_EFFECTS = {
     "o#": "`oo` <= 0, so the sloped serifs that drop by `min(oo, serif_drop)` skip "
@@ -460,8 +491,7 @@ class Watch:
 def watch_list() -> list[Watch]:
     """Every numeric parameter whose sign at a corner of the box or of Knuth's
     range is none of its signs at the 21 anchors, from Knuth's extrapolated
-    values (both floors left out)."""
-    from tools.check.raster import UPM
+    values (the floors left out); UNWATCHED's are dropped."""
 
     def nums(loc: Location) -> dict[str, float]:
         return {k: v for k, v in params_at(loc, PARAM_DEVIATIONS).values.items()
@@ -471,6 +501,8 @@ def watch_list() -> list[Watch]:
     corners = [(loc, nums(loc)) for loc in WATCH_CORNERS + KNUTH_RANGE]
     out = []
     for k in anchors[0]:
+        if UNWATCHED.get(k) in PARAM_DEVIATIONS:
+            continue
         signs = tuple(sorted({float(np.sign(a[k])) for a in anchors}))
         flips = [(loc, v[k]) for loc, v in corners if np.sign(v[k]) not in signs]
         if not flips:
@@ -494,8 +526,9 @@ def _watch_section() -> list[str]:
         "Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth "
         "90/125 × opsz 5/24 × slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth "
         "100/115 × opsz 5/17.28 × slnt 0/cmsl's) is none of their signs at the 21 "
-        "anchors, from Knuth's extrapolated values (both floors left out). Only `o#` is "
+        "anchors, from Knuth's extrapolated values (the floors left out). `o#` is "
         "floored; the others are listed with what they probably do, not fixed. "
+        f"`apex_o#` also changes sign, and is floored (`{APEX_FLOOR}`) and not listed. "
         "Parameters whose sign already varies over the anchors (`letter_fit#`, "
         "`math_spread`) are not listed; `hair#` and `cap_hair#` keep their sign (their "
         "floor is the `tiny` pen, not 0).",
@@ -885,12 +918,82 @@ def probe_floor(workers: int = WORKERS) -> int:
     return 0
 
 
+# --- the apex floor's probe ---------------------------------------------------
+
+APEX_PROBE = FIGURES / "apex-floor-probe.md"
+# every user of apex_o or apex_oo (the register entry names their lines):
+# Delta, Lambda, the ring accent, 4, A, V, W, v, w
+APEX_PROBE_GLYPHS = (0o1, 0o3, 0o27, *map(ord, "4AVWvw"))
+APEX_NAMES = {0o1: "Delta", 0o3: "Lambda", 0o27: "ring accent"}
+
+
+def apex_clamped_masters() -> int:
+    """How many of PROBE_MASTERS the floor binds in."""
+    return sum(
+        params_at(Location(*m), frozenset({APEX_FLOOR})).values["apex_o#"] * UPM
+        < APEX_FLOOR_UNITS
+        for m in PROBE_MASTERS
+    )
+
+
+def _apex_probe(args: tuple[float | None, int]) -> dict:
+    """plan_glyph for one glyph over PROBE_MASTERS with the apex floor at
+    `units` (None: no floor), in a worker."""
+    units, code = args
+    from tools.check.point_budget import plan_glyph
+    from tools.space import axes
+
+    axes.APEX_FLOOR_UNITS = -math.inf if units is None else units
+    try:
+        return plan_glyph(code, PROBE_MASTERS)
+    except Exception as e:  # noqa: BLE001 — recorded in the note
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def _cell(r: dict) -> str:
+    if "error" in r:
+        return "PlanError: " + r["error"].split(": [")[0]
+    word = "compatible" if r["compatible"] else "not compatible"
+    return f"{word}, tight ≤ {max(r['tight']):.2f} u"
+
+
+def apex_probe_markdown(res: dict[tuple[float | None, int], dict], glyphs) -> str:
+    out = [
+        "# Apex floor: the glyphs that use apex_o# stay plannable",
+        "",
+        f"Generated by `{COMMAND} probe-apex`; do not edit. Each glyph is planned "
+        "(tools/geom/plan.py, via tools.check.point_budget.plan_glyph) across Task 7's "
+        f"{len(PROBE_MASTERS)} masters (cmr10, cmb10, opsz 5 and 24 at the default, and "
+        f"the box's 16 corners), {apex_clamped_masters()} of which the floor binds in and "
+        "the rest not, so the plan spans the clamp.",
+        "",
+        f"| glyph | no floor (Knuth's apex_o#) | apex_o# ≥ {_units(APEX_FLOOR_UNITS)} (shipped) |",
+        "|---|---|---|",
+    ]
+    for c in glyphs:
+        out.append(f"| {APEX_NAMES.get(c, _name(c))} | {_cell(res[(None, c)])} | "
+                   f"{_cell(res[(APEX_FLOOR_UNITS, c)])} |")  # fmt: skip
+    return "\n".join(out) + "\n"
+
+
+def probe_apex(workers: int = WORKERS) -> int:
+    jobs = [(f, c) for f in (None, APEX_FLOOR_UNITS) for c in APEX_PROBE_GLYPHS]
+    with ProcessPoolExecutor(workers, max_tasks_per_child=1) as pool:
+        res = dict(zip(jobs, pool.map(_apex_probe, jobs)))
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    APEX_PROBE.write_text(apex_probe_markdown(res, APEX_PROBE_GLYPHS))
+    print(f"wrote {APEX_PROBE}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv == ["probe-floor"]:
         return probe_floor()
+    if argv == ["probe-apex"]:
+        return probe_apex()
     if argv:
-        print(f"usage: {COMMAND} [probe-floor]", file=sys.stderr)
+        print(f"usage: {COMMAND} [probe-floor | probe-apex]", file=sys.stderr)
         return 2
     m = measure()
     locs = dict(locations())

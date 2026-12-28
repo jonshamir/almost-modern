@@ -30,6 +30,7 @@ from tools.check.raster import UPM, glyph_box, paint, winding  # noqa: E402
 from tools.geom.engine import build_outline  # noqa: E402
 from tools.space.axes import (  # noqa: E402
     ANCHORS,
+    APEX_FLOOR,
     AXES,
     DEFAULT,
     OVERSHOOT_FLOOR,
@@ -558,7 +559,7 @@ def _warm_weights() -> None:
     from tools.space.pool import warm
 
     jobs = [(chars_at, _locs(), {}), (chars_at, _locs(), {"omit": frozenset({OVERSHOOT_FLOOR})}),
-            (floored_chars, _locs(), {"key": "apex_o#"}),
+            (chars_at, _locs(), {"omit": frozenset({APEX_FLOOR})}),
             (floored_chars, [APEX_CORR_LOC], {"key": "apex_corr#"}),
             (floored_chars, [WIDTH_ADJ_LOC], {"key": "width_adj#"}),
             (chars_at, [APEX_CORR_LOC, WIDTH_ADJ_LOC], {})]  # fmt: skip
@@ -676,8 +677,10 @@ def apex_weights() -> Path:
     at their least, against the same held at 0."""
     _warm_weights()
 
+    knuth = frozenset({APEX_FLOOR})
+
     def pair(loc):
-        return floored_chars(loc, "apex_o#"), chars_at(loc)
+        return chars_at(loc), chars_at(loc, omit=knuth)
 
     def whole(ax, loc):
         f, _ = pair(loc)
@@ -689,7 +692,7 @@ def apex_weights() -> Path:
         ax.set_aspect("equal")
         ax.set_xticks([])
         ax.set_yticks([])
-        k = params_at(loc).values["apex_o#"] * UPM
+        k = params_at(loc, knuth).values["apex_o#"] * UPM
         ax.set_title(f"wght {loc.wght:g}: apex_o# {k:.1f} u" + (" → 0 with floor" if k < 0 else ""),
                      fontsize=9, color=RED if k < 0 else "k")  # fmt: skip
 
