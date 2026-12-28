@@ -8,6 +8,7 @@ venv/
 # Build output
 sources/designspace/*
 !sources/designspace/rules.json
+!sources/designspace/masters.json
 /build/
 *.log
 *.mpx
