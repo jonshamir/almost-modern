@@ -608,6 +608,38 @@ def read_masters(path: Path = MASTERS) -> list[tuple[Location, str]]:
     ]
 
 
+# --- the placement, saved ----------------------------------------------------
+
+PLACEMENT = BUILD / "placement.pkl"  # the last full run's (search or --from-committed)
+
+
+def save_placement(pl: Placement, path: Path = PLACEMENT) -> None:
+    """`pl` pickled (classes by their module names, never __main__)."""
+    if type(pl).__module__ != __name__ or __name__ == "__main__":
+        raise TypeError("pickle a tools.space.place.Placement, not one made in __main__")
+    write_atomic(Path(path), pickle.dumps(pl, protocol=4))
+
+
+def load_placement(path: Path = PLACEMENT) -> Placement:
+    return pickle.loads(Path(path).read_bytes())
+
+
+def committed_placement() -> Placement:
+    """The Placement of the committed masters (MASTERS), at every test point:
+    PLACEMENT if the last full run saved it for these masters, else the
+    committed set built and measured now (place(search=False), saved)."""
+    masters = read_masters(MASTERS)
+    try:
+        pl = load_placement(PLACEMENT)
+    except (OSError, EOFError, pickle.UnpicklingError, AttributeError):
+        pl = None
+    if pl is not None and pl.masters == masters and pl.points == test_points():
+        return pl
+    pl = place(start=masters, search=False)
+    save_placement(pl, PLACEMENT)
+    return pl
+
+
 # --- reports ---------------------------------------------------------------
 
 
@@ -829,10 +861,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_points:
         # a partial run never overwrites the committed outputs
         (args.out / "placement.md").write_text(evidence(pl, how))
+        save_placement(pl, args.out / "placement-partial.pkl")
         print(f"partial run: report in {args.out / 'placement.md'}")
     else:
         if not args.from_committed:
             write_masters(pl)
+        save_placement(pl)
         DATA_NOTE.write_text(data_note(pl, how))
         EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
         EVIDENCE.write_text(evidence(pl, how))
@@ -843,4 +877,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # run as the module, so that a pickled Placement is tools.space.place.Placement
+    from tools.space.place import main as _main
+
+    sys.exit(_main())

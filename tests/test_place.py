@@ -250,3 +250,26 @@ def test_screened_and_exact_pruning_agree(tmp_path):
     assert a.masters == b.masters
     assert [r.worst for r in a.results] == [r.worst for r in b.results]
     assert calls["screen"] < calls["exact"]
+
+
+def test_placement_pickles_under_its_module(tmp_path):
+    from tools.space.place import load_placement, save_placement
+
+    pl = run(tmp_path / "build", 10_000)
+    path = tmp_path / "placement.pkl"
+    save_placement(pl, path)
+    assert b"tools.space.place" in path.read_bytes() and b"__main__" not in path.read_bytes()
+    back = load_placement(path)
+    assert back.masters == pl.masters and [r.worst for r in back.results] == [r.worst for r in pl.results]
+
+
+def test_committed_placement_reads_the_saved_run(tmp_path, monkeypatch):
+    import tools.space.place as P
+
+    pl = run(tmp_path / "build", 10_000)
+    monkeypatch.setattr(P, "MASTERS", tmp_path / "masters.json")
+    monkeypatch.setattr(P, "PLACEMENT", tmp_path / "placement.pkl")
+    P.write_masters(pl, P.MASTERS)
+    P.save_placement(pl, P.PLACEMENT)
+    monkeypatch.setattr(P, "place", lambda **kw: pytest.fail("measured again"))
+    assert P.committed_placement().masters == pl.masters
