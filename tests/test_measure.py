@@ -203,12 +203,12 @@ def test_anchor_must_be_its_location(two_master_font):
 @tex
 def test_interior_point_serial_equals_pool(two_master_font):
     loc = Location(550, 100, 10, 0)
-    r = measure_point(two_master_font, loc)
+    r = measure_point(two_master_font, loc, cache=False)
     assert r.anchor is None
     assert 0 < r.worst < float("inf") and r.worst_glyph
     assert r.failures == [f for f in r.failures if "units" in f]
     assert (r.worst > INTERP_UNITS) == bool(r.failures)
-    s = measure_point(two_master_font, loc, workers=1)
+    s = measure_point(two_master_font, loc, workers=1, cache=False)
     assert (s.worst, s.worst_glyph, s.failures) == (r.worst, r.worst_glyph, r.failures)
 
 
@@ -226,3 +226,142 @@ def test_interior_distance_is_tight_distance(two_master_font):
         ch = chars[code]
         out = glyphs[glyph_identity(ch.name)[0]]
         assert interior_distance(ch, out) == tight_distance(ch, out)
+
+
+# --- running jobs (Task 12) -------------------------------------------------
+
+
+def test_measure_points_with_one_worker_runs_in_this_process(monkeypatch):
+    """workers=1 never starts a pool, so a caller can run measure_points in
+    its own pool's workers."""
+    import tools.space.measure as m
+
+    def no_pool(*a, **k):
+        raise AssertionError("a pool was started")
+
+    calls = []
+
+    def fake(ttf, loc, anchor=None, workers=None):
+        calls.append(workers)
+        return m.PointResult(loc, anchor, 0.0, "", [])
+
+    monkeypatch.setattr(m, "run_parallel", no_pool)
+    monkeypatch.setattr(m, "measure_point", fake)
+    points = [(DEFAULT, "cmr10"), (Location(550, 100, 10, 0), None)]
+    out = m.measure_points("font.ttf", points, workers=1)
+    assert [r.loc for r in out] == [DEFAULT, Location(550, 100, 10, 0)]
+    assert calls == [1, 1]
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_failing_comparison_names_its_glyph(workers):
+    """In this process or in the pool, an exception in one glyph's job is
+    that glyph's failure, prefixed with its name; the other glyphs go on."""
+    from tools.space.measure import _run
+
+    jobs = [(int, ("x",), {}), (divmod, (7, 2), {})]
+    out = _run(jobs, workers, ["Sigma", "B"])
+    d, failures = out[0][:2]
+    assert d == float("inf")
+    assert failures == ["Sigma: ValueError: invalid literal for int() with base 10: 'x'"]
+    assert out[1][:2] == (3, 1)
+
+
+# --- the cache (Task 12) ---------------------------------------------------
+
+
+def test_edge_distance_does_not_depend_on_the_box():
+    """A boundary as absolute pixel rows (edge) gives boundary_hausdorff's
+    number, also when the two images were rasterised on different boxes."""
+    from tools.space.measure import edge, edge_distance
+
+    yy, xx = np.mgrid[:120, :160]
+    a = (xx - 70) ** 2 + (yy - 60) ** 2 < 30**2
+    b = (abs(xx - 80) < 25) & (abs(yy - 55) < 20)
+    box = (-10, -20, 150, 100)  # (x0, y0, x1, y1): 160 wide, 120 high
+    want = boundary_hausdorff(a, b, 2.0)
+    assert edge_distance(edge(a, box), edge(b, box), 2.0) == want
+    # b again on a box 7 pixels wider left and 5 higher at the top
+    big = np.zeros((125, 167), bool)
+    big[5:, 7:] = b
+    big_box = (box[0] - 7, box[1], box[2], box[3] + 5)
+    assert np.array_equal(
+        sorted(map(tuple, edge(big, big_box))), sorted(map(tuple, edge(b, box)))
+    )
+    assert edge_distance(edge(a, box), edge(big, big_box), 2.0) == want
+
+
+def test_outline_digest_sees_every_coordinate():
+    from tools.space.measure import outline_digest
+
+    seg = [np.array([(0, 0), (100, 0)], float), np.array([(100, 0), (50, 80), (0, 0)], float)]
+    a = InstanceOutline("t", 116, 500, [seg])
+    assert outline_digest(a) == outline_digest(InstanceOutline("t", 116, 500, [[s.copy() for s in seg]]))
+    moved = [seg[0], np.array([(100, 0), (50, 81), (0, 0)], float)]
+    assert outline_digest(a) != outline_digest(InstanceOutline("t", 116, 500, [moved]))
+    assert outline_digest(a) != outline_digest(InstanceOutline("t", 116, 501, [seg]))
+
+
+def test_point_cache_round_trip(tmp_path, monkeypatch):
+    import tools.space.measure as m
+
+    monkeypatch.setattr(m, "MEASURE_CACHE", tmp_path)
+    c = m.PointCache("k")
+    assert c.results() == {} and c.refs() == {}
+    c.new_results[("a", "d1")] = (3.5, [])
+    c.new_refs["a.alt"] = np.array([[1, 2], [3, 4]], np.int32)
+    c.save()
+    d = m.PointCache("k")
+    assert d.results() == {("a", "d1"): (3.5, [])}
+    assert np.array_equal(d.refs()["a.alt"], [[1, 2], [3, 4]])
+    d.new_results[("b", "d2")] = (30.0, ["b: far"])
+    d.save()
+    assert set(m.PointCache("k").results()) == {("a", "d1"), ("b", "d2")}
+
+
+@tex
+@pytest.mark.parametrize("anchor", [None, "cmb10"])
+def test_cached_point_equals_uncached(two_master_font, tmp_path, monkeypatch, anchor):
+    """The comparisons from the cached references (an interior point's
+    paint edge, an anchor's anchor_ref), and a second measurement read from
+    the cache, give the uncached result exactly."""
+    import tools.space.measure as m
+
+    monkeypatch.setattr(m, "MEASURE_CACHE", tmp_path)
+    loc = ANCHORS[anchor] if anchor else Location(600, 100, 10, 0)
+    plain = m.measure_point(two_master_font, loc, anchor, cache=False)
+    first = m.measure_point(two_master_font, loc, anchor)
+    (key,) = [p.name for p in tmp_path.iterdir()]
+    assert (tmp_path / key / "refs.pkl.z").exists()
+    # the paint edge from the cache, every comparison made again
+    (tmp_path / key / "results.pkl").unlink()
+    second = m.measure_point(two_master_font, loc, anchor, workers=1)
+    third = m.measure_point(two_master_font, loc, anchor, workers=1)  # all from results.pkl
+    for r in (first, second, third):
+        assert (r.worst, r.worst_glyph, r.failures, r.distances) == (
+            plain.worst, plain.worst_glyph, plain.failures, plain.distances)
+
+
+@tex
+def test_anchor_check_is_check_glyph(two_master_font):
+    """anchor_check from anchor_ref gives check_glyph's GlyphCheck, field by
+    field, at cmb10 and at cmr5 (not a master: other distances, failures
+    and topologies), every third glyph (all 256 took 18 min and agreed)."""
+    from tools.build.glyphs import glyph_identity
+    from tools.check.compare import check_glyph
+    from tools.space.generate import chars_at, reference_at
+    from tools.space.measure import anchor_check, anchor_ref
+
+    for a in ("cmb10", "cmr5"):
+        loc = ANCHORS[a]
+        glyphs = instance(two_master_font, loc)
+        chars = chars_at(loc)
+        gf, _ = reference_at(loc)
+        differ = []
+        for code, ch in sorted(chars.items())[::3]:
+            out = glyphs[glyph_identity(ch.name)[0]]
+            want = check_glyph(ch, out, gf.chars.get(code))
+            got = anchor_check(ch, out, anchor_ref(ch, gf.chars.get(code)))
+            if repr(got) != repr(want):
+                differ.append((a, ch.name, want, got))
+        assert differ == []
