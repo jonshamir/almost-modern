@@ -9,7 +9,7 @@ from shapes import polygon_segs, rect_segs
 
 from tools.build.glyphs import PHASE1_SCOPE
 from tools.check import compare, phase1
-from tools.check.compare import GlyphCheck
+from tools.check.compare import LOOSE_UNITS, GlyphCheck
 from tools.check.make_reference import ROOT
 from tools.check.phase1 import (
     FONTS,
@@ -278,6 +278,19 @@ def test_report_and_main_need_no_scope(tmp_path, monkeypatch, compat_ok):
     assert "Missing" not in out.read_text()
 
 
+@pytest.mark.parametrize("ref_loose, count", [(1.0, 0), (10.0, 1)])
+def test_main_summary_counts_reference_gaps(tmp_path, monkeypatch, capsys, compat_ok, ref_loose, count):
+    def one_glyph(font, cfg, tmp, out_dir, pool=None):
+        b = _check("The letter b")
+        b.ref_loose = ref_loose
+        return fake_report(font, {}, {b.name: b})
+
+    monkeypatch.setattr(phase1, "check_font", one_glyph)
+    # a gap is evidence, not a verdict: the glyph is ok and the run passes
+    assert phase1.main(["--fonts", "cmr10", "--out", str(tmp_path / "d.md")]) == 0
+    assert f"cmr10: reference gaps (ref_loose > 6): {count}\n" in capsys.readouterr().out
+
+
 def test_main_fails_on_a_code_metafont_has_and_metapost_did_not_build(tmp_path, monkeypatch, compat_ok):
     def fake_check_font(font, cfg, tmp, out_dir, pool=None):
         rep = _all_ok(font, cfg, tmp, out_dir)
@@ -395,6 +408,8 @@ def test_every_glyph_passes_through_the_overlay(font, tmp_path):
     rep = check_font(font, EngineConfig(), tmp_path, tmp_path / "ufo")
     bad = {n: phase1._why(c) for n, c in rep.checks.items() if not c.ok}
     assert bad == {}
+    # a gap would loosen the loose limit, so ok alone no longer rules it out
+    assert all(c.ref_loose <= LOOSE_UNITS for c in rep.checks.values())
     assert rep.errors == {} and rep.missing == []
     assert len(rep.checks) == rep.glyphs == 128
 

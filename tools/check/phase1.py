@@ -883,6 +883,9 @@ def main(argv: list[str] | None = None) -> int:
                 f"{font}: {len(rep.checks) - len(bad)}/{len(rep.checks)} ok; "
                 f"{len(bad) - loose} other failures, {loose} loose only"
             )
+            # not a failure (loose_limit), but none is expected at FONTS
+            gaps = sum(c.ref_loose > LOOSE_UNITS for c in rep.checks.values())
+            print(f"{font}: reference gaps (ref_loose > {LOOSE_UNITS:g}): {gaps}")
             reports.append(rep)
             if bad:
                 status = 1
