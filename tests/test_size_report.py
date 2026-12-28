@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tools.build.size_report import size_markdown, size_report, upm_markdown
-from tools.build.variable import BuildReport
+from tools.build.variable import CUBIC_ERROR_UNITS, BuildReport
 from tools.space.axes import ANCHORS, DEFAULT, Location
 from tools.space.figures import (
     error_map,
@@ -70,6 +70,9 @@ def test_size_markdown_names_the_font():
     assert "400" in text and "2500" in text
 
 
+HALF = CUBIC_ERROR_UNITS / 2  # the build's tolerance as the same fraction of a 1000 em
+
+
 def upm_rows() -> list[dict]:
     def row(upm, error, woff2, worst, glyph, second):
         return {
@@ -77,10 +80,11 @@ def upm_rows() -> list[dict]:
             "worst": worst, "worst_glyph": glyph, "worst_at": "cmr10", "second": second,
         }
 
+    # the builds of BUILDS: the build's tolerance, then half of it at 1000
     return [
-        row(2000, 1.0, 1000, 14.9, "Sigma", 2.5),
-        row(1000, 1.0, 900, 5.0, "B", 4.9),
-        row(1000, 0.5, 950, 4.0, "m", 3.9),
+        row(2000, CUBIC_ERROR_UNITS, 1000, 14.9, "Sigma", 2.5),
+        row(1000, CUBIC_ERROR_UNITS, 900, 5.0, "B", 4.9),
+        row(1000, HALF, 950, 4.0, "m", 3.9),
     ]
 
 
@@ -92,11 +96,11 @@ def test_upm_markdown_gives_the_saving():
 
 def test_upm_markdown_states_the_conversion_tolerance():
     two = upm_markdown(upm_rows()[:2])
-    assert "1 unit of its own UPM" in two
-    assert "2 units of UPM 2000" in two
+    assert f"{CUBIC_ERROR_UNITS:g} unit of its own UPM" in two
+    assert f"{2 * CUBIC_ERROR_UNITS:g} units of UPM 2000" in two
     three = upm_markdown(upm_rows())
     header = three.splitlines()[0]
-    assert "UPM 1000, conversion 0.5" in header
+    assert f"UPM 1000, conversion {HALF:g}" in header
     assert header.count("change") == 2
     assert "-10.0%" in three and "-5.0%" in three
 
@@ -107,7 +111,7 @@ def test_upm_markdown_names_the_outlier_behind_the_worst_row():
     assert text.count("next ") == 1
     rows = upm_rows()
     rows[2] |= {"worst": 28.7, "worst_glyph": "Sigma", "second": 4.0}
-    assert "cmr10 Sigma at UPM 1000, conversion 0.5 (28.70 units, next 4.00)" in upm_markdown(rows)
+    assert f"cmr10 Sigma at UPM 1000, conversion {HALF:g} (28.70 units, next 4.00)" in upm_markdown(rows)
     rows[0]["second"] = rows[2]["second"] = 14.0
     assert "outlier" not in upm_markdown(rows)
 
