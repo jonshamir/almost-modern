@@ -146,7 +146,7 @@ def test_timeout_names_location(generator, fresh_cache, monkeypatch):
 
 # --- omitting deviations (tools/space/deviations.py) ---
 
-from tools.space.axes import HAIRLINE_FLOOR, OVERSHOOT_FLOOR  # noqa: E402
+from tools.space.axes import APEX_FLOOR, HAIRLINE_FLOOR, OVERSHOOT_FLOOR  # noqa: E402
 from tools.space.generate import DEVIATIONS, overlay_variant  # noqa: E402
 from tools.space.overlay import BULB_DEVIATIONS, render_overlay  # noqa: E402
 
@@ -167,7 +167,8 @@ def test_overlay_variant_is_the_faithful_almbase():
     with pytest.raises(ValueError):
         overlay_variant(frozenset({"no-such-deviation"}))
     assert overlay_variant(frozenset({OVERSHOOT_FLOOR})) == {}
-    assert DEVIATIONS == {HAIRLINE_FLOOR, OVERSHOOT_FLOOR, *BULB_DEVIATIONS}
+    assert overlay_variant(frozenset({APEX_FLOOR})) == {}
+    assert DEVIATIONS == {HAIRLINE_FLOOR, OVERSHOOT_FLOOR, APEX_FLOOR, *BULB_DEVIATIONS}
 
 
 HEAVY_BIG = Location(800, 125, 24, 0)  # o# < 0 before the overshoot floor (Task 7)

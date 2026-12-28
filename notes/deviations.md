@@ -12,7 +12,8 @@ The a and 7 switch rules (`sources/designspace/rules.json`, tools/space/branches
 |---|---|---|---|---|
 | `pixel-constants-zero` | MetaPost-pixel constants at zero | Phase 1 decision, 2026-12-25 | [PLAN.md](../PLAN.md), [phase1-floor-ceiling.md](phase1-floor-ceiling.md), [phase2-pixel-constants.md](phase2-pixel-constants.md) | tools/check/pixel_variants.py (PATCHES); tools/space/overlay.py |
 | `hairline-floor` | Hairline floor: hair# and cap_hair# stay wider than the tiny pen | Jon, 2026-12-26 (keep wght 300, clamp the hairlines that fail; the parameter list narrowed to the two that fail by the controller's ruling, 2026-12-26) | [light-end.png](evidence/phase2/decisions/light-end.png), [light-clamp.png](evidence/phase2/decisions/light-clamp.png), [branches.md](evidence/phase2/branches.md) | tools/space/axes.py (params_at, FLOORED) |
-| `overshoot-floor` | Overshoot floor: o# is at least 1 unit (provisional) | controller, provisional, 2026-12-27; floor 1 unit (not 0), controller, 2026-12-28 (pending Jon) | [overshoot-floor.png](evidence/phase2/deviations/overshoot-floor.png), [overshoot-floor-probe.md](evidence/phase2/deviations/overshoot-floor-probe.md) | tools/space/axes.py (params_at, OVERSHOOT_FLOOR, OVERSHOOT_FLOOR_UNITS) |
+| `overshoot-floor` | Overshoot floor: o# is at least 1 unit | controller, 2026-12-27; floor 1 unit (not 0), controller, 2026-12-28; confirmed by Jon, 2026-12-28 | [overshoot-floor.png](evidence/phase2/deviations/overshoot-floor.png), [overshoot-floor-probe.md](evidence/phase2/deviations/overshoot-floor-probe.md) | tools/space/axes.py (params_at, OVERSHOOT_FLOOR, OVERSHOOT_FLOOR_UNITS) |
+| `apex-floor` | Apex floor: apex_o# is at least 0 units | Jon, 2026-12-28 | [review-apex-weights.png](evidence/phase2/decisions/review-apex-weights.png), [apex-floor.png](evidence/phase2/deviations/apex-floor.png), [apex-floor-probe.md](evidence/phase2/deviations/apex-floor-probe.md) | tools/space/axes.py (params_at, APEX_FLOOR, APEX_FLOOR_UNITS) |
 | `bulb-cut` | Bulb cut: the ball is always cut where the link's edge meets it | Jon, 2026-12-26 | [y-bulb.png](evidence/phase2/decisions/y-bulb.png), [y-cut.png](evidence/phase2/decisions/y-cut.png), [y-patch.png](evidence/phase2/decisions/y-patch.png) | tools/space/overlay.py (bulb_lines, knuth_prelude) |
 | `bulb-nick` | Bulb nick: the lens between the ball and the link is filled | Jon, 2026-12-26 | [y-notch.png](evidence/phase2/decisions/y-notch.png), [y-fixes.png](evidence/phase2/decisions/y-fixes.png) | tools/space/overlay.py (bulb_lines, knuth_prelude) |
 
@@ -188,13 +189,13 @@ By glyph:
 | The letter z (`z`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2515.7 | 0.0 | 4.1 | same |
 | Long Hungarian umlaut accent (`}`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1584.9 | 176.6 | 2.0 | same |
 
-## `overshoot-floor`: Overshoot floor: o# is at least 1 unit (provisional)
+## `overshoot-floor`: Overshoot floor: o# is at least 1 unit
 
-**What changes.** `o#` is held at max(value, 1 unit) at every location. Nothing derived from it is touched otherwise (`o` and `oo` follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, is left alone (see the watch list).
+**What changes.** `o#` is held at max(value, 1 unit) at every location. Nothing derived from it is touched otherwise (`o` and `oo` follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, has its own floor (`apex-floor`).
 
 **Why.** Task 7 found that `o#` extrapolates below 0 at the heavy, large corner (wght >= about 730 at opsz 24; -4.7 units at wght 800 opsz 24, at every wdth). Some sloped serifs drop by `min(oo, serif_drop)`: the lower right serif of d and u (romanl.mf:138, 634) and the i's serif in fi and ffi (romlig.mf:66, 126). There the drop falls to <= 0 and `if drop>0` (cmbase.mf:71, 83) skips the erase of the excess, so fi, ffi, d and u lose a paint item at those corners and no structure plan keeps them compatible (`make_plan` raises PlanError). `o#` is at least 22 units at every anchor, so the anchors are untouched and the floor is continuous. The floor is not 0: at `o#` = 0 the restored erase has no height (`oo` is `eps`) and cuts nothing, and the structure plan still sees a cut there in the other masters and none here (`PlanError: cuts differently`). Every positive floor tried (0.1, 1 and 8 units: overshoot-floor-probe.md, from `python -m tools.space.deviations probe-floor`) planned the four glyphs compatibly across Task 7's 20 masters; 1 unit is the smallest with margin. Its ink is small: round strokes and those serifs come back to about the baseline and x height (about 2.8 units at wght 800 opsz 24) instead of falling short, and the erase trims half a unit.
 
-**Decided.** controller, provisional, 2026-12-27; floor 1 unit (not 0), controller, 2026-12-28 (pending Jon)
+**Decided.** controller, 2026-12-27; floor 1 unit (not 0), controller, 2026-12-28; confirmed by Jon, 2026-12-28
 
 **Code.** tools/space/axes.py (params_at, OVERSHOOT_FLOOR, OVERSHOOT_FLOOR_UNITS)
 
@@ -307,6 +308,72 @@ By glyph:
 | The letter t (`t`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1227.4 | 613.7 | 3.0 | same |
 | The letter u (`u`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3541.7 | 1548.7 | 2.8 | same |
 | The letter y (`y`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1034.9 | 591.7 | 5.3 | same |
+
+## `apex-floor`: Apex floor: apex_o# is at least 0 units
+
+**What changes.** `apex_o#` is held at max(value, 0 units) at every location; `apex_o` and `apex_oo` follow it (cmbase.mf:529, 536). Its users are Delta and Lambda (greeku.mf:30, 75), the ring accent (accent.mf:92), 4 (romand.mf:124), A, V and W (romanu.mf:19, 575, 605) and v and w (romanl.mf:645, 675).
+
+**Why.** Knuth's `apex_o#` extrapolates below 0 at the heavy, large corner (from about wght 660 at opsz 24 and 753 at opsz 20; never at opsz 17.28 or below). There the A's apex falls below the cap height (-4.7 units at wght 700, -16.2 units at wght 800) and the V's point stops above the baseline (3.1 and 10.8 units). The floor puts both exactly on their lines. It changes nothing at opsz 10, and nothing at the anchors, where `apex_o#` is >= 0. All nine glyphs stay plannable across Task 7's masters, which straddle the clamp (apex-floor-probe.md, from `python -m tools.space.deviations probe-apex`).
+
+**Decided.** Jon, 2026-12-28
+
+**Code.** tools/space/axes.py (params_at, APEX_FLOOR, APEX_FLOOR_UNITS)
+
+**Evidence.** [notes/evidence/phase2/decisions/review-apex-weights.png](evidence/phase2/decisions/review-apex-weights.png), [notes/evidence/phase2/deviations/apex-floor.png](evidence/phase2/deviations/apex-floor.png), [notes/evidence/phase2/deviations/apex-floor-probe.md](evidence/phase2/deviations/apex-floor-probe.md)
+
+**Measured.** 9 glyphs change at 2 of 31 locations; anchors changed: none. Largest ink added 14630.2 u², largest removed 10113.2 u², largest boundary distance 16.4 u.
+
+![apex-floor](evidence/phase2/deviations/apex-floor.png)
+
+By location:
+
+| location | glyphs changed | total added (u²) | total removed (u²) | max boundary distance (u) | glyphs |
+|---|---|---|---|---|---|
+| cmr5 | 0 | 0 | 0 | 0 | — |
+| cmr6 | 0 | 0 | 0 | 0 | — |
+| cmr7 | 0 | 0 | 0 | 0 | — |
+| cmr8 | 0 | 0 | 0 | 0 | — |
+| cmr9 | 0 | 0 | 0 | 0 | — |
+| cmr10 | 0 | 0 | 0 | 0 | — |
+| cmr12 | 0 | 0 | 0 | 0 | — |
+| cmr17 | 0 | 0 | 0 | 0 | — |
+| cmb10 | 0 | 0 | 0 | 0 | — |
+| cmbx5 | 0 | 0 | 0 | 0 | — |
+| cmbx6 | 0 | 0 | 0 | 0 | — |
+| cmbx7 | 0 | 0 | 0 | 0 | — |
+| cmbx8 | 0 | 0 | 0 | 0 | — |
+| cmbx9 | 0 | 0 | 0 | 0 | — |
+| cmbx10 | 0 | 0 | 0 | 0 | — |
+| cmbx12 | 0 | 0 | 0 | 0 | — |
+| cmsl8 | 0 | 0 | 0 | 0 | — |
+| cmsl9 | 0 | 0 | 0 | 0 | — |
+| cmsl10 | 0 | 0 | 0 | 0 | — |
+| cmsl12 | 0 | 0 | 0 | 0 | — |
+| cmbxsl10 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 90 opsz 24 | 9 | 60992.5 | 32638.0 | 16.4 | `A V W v w #1 #3 4 #23` |
+| wght 800 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 125 opsz 24 | 9 | 83130.1 | 54171.0 | 16.3 | `A V W v w #1 #3 4 #23` |
+| default, slnt -12 | 0 | 0 | 0 | 0 | — |
+| y witness: wght 700 wdth 100 opsz 6 | 0 | 0 | 0 | 0 | — |
+
+By glyph:
+
+| glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
+|---|---|---|---|---|---|---|
+| Uppercase Greek Delta (`#1`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14229.4 | 9592.1 | 16.4 | same |
+| Uppercase Greek Lambda (`#3`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10705.8 | 6352.6 | 16.3 | same |
+| Scandinavian circle accent (`#23`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8107.8 | 8105.2 | 10.9 | same |
+| The numeral 4 (`4`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6854.7 | 3263.6 | 16.3 | same |
+| The letter A (`A`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14630.2 | 10113.2 | 16.2 | same |
+| The letter V (`V`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8106.0 | 5243.1 | 11.0 | same |
+| The letter W (`W`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12986.0 | 7495.1 | 11.0 | same |
+| The letter v (`v`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2832.5 | 1616.8 | 5.5 | same |
+| The letter w (`w`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4677.8 | 2389.3 | 5.4 | same |
 
 ## `bulb-cut`: Bulb cut: the ball is always cut where the link's edge meets it
 
@@ -433,7 +500,7 @@ By glyph:
 
 All deviations together.
 
-**Measured.** 98 glyphs change at 20 of 31 locations; anchors changed: cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10. Largest ink added 13803.2 u², largest removed 9829.1 u², largest boundary distance 126.4 u.
+**Measured.** 98 glyphs change at 20 of 31 locations; anchors changed: cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10. Largest ink added 14630.2 u², largest removed 10113.2 u², largest boundary distance 126.4 u.
 
 ![shipped](evidence/phase2/deviations/shipped.png)
 
@@ -467,9 +534,9 @@ By location:
 | wght 300 wdth 125 opsz 5 | 83 | 266646.8 | 21603.1 | 38.0 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q r s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
 | wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
 | wght 800 wdth 90 opsz 5 | 1 | 10794.8 | 0.0 | 118.3 | `y` |
-| wght 800 wdth 90 opsz 24 | 63 | 264416.9 | 155013.0 | 62.2 | `C G J O Q R S U a b c d e f g h i j m n o p q r s t u y #2 #7 #10 0 1 2 3 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #24 #11 #12 #13 #14 #15` |
+| wght 800 wdth 90 opsz 24 | 72 | 325409.4 | 187651.0 | 62.2 | `A C G J O Q R S U V W a b c d e f g h i j m n o p q r s t u v w y #1 #2 #3 #7 #10 0 1 2 3 4 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #23 #24 #11 #12 #13 #14 #15` |
 | wght 800 wdth 125 opsz 5 | 1 | 46.3 | 0.0 | 37.0 | `y` |
-| wght 800 wdth 125 opsz 24 | 63 | 350122.0 | 242457.9 | 42.8 | `C G J O Q R S U a b c d e f g h i j m n o p q r s t u y #2 #7 #10 0 1 2 3 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #24 #11 #12 #13 #14 #15` |
+| wght 800 wdth 125 opsz 24 | 72 | 433252.1 | 296628.9 | 42.8 | `A C G J O Q R S U V W a b c d e f g h i j m n o p q r s t u v w y #1 #2 #3 #7 #10 0 1 2 3 4 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #23 #24 #11 #12 #13 #14 #15` |
 | default, slnt -12 | 0 | 0 | 0 | 0 | — |
 | y witness: wght 700 wdth 100 opsz 6 | 1 | 10282.5 | 0.0 | 126.4 | `y` |
 
@@ -478,9 +545,9 @@ By glyph:
 | glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
 |---|---|---|---|---|---|---|
 | Uppercase Greek Gamma (`#0`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1625.9 | 0.0 | 4.0 | same |
-| Uppercase Greek Delta (`#1`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7899.5 | 1630.0 | 4.8 | same |
+| Uppercase Greek Delta (`#1`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14229.4 | 9592.1 | 16.4 | same |
 | Uppercase Greek Theta (`#2`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13803.2 | 9829.1 | 5.8 | same |
-| Uppercase Greek Lambda (`#3`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7493.5 | 1323.1 | 4.4 | same |
+| Uppercase Greek Lambda (`#3`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10705.8 | 6352.6 | 16.3 | same |
 | Uppercase Greek Xi (`#4`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5493.8 | 0.0 | 4.3 | same |
 | Uppercase Greek Sigma (`#6`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6399.6 | 0.4 | 5.9 | same |
 | Uppercase Greek Upsilon (`#7`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 7148.8 | 4974.9 | 5.8 | same |
@@ -497,7 +564,7 @@ By glyph:
 | Hachek (check) accent (`#20`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1721.3 | 0.0 | 2.0 | same |
 | Breve accent (`#21`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2499.7 | 3108.7 | 5.8 | same |
 | Macron (bar) accent (`#22`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4562.6 | 4562.6 | 5.6 | same |
-| Scandinavian circle accent (`#23`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1800.6 | 0.1 | 2.0 | same |
+| Scandinavian circle accent (`#23`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8107.8 | 8105.2 | 10.9 | same |
 | Cedilla accent (`#24`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4270.7 | 4249.3 | 5.8 | same |
 | German letter es-zet (sharp s) (`#25`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3369.6 | 1774.6 | 3.0 | same |
 | The ligature ae (`#26`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8534.2 | 5760.3 | 4.5 | same |
@@ -517,7 +584,7 @@ By glyph:
 | The numeral 1 (`1`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2788.5 | 1657.8 | 5.8 | same |
 | The numeral 2 (`2`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3776.8 | 2544.7 | 5.8 | same |
 | The numeral 3 (`3`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8255.8 | 5517.1 | 5.8 | same |
-| The numeral 4 (`4`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2081.2 | 6.8 | 2.2 | same |
+| The numeral 4 (`4`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6854.7 | 3263.6 | 16.3 | same |
 | The numeral 5 (`5`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 11212.7 | 8254.1 | 5.8 | same |
 | The numeral 6 (`6`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12674.9 | 8663.3 | 7.2 | same |
 | The numeral 7 (`7`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3631.6 | 1285.3 | 5.7 | same |
@@ -527,7 +594,7 @@ By glyph:
 | Spanish open question mark (`>`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2603.4 | 2179.8 | 4.2 | same |
 | Question mark (`?`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2699.7 | 2275.5 | 4.5 | same |
 | At sign (`@`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10202.3 | 8431.3 | 4.2 | same |
-| The letter A (`A`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7399.8 | 1695.1 | 4.6 | same |
+| The letter A (`A`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14630.2 | 10113.2 | 16.2 | same |
 | The letter C (`C`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12653.2 | 9610.2 | 5.8 | same |
 | The letter E (`E`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5786.4 | 0.0 | 4.2 | same |
 | The letter F (`F`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3844.7 | 0.0 | 4.0 | same |
@@ -543,8 +610,8 @@ By glyph:
 | The letter S (`S`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10147.9 | 7375.2 | 5.8 | same |
 | The letter T (`T`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3280.5 | 0.0 | 4.1 | same |
 | The letter U (`U`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5335.8 | 3920.7 | 5.9 | same |
-| The letter V (`V`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7724.8 | 1426.2 | 4.6 | same |
-| The letter W (`W`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 13682.9 | 2528.5 | 4.3 | same |
+| The letter V (`V`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8106.0 | 5243.1 | 11.0 | same |
+| The letter W (`W`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13682.9 | 7495.1 | 11.0 | same |
 | The letter X (`X`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6940.8 | 50.4 | 4.4 | same |
 | The letter Y (`Y`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4272.1 | 37.3 | 5.7 | same |
 | The letter Z (`Z`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3551.3 | 0.0 | 4.2 | same |
@@ -569,8 +636,8 @@ By glyph:
 | The letter s (`s`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5209.7 | 3820.7 | 4.3 | same |
 | The letter t (`t`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2603.1 | 613.7 | 4.1 | same |
 | The letter u (`u`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3541.7 | 1548.7 | 2.8 | same |
-| The letter v (`v`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4933.4 | 935.5 | 4.9 | same |
-| The letter w (`w`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 8493.4 | 1587.8 | 4.4 | same |
+| The letter v (`v`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4933.4 | 1616.8 | 5.5 | same |
+| The letter w (`w`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8493.4 | 2389.3 | 5.4 | same |
 | The letter x (`x`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4806.9 | 59.0 | 4.8 | same |
 | The letter y (`y`) | cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10 | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 5; wght 800 wdth 125 opsz 24; y witness: wght 700 wdth 100 opsz 6 | 10794.8 | 615.1 | 126.4 | same |
 | The letter z (`z`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2515.7 | 0.0 | 4.1 | same |
@@ -593,7 +660,7 @@ Glyphs whose per-item knot counts are not the same at every measured location (a
 
 ## Watch list (not deviations)
 
-Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth 90/125 × opsz 5/24 × slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth 100/115 × opsz 5/17.28 × slnt 0/cmsl's) is none of their signs at the 21 anchors, from Knuth's extrapolated values (both floors left out). Only `o#` is floored; the others are listed with what they probably do, not fixed. Parameters whose sign already varies over the anchors (`letter_fit#`, `math_spread`) are not listed; `hair#` and `cap_hair#` keep their sign (their floor is the `tiny` pen, not 0).
+Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth 90/125 × opsz 5/24 × slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth 100/115 × opsz 5/17.28 × slnt 0/cmsl's) is none of their signs at the 21 anchors, from Knuth's extrapolated values (the floors left out). `o#` is floored; the others are listed with what they probably do, not fixed. `apex_o#` also changes sign, and is floored (`apex-floor`) and not listed. Parameters whose sign already varies over the anchors (`letter_fit#`, `math_spread`) are not listed; `hair#` and `cap_hair#` keep their sign (their floor is the `tiny` pen, not 0).
 
 | parameter | signs at the anchors | anchor range (u) | corners where it flips | farthest (u) | floored | likely effect |
 |---|---|---|---|---|---|---|
@@ -601,5 +668,4 @@ Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth 90
 | `stem_corr#` | + | 3.2 to 16.7 | 4 of 16 box corners | -0.1 at wght 300 wdth 90 opsz 24 slnt 0 | no | a fraction of a unit (stems shaved by `-stem_corr` thicken that much); the `max(tiny.breadth, ...)` guards (romanl.mf:349-352) don't bind |
 | `apex_corr#` | 0 + | 0.0 to 100.0 | 4 of 16 box corners | -33.3 at wght 300 wdth 90 opsz 5 slnt 0 | no | the flat between the diagonals at the apex of A, Delta, Lambda, 4, v, w, y goes negative, so the diagonals' edges pass each other (`x3r=x2r+apex_corr`, romanu.mf:19; `x2l+apex_corr=x3l`, romanl.mf:645, 674); it also enters `diag_ratio` and the y's branch test `if alpha1<alpha2` (romanl.mf:766-768), which may flip |
 | `o#` | + | 22.2 to 44.4 | 4 of 16 box corners | -4.7 at wght 800 wdth 90 opsz 24 slnt 0 | `overshoot-floor` | `oo` <= 0, so the sloped serifs that drop by `min(oo, serif_drop)` skip their erase (`if drop>0`, cmbase.mf:71, 83) in d, u, fi, ffi; round strokes fall short of the baseline and x height instead of overshooting |
-| `apex_o#` | + | 16.7 to 44.4 | 4 of 16 box corners | -10.8 at wght 800 wdth 90 opsz 24 slnt 0 | no | the apexes of A, Delta, Lambda and 4 sit below the cap and figure heights (`h+apex_o+apex_oo`, romanu.mf:19, greeku.mf:30, 75, romand.mf:124), the points of v and w above the baseline (`-apex_oo`, romanl.mf:645, 675), and the ring accent moves (accent.mf:92); plain arithmetic, no guard |
 
