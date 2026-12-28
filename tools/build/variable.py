@@ -292,6 +292,36 @@ def compile_designspace(
     return seconds, left
 
 
+def master_deviations(ttf: Path, designspace: Path, workers: int | None = None) -> dict[tuple[str, str], float]:
+    """At each master's location, how far the font's instance (fontTools'
+    instancer, coordinates unrounded) lies from that master's quantized
+    coordinates (quantize_masters again, from the UFOs): the largest
+    coordinate difference, in units, by (source name, glyph), where it is
+    not zero. Empty when the font is exact at its masters."""
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    doc = DesignSpaceDocument.fromfile(designspace)
+    fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
+    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers)
+    tags = {a.name: a.tag for a in doc.axes}
+    out = {}
+    for src, font in zip(doc.sources, fonts):
+        at = {tags[name]: v for name, v in src.location.items()}
+        glyf = instantiateVariableFont(TTFont(ttf), at)["glyf"]
+        for g in font:
+            want = [(p.x, p.y) for c in g.contours for p in c.points]
+            if not want:
+                continue
+            got = list(glyf[g.name].getCoordinates(glyf)[0])
+            if len(got) != len(want):
+                out[(src.name, g.name)] = float("inf")
+                continue
+            d = max(max(abs(a - c), abs(b - e)) for (a, b), (c, e) in zip(got, want))
+            if d:
+                out[(src.name, g.name)] = float(d)
+    return out
+
+
 def build_variable(
     masters: list[Master],
     out_dir: Path,

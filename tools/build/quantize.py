@@ -145,7 +145,7 @@ def _count(found) -> int:
 Contours = list[list[tuple[float, float]]]
 
 
-def _polys(contours: list[list[tuple[float, float]]], on: list[list[bool]]) -> list[np.ndarray]:
+def _polys(contours: Contours, on: list[list[bool]]) -> list[np.ndarray]:
     """TrueType contours (on-curve flags, implied on-curves between two
     off-curve points) as closed polylines."""
     pen = _Polys()
@@ -175,36 +175,40 @@ def _polys(contours: list[list[tuple[float, float]]], on: list[list[bool]]) -> l
     return pen.polys
 
 
-def _worst(found) -> np.ndarray | None:
-    """The pixel centres (units) of the largest connected defect, None if none."""
-    best = None
+def _spots(found) -> list[np.ndarray]:
+    """Each connected defect's pixel centres (units), the largest (by area)
+    first."""
+    spots = []
     for res, mask, box in found:
-        if not mask.any():
-            continue
-        lab, _ = label(mask, structure=np.ones((3, 3)))
-        sizes = np.bincount(lab.ravel())[1:]
-        k = int(np.argmax(sizes)) + 1
-        if best is None or sizes[k - 1] / res**2 > best[0]:
+        lab, n = label(mask, structure=np.ones((3, 3)))
+        for k in range(1, n + 1):
             js, iis = np.nonzero(lab == k)
-            best = (sizes[k - 1] / res**2, np.column_stack([(box[0] + iis + 0.5) / res, (box[3] - js - 0.5) / res]))
-    return None if best is None else best[1]
+            centres = np.column_stack([(box[0] + iis + 0.5) / res, (box[3] - js - 0.5) / res])
+            spots.append((len(js) / res**2, centres))
+    return [c for _, c in sorted(spots, key=lambda s: -s[0])]
 
 
 def repair(
-    ref: list[np.ndarray], floats: Contours, on: list[list[bool]], q: Contours, limit: float = QUANT_UNITS
+    ref: list[np.ndarray],
+    floats: Contours,
+    on: list[list[bool]],
+    q: Contours,
+    limit: float = QUANT_UNITS,
 ) -> tuple[Contours, int]:
     """`q` (the rounded `floats`) with points near each defect moved to other
     integer neighbours of their float places, greedily, while that lowers the
-    defect pixels in a window about it. Returns the contours and the number
-    of defect pixels left."""
+    defect pixels in a window about it; each defect (by its centre) is
+    worked on once. Returns the contours and the number of defect pixels
+    left."""
     q = [list(c) for c in q]
     found = defects(ref, _polys(q, on), limit=limit)
     tried: set = set()
-    while (spot := _worst(found)) is not None:
-        key = tuple(np.round(spot.mean(axis=0)).astype(int))
-        if key in tried:
-            break  # this defect would not go
-        tried.add(key)
+    while True:
+        todo = [s for s in _spots(found) if tuple(np.round(s.mean(axis=0)).astype(int)) not in tried]
+        if not todo:
+            break
+        spot = todo[0]
+        tried.add(tuple(np.round(spot.mean(axis=0)).astype(int)))
         lo, hi = spot.min(axis=0) - WINDOW, spot.max(axis=0) + WINDOW
         window = (float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1]))
 
@@ -222,9 +226,8 @@ def repair(
             improved = False
             for _, ci, pi in near:
                 fx, fy = floats[ci][pi]
-                for cand in sorted(
-                    {(x, y) for x in (math.floor(fx), math.ceil(fx)) for y in (math.floor(fy), math.ceil(fy))}
-                ):
+                xs, ys = {math.floor(fx), math.ceil(fx)}, {math.floor(fy), math.ceil(fy)}
+                for cand in sorted((x, y) for x in xs for y in ys):
                     if cand == q[ci][pi]:
                         continue
                     trial = [list(c) for c in q]
@@ -240,7 +243,9 @@ def repair(
     return q, _count(found)
 
 
-def quantize_glyph(ref: list[np.ndarray], floats: Contours, on: list[list[bool]]) -> tuple[Contours, int]:
+def quantize_glyph(
+    ref: list[np.ndarray], floats: Contours, on: list[list[bool]]
+) -> tuple[Contours, int]:
     """A glyph's quadratic contours rounded (otRound), then repaired against
     `ref` (the engine's outline as polylines): (integer contours, defect
     pixels left)."""
@@ -257,7 +262,9 @@ def _contours(glyph) -> tuple[Contours, list[list[bool]]]:
     )
 
 
-def quantize_masters(fonts, max_err: float, workers: int | None = None) -> dict[tuple[int, str], int]:
+def quantize_masters(
+    fonts, max_err: float, workers: int | None = None
+) -> dict[tuple[int, str], int]:
     """The masters' glyphs (ufoLib2 fonts, cubic) converted to quadratic
     together, within `max_err` font units, in TrueType's direction, and
     rounded by quantize_glyph against their cubic outlines, in place, one

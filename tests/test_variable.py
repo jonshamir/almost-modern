@@ -6,18 +6,15 @@ import warnings
 
 import pytest
 import ufoLib2
-from fontTools.designspaceLib import DesignSpaceDocument, processRules
+from fontTools.designspaceLib import processRules
 from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
 from fontTools.varLib.models import normalizeLocation
 
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.branches import BRANCHES, rule_side, switch_rule
 from tools.space.masters import Master, font_plan, masters_at
-from tools.build.quantize import quantize_masters
 from tools.build.variable import (
     AXIS_NAMES,
-    CUBIC_ERROR_UNITS,
     INSTANCE_NAMES,
     build_variable,
     FIXED_EPOCH,
@@ -26,6 +23,7 @@ from tools.build.variable import (
     designspace_rules,
     head_created,
     location_text,
+    master_deviations,
     uncovered_axis_ends,
 )
 
@@ -268,15 +266,41 @@ def test_masters_exact_in_the_ttf(two_master_font):
     """At a master's location the font's instance has that master's quantized
     coordinates, point for point: nothing (gvar's IUP, delta rounding) moves
     them."""
-    ds = DesignSpaceDocument.fromfile(two_master_font.ttf.parent / "AlmostModern.designspace")
-    fonts = [ufoLib2.Font.open(src.path) for src in ds.sources]
-    assert quantize_masters(fonts, CUBIC_ERROR_UNITS) == {}
-    tags = {a.name: a.tag for a in ds.axes}
-    for src, font in zip(ds.sources, fonts):
-        at = {tags[name]: v for name, v in src.location.items()}
-        inst = instantiateVariableFont(TTFont(two_master_font.ttf), at)
-        glyf = inst["glyf"]
-        for g in font:
-            want = [(p.x, p.y) for c in g.contours for p in c.points]
-            got = [tuple(p) for p in glyf[g.name].getCoordinates(glyf)[0]] if want else []
-            assert got == want, (g.name, at)
+    ds = two_master_font.ttf.parent / "AlmostModern.designspace"
+    assert master_deviations(two_master_font.ttf, ds) == {}
+
+
+def test_master_deviations_finds_a_moved_point(tmp_path):
+    """A one-glyph, two-master font whose second master's instance is moved
+    by a unit after compiling: master_deviations names it."""
+    from tools.build.variable import compile_designspace, designspace
+    from tools.space.masters import Master
+
+    masters = [Master(DEFAULT, {}, {}), Master(ANCHORS["cmb10"], {}, {})]
+    sources = []
+    for m, size in zip(masters, (100, 140)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        g = font.newGlyph("square")
+        g.width = 200
+        pen = g.getPen()
+        pen.moveTo((0, 0))
+        for p in ((0, size), (size, size), (size, 0)):
+            pen.lineTo(p)
+        pen.closePath()
+        path = tmp_path / f"m{size}.ufo"
+        font.save(path)
+        sources.append((m, path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ttf = tmp_path / "t.ttf"
+    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1)
+    assert master_deviations(ttf, ds, workers=1) == {}
+    f = TTFont(ttf)
+    var = f["gvar"].variations["square"][0]
+    var.coordinates[0] = (var.coordinates[0][0] + 1, var.coordinates[0][1])
+    f.save(ttf)
+    assert master_deviations(ttf, ds, workers=1) == {(doc.sources[1].name, "square"): 1.0}
