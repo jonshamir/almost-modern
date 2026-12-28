@@ -201,12 +201,11 @@ def _notch(tip_y):
 
 def test_a_retracted_wedge_tip_is_a_defect():
     """Every changed pixel lies within half a unit of the reference's edge,
-    but the tip of the cut has moved 6 units: the tight check's distance
-    (between the two boundaries, both ways) sees it, and so must quantize.
-    At LOOSE_RES (6 units allowed) a tip is not looked for."""
+    but the tip of the cut has moved 6 units: the check's distance (between
+    the two boundaries, both ways) sees it, and so must quantize."""
     ref, moved = _notch(80), _notch(74)
     found = defects(ref, moved)
-    assert [res for res, mask, _ in found if mask.any()] == [TIGHT_RES]
+    assert [res for res, mask, _ in found if mask.any()] == list(RESOLUTIONS)
     assert _count(defects(ref, _notch(79.5))) == 0
 
 
@@ -220,17 +219,24 @@ CROTCH = [
 ]
 
 
+def _tight_count(found) -> int:
+    return sum(int(mask.sum()) for res, mask, _ in found if res == TIGHT_RES)
+
+
 def test_repair_reaches_the_ends_of_long_edges():
+    """The tight check's pixels are all repaired. At LOOSE_RES a pixel stays:
+    a unit-wide pixel row samples the 1-in-4 wedge's tip 4 units at a time,
+    and no lattice choice puts it within 1.5 (6 units are allowed there)."""
     on = [[True] * 4, [True] * 4]
     ref = _polys(CROTCH, on)
     plain = [[(otRound(x), otRound(y)) for x, y in c] for c in CROTCH]
     found = defects(ref, _polys(plain, on))
-    assert _count(found) > 0
+    assert _tight_count(found) > 0
     spot = np.vstack(_spots(found)).mean(axis=0)
     assert min(math.dist(spot, p) for c in CROTCH for p in c) > 30
     q, left = quantize_glyph(ref, CROTCH, on)
-    assert left == 0
-    assert _count(defects(ref, _polys(q, on))) == 0
+    assert _tight_count(defects(ref, _polys(q, on))) == 0
+    assert left <= 1
     for c, qc in zip(CROTCH, q):
         for (fx, fy), (x, y) in zip(c, qc):
             assert x in (math.floor(fx), math.ceil(fx)) and y in (math.floor(fy), math.ceil(fy))
@@ -291,3 +297,38 @@ def test_a_reference_the_engine_misses_too_is_left_as_it_is():
     assert left > 0
     for (fx, fy), (x, y) in zip(ENGINE_EDGE[0], q[0]):
         assert x in (math.floor(fx), math.ceil(fx)) and y in (math.floor(fy), math.ceil(fy))
+
+
+def slanted_b():
+    """The B of the slanted anchor at 10 pt (the engine's cubics; cu2qu's
+    quadratics, 0.25 units), 2026-12-28: its bowls cross at a shallow angle
+    near (1021, 713.5), a white sliver under a pixel thick between them."""
+    import json
+    from pathlib import Path
+
+    data = json.loads((Path(__file__).parent / "data" / "B-slanted-crotch.json").read_text())
+    font = font_with("B", *[[(x, y, t) for x, y, t in c] for c in data["cubic"]])
+    ref = glyph_polygons(font["B"])
+    floats = [[(x, y) for x, y, _ in c] for c in data["quadratic"]]
+    on = [[o for _, _, o in c] for c in data["quadratic"]]
+    return ref, floats, on
+
+
+def _loose_distance(ref, polys):
+    from tools.check.compare import boundary_distance
+    from tools.check.raster import winding
+
+    box = (800, 600, 1200, 800)
+    return boundary_distance(winding(ref, LOOSE_RES, box) != 0, winding(polys, LOOSE_RES, box) != 0, LOOSE_RES)
+
+
+def test_the_slit_of_a_slanted_crotch_is_repaired():
+    """Plainly rounded, the sliver at the crotch grows two pixels along its
+    row at LOOSE_RES (METAFONT's pixels, which fill it): the loose check
+    went from 4.12 to 6.08. No single point's move undoes it; a pair does."""
+    ref, floats, on = slanted_b()
+    assert _loose_distance(ref, _polys(plain(floats), on)) == 2.0
+    assert [res for res, mask, _ in defects(ref, _polys(plain(floats), on)) if mask.any()] == [LOOSE_RES]
+    q, left = quantize_glyph(ref, floats, on)
+    assert left == 0
+    assert _loose_distance(ref, _polys(q, on)) <= QUANT_UNITS

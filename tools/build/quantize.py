@@ -43,11 +43,14 @@ check of their logged paint too.
 
 Where plain rounding leaves a defect, repair() moves the points whose sides
 pass near it to another of their four neighbours (floor or ceiling in x and
-y) until none is left: no point moves more than a unit from its float place.
+y), one at a time and then two at once (two contours crossing: the slanted
+B's crotch), until none is left: no point moves more than a unit from its
+float place.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -72,6 +75,7 @@ RESOLUTIONS = (TIGHT_RES, LOOSE_RES)
 WINDOW = 16.0  # units around a defect that repair() looks at
 REACH = 8.0  # units from a defect within which a point's sides pass for repair() to move it
 PASSES = 4  # greedy passes over the points near one defect
+PAIRS = 8  # the nearest points whose pairs repair() tries when single moves stop
 
 
 class _Polys(BasePen):
@@ -164,14 +168,10 @@ def defects(
     """Per resolution of RESOLUTIONS, (res, mask, box), on `window` (font
     units; default one that holds both outlines), the ink by nonzero
     winding, `res` in pixels per font unit, `limit` in UPM's units (2000 to
-    the em, as the check):
-
-    - at TIGHT_RES, the tight check's own distance: the boundary pixels of
-      either outline farther than `limit` units from the other's (compare's
-      boundary_distance, both ways), which sees a cut's tip move along it;
-    - at LOOSE_RES, where the check allows 6 units but a narrow tip is
-      sampled a pixel to a unit, the pixels whose ink differs farther than
-      `limit` units from `ref`'s edge: a slit or a speck, not a tip.
+    the em, as the check): the check's own distance at both its
+    resolutions, the boundary pixels of either outline farther than `limit`
+    units from the other's (compare's boundary_distance, both ways). It sees
+    a speck, a slit, and a cut's tip moved along the cut.
 
     With `reference` (the ink the tight check compares with, at TIGHT_RES
     on a box: PaintInk), the tight check itself joins the first: boundary
@@ -186,16 +186,13 @@ def defects(
         a = winding(ref, res, box) != 0
         b = winding(polys, res, box) != 0
         far = limit * check_res
-        if check_res == TIGHT_RES:
-            ea, eb = _boundary(a), _boundary(b)
-            to_b = distance_transform_edt(~eb)
-            mask = (ea & (to_b > far)) | (eb & (distance_transform_edt(~ea) > far))
-            if reference is not None:
-                ep = _boundary(reference(box))
-                check = TIGHT_UNITS * check_res
-                mask |= (ep & (to_b > check)) | (eb & (distance_transform_edt(~ep) > check))
-        else:
-            mask = (a != b) & (distance_transform_edt(~(_boundary(a) | _boundary(~a))) > far)
+        ea, eb = _boundary(a), _boundary(b)
+        to_b = distance_transform_edt(~eb)
+        mask = (ea & (to_b > far)) | (eb & (distance_transform_edt(~ea) > far))
+        if reference is not None and check_res == TIGHT_RES:
+            ep = _boundary(reference(box))
+            check = TIGHT_UNITS * check_res
+            mask |= (ep & (to_b > check)) | (eb & (distance_transform_edt(~ep) > check))
         out.append((res, mask, box))
     return out
 
@@ -340,8 +337,34 @@ def repair(
                     break
             if best == 0 or not improved:
                 break
+        if best > 0:
+            best, q = _pairs(q, near[:PAIRS], floats, base, best, score)
         found = defects(ref, _polys(q, on), limit=limit, upm=upm, reference=reference)
     return q, _count(found)
+
+
+def _pairs(q: Contours, near, floats: Contours, base: Contours, best: int, score):
+    """Two points moved at once (two contours that cross, each holding the
+    other's crossing in place): the best pair of neighbours, among the
+    nearest points, while that lowers the score. Returns (score, contours)."""
+    while best > 0:
+        found = None
+        for (_, ci, pi), (_, cj, pj) in itertools.combinations(near, 2):
+            (fx, fy), (bx, by) = floats[ci][pi], base[ci][pi]
+            (gx, gy), (cx, cy) = floats[cj][pj], base[cj][pj]
+            for a in [(x, y) for x in _lattice(fx, bx) for y in _lattice(fy, by)]:
+                for b in [(x, y) for x in _lattice(gx, cx) for y in _lattice(gy, cy)]:
+                    if a == q[ci][pi] or b == q[cj][pj]:
+                        continue
+                    trial = [list(c) for c in q]
+                    trial[ci][pi], trial[cj][pj] = a, b
+                    s = score(trial)
+                    if s < best and (found is None or s < found[0]):
+                        found = (s, trial)
+        if found is None:
+            break
+        best, q = found
+    return best, q
 
 
 def quantize_glyph(
