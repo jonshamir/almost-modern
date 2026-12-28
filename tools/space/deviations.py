@@ -123,7 +123,7 @@ REGISTER: list[Deviation] = [
     ),  # fmt: skip
     Deviation(
         OVERSHOOT_FLOOR,
-        f"Overshoot floor: o# is at least {_units(OVERSHOOT_FLOOR_UNITS)} ",
+        f"Overshoot floor: o# is at least {_units(OVERSHOOT_FLOOR_UNITS)}",
         f"`o#` is held at max(value, {_units(OVERSHOOT_FLOOR_UNITS)}) at every "
         "location. Nothing derived from it is touched otherwise (`o` and `oo` "
         "follow it, cmbase.mf:529, 535); `apex_o#`, a parameter of its own, has "
