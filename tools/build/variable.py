@@ -406,7 +406,9 @@ def build_variable(
     for m in masters:
         outlines, alternates = master_outlines(m, plans, workers, cache=outline_cache)
         path = out_dir / _ufo_name(m.loc)
-        write_ufo(_master_style(m.loc), outlines, path, upm=upm, alternates=alternates)
+        write_ufo(
+            _master_style(m.loc), outlines, path, upm=upm, alternates=alternates, loc=m.loc
+        )
         sources.append((m, path))
     doc = designspace(sources)
     path = out_dir / f"{FILE_STEM}.designspace"

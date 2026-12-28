@@ -59,7 +59,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
-from tools.build.glyphs import glyph_identity
+from tools.build.glyphs import SPACES, glyph_identity
 from tools.build.variable import ROOT, location_text
 from tools.check.compare import (
     LOOSE_RES,
@@ -562,7 +562,8 @@ def measure_point(
             jobs.append((_anchor_job, (ch, out, gf.chars.get(code), widths.get(code), ref), {}))
         else:
             jobs.append((_interior_job, (ch, out, ref), {}))
-    extra = set(glyphs) - set(names) - {".notdef"} - {n for n in glyphs if n.endswith(".alt")}
+    blank = {n for n in SPACES if n in glyphs and not glyphs[n].contours}  # no Char behind them
+    extra = set(glyphs) - set(names) - blank - {".notdef"} - {n for n in glyphs if n.endswith(".alt")}
     failures += [f"{n}: not generated" for n in sorted(extra)]
     for name, (d, f, new_ref) in zip(todo, _run(jobs, workers, todo)):
         found[name] = (d, f)

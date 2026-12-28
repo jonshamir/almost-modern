@@ -143,6 +143,11 @@ def glyph_identity(cmchar: str) -> tuple[str, int | None]:
     return _NAME_OVERRIDES.get(u) or UV2AGL.get(u) or f"uni{u:04X}", u
 
 
+# Added to the glyph set: Knuth's fonts have no space (TeX sets glue). Empty
+# glyphs, the same at every location (tools/space/deviations.py, `space`).
+SPACES: dict[str, int] = {"space": 0x0020, "uni00A0": 0x00A0}
+
+
 def alternate_name(name: str) -> str:
     """The glyph name of `name`'s other branch, which has no code point."""
     return f"{name}.alt"

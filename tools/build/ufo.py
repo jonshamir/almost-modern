@@ -15,7 +15,13 @@ Outlines are in font units at UPM (tools.check.raster). For another `upm`
 scaled by upm / UPM.
 
 A glyph's other branch (a, 7) is written beside it as `<name>.alt`, with no
-code point.
+code point. The space and the no-break space (SPACES) are added, empty.
+
+Vertical metrics are plain TeX's strut on a 10 pt body, 8.5 pt above the
+baseline and 3.5 pt below (a 12 pt line, no line gap), the same at every
+location, for hhea, OS/2's typo values (USE_TYPO_METRICS set) and its win
+values. xHeight and capHeight are Knuth's x_height# and cap_height# at the
+UFO's location.
 """
 
 from __future__ import annotations
@@ -26,13 +32,20 @@ import numpy as np
 import ufoLib2
 from ufoLib2.objects import Contour, Point
 
-from tools.build.glyphs import alternate_name, glyph_identity
+from tools.build.glyphs import SPACES, alternate_name, glyph_identity
 from tools.check.raster import UPM
 from tools.geom import outline
 from tools.geom.outline import Outline
+from tools.space.axes import Location, params_at
 
 CLOSED = 1e-6  # units; how far apart consecutive cubics' ends may be
 AREA_NOISE = 1.0  # square units; below it the sign of a contour's area is noise
+
+# in units at UPM
+SPACE_ADVANCE = 500  # 1/4 em
+ASCENDER = 1700  # 8.5 pt at 10 pt
+DESCENDER = -700  # -3.5 pt
+USE_TYPO_METRICS = 7  # OS/2 fsSelection's bit
 
 
 def _contour(source: outline.Contour, hole: bool, identifier: str, scale: float) -> Contour:
@@ -75,17 +88,28 @@ def _write_glyph(
     ]
 
 
+def _set_vertical_metrics(info, scale: float) -> None:
+    up, down = round(ASCENDER * scale), round(DESCENDER * scale)
+    info.openTypeHheaAscender = info.openTypeOS2TypoAscender = up
+    info.openTypeHheaDescender = info.openTypeOS2TypoDescender = down
+    info.openTypeHheaLineGap = info.openTypeOS2TypoLineGap = 0
+    info.openTypeOS2WinAscent, info.openTypeOS2WinDescent = up, -down
+    info.openTypeOS2Selection = [USE_TYPO_METRICS]
+
+
 def write_ufo(
     font: str,
     outlines: list[Outline],
     path: Path,
     upm: int = UPM,
     alternates: dict[str, Outline] | None = None,
+    loc: Location | None = None,
 ) -> None:
     """Write the outlines, all of them, as the UFO at `path` (replacing it).
 
     `alternates` maps a glyph name ("a", "seven") to the outline of its other
-    branch, written as `<name>.alt` with no code point.
+    branch, written as `<name>.alt` with no code point. `loc`: the font's
+    location, for xHeight and capHeight (without it they are left unset).
 
     ValueError if two outlines share a glyph name.
     """
@@ -93,6 +117,15 @@ def write_ufo(
     ufo.info.unitsPerEm = upm
     ufo.info.familyName = "Almost Modern"
     ufo.info.styleName = font
+    _set_vertical_metrics(ufo.info, upm / UPM)
+    if loc is not None:
+        sharp = params_at(loc).values  # per em
+        ufo.info.xHeight = round(sharp["x_height#"] * upm)
+        ufo.info.capHeight = round(sharp["cap_height#"] * upm)
+    for name, code_point in SPACES.items():
+        glyph = ufo.newGlyph(name)
+        glyph.width = round(SPACE_ADVANCE * upm / UPM)
+        glyph.unicodes = [code_point]
     for o in outlines:
         name, code_point = glyph_identity(o.name)
         if name in ufo:

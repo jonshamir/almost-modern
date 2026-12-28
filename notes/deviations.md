@@ -16,6 +16,20 @@ The a and 7 switch rules (`sources/designspace/rules.json`, tools/space/branches
 | `bulb-cut` | Bulb cut: the ball is always cut where the link's edge meets it | Jon, 2026-12-26 | [y-bulb.png](evidence/phase2/decisions/y-bulb.png), [y-cut.png](evidence/phase2/decisions/y-cut.png), [y-patch.png](evidence/phase2/decisions/y-patch.png) | tools/space/overlay.py (bulb_lines, knuth_prelude) |
 | `bulb-nick` | Bulb nick: the lens between the ball and the link is filled | Jon, 2026-12-26 | [y-notch.png](evidence/phase2/decisions/y-notch.png), [y-fixes.png](evidence/phase2/decisions/y-fixes.png) | tools/space/overlay.py (bulb_lines, knuth_prelude) |
 
+## Additions
+
+What the font has and Knuth's fonts do not. No shape of his changes.
+
+### `space`: Space and no-break space
+
+**What is added.** `space` (U+0020) and `uni00A0` (U+00A0): no contours, an advance of 500 units at UPM 2000 (1/4 em) at every location.
+
+**Why.** Knuth's fonts have no space glyph (TeX sets the space between words as glue). His `space#` (font_normal_space, `6u#+2letter_fit#`, roman.mf:33) would be about 667 units at 10 pt; the tighter 1/4 em was chosen.
+
+**Decided.** Jon, 2026-12-28
+
+**Code.** tools/build/glyphs.py (SPACES); tools/build/ufo.py (SPACE_ADVANCE, write_ufo)
+
 ## How the effects are measured
 
 Each measured deviation is applied alone to Knuth's design (pixel constants at zero, every other deviation left out: `chars_at(loc, omit=...)`) and compared with Knuth's design; the last section compares the whole shipped design. Locations: the 21 anchors, the box's corners (wght 300/800 × wdth 90/125 × opsz 5/24, slnt 0), slnt −12 at the default, and one witness, wght 700 wdth 100 opsz 6, where Knuth's y loses its cut. Outlines come from the engine (build_outline) and are rasterised (up to 8 px per unit) on a window 40 units around the paint items that differ. *Added* and *removed* are ink areas in font units² (UPM 2000); the boundary distance is the Hausdorff distance between the two outlines' boundaries. A (glyph, location) pair is listed when its ink changes by at least 0.5 u² or Knuth's own pieces change their knot counts; bulb-nick's extra piece, painted at every location, is not counted by itself. Every comparison runs in a pool of worker processes, and outlines are built only for glyphs whose logged paint differs.
