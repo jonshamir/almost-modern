@@ -5,6 +5,7 @@
 writes error-map.png, specimen-grid.png, masters.png, size.md and upm.md to
 DIR (notes/evidence/phase2/). SPEC is a pickled placement, or
 `module:function` returning one (run it only when that function is cheap).
+Loading either runs code: trusted files only.
 Without it the placement is a stand-in: the font with masters at cmr10 and
 cmb10, measured at stand_in_points(), and every output says so.
 
@@ -163,14 +164,18 @@ def error_map(placement, path: Path, note: str = "") -> None:
     plt.close(fig)
 
 
+def master_rows(masters: list[tuple[Location, str]]) -> list[str]:
+    """The master list's lines: number, location, reason, at most 80 wide (cut
+    at the end only, so the columns stay)."""
+    rows = [f"{n:2d}  {location_text(loc)}  ({why})" for n, (loc, why) in enumerate(masters, 1)]
+    return [r if len(r) <= 80 else r[:75] + " ...)" for r in rows]
+
+
 def master_figure(placement, path: Path, note: str = "") -> None:
     """Where the masters are (wght x opsz, wdth x slnt), over the anchors,
     numbered, with the list of locations and reasons."""
     masters = placement.masters
-    rows = [
-        textwrap.shorten(f"{n:2d}  {location_text(loc)}  ({why})", 80, placeholder=" ...)")
-        for n, (loc, why) in enumerate(masters, 1)
-    ]
+    rows = master_rows(masters)
     fig = plt.figure(figsize=(11, 4.6 + 0.19 * len(rows)), layout="constrained")
     grid = fig.add_gridspec(2, 2, height_ratios=[4, 0.19 * len(rows) + 0.3])
     panels = [("wght", "opsz"), ("wdth", "slnt")]
@@ -305,7 +310,8 @@ def stand_in(out: Path) -> StandInPlacement:
 
 
 def load_placement(spec: str):
-    """A pickled placement, or `module:function`'s result."""
+    """A pickled placement, or `module:function`'s result. Both run code: give
+    it trusted files and modules only."""
     if Path(spec).is_file():
         return pickle.loads(Path(spec).read_bytes())
     module, sep, name = spec.partition(":")
@@ -316,7 +322,8 @@ def load_placement(spec: str):
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--placement", help="a pickle file or module:function (default: the stand-in)")
+    ap.add_argument("--placement", help="a pickle file or module:function; both run code, so trusted files only "
+                    "(default: the stand-in)")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)

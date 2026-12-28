@@ -11,18 +11,30 @@ The UPM 1000 build is a measurement only: the same outlines scaled by 0.5
 (tools.build.ufo.write_ufo). Besides bytes, its cost is measured at every
 master: each glyph of the instance, scaled back to 2000 units, against the
 logged MetaPost paint generated directly there (measure.interior_distance).
+
+1000 is built twice: as tools.build.variable would build it, and with its
+cubic-to-quadratic tolerance halved to match 2000's fraction of the em. The
+tolerance is variable.CUBIC_ERROR_UNITS, which compile_designspace reads when
+it runs, so it is overridden for that build alone.
 """
 
 from __future__ import annotations
 
 import tempfile
 from pathlib import Path
+from unittest import mock
 
+from tools.build import variable
 from tools.build.glyphs import glyph_identity
-from tools.build.variable import BuildReport, build_variable, location_text
+from tools.build.variable import (
+    CUBIC_ERROR_UNITS,
+    BuildReport,
+    build_variable,
+    location_text,
+)
 from tools.check.compare import TIGHT_UNITS
 from tools.check.raster import UPM
-from tools.space.axes import Location
+from tools.space.axes import ANCHORS, Location
 from tools.space.branches import forced_for
 from tools.space.generate import chars_at
 from tools.space.masters import Master, font_plan
@@ -30,7 +42,9 @@ from tools.space.measure import InstanceOutline, instance, interior_distance
 from tools.space.pool import run_parallel
 
 BUDGET_PER_GLYPH = 2500  # bytes of WOFF2 per glyph, the four-axis roman
-UPMS = (UPM, 1000)
+# (upm, conversion tolerance in its own units): the baseline, the plain 1000
+# build, and 1000 with the baseline's tolerance as a fraction of the em
+BUILDS = ((UPM, CUBIC_ERROR_UNITS), (1000, CUBIC_ERROR_UNITS), (1000, CUBIC_ERROR_UNITS * 1000 / UPM))
 
 
 def size_report(rep: BuildReport) -> dict[str, float]:
@@ -73,9 +87,16 @@ def size_markdown(rep: BuildReport, note: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _column(r: dict) -> str:
+    fine = f", conversion {r['error']:g}" if r["error"] != CUBIC_ERROR_UNITS else ""
+    return f"UPM {r['upm']}{fine}"
+
+
 def upm_markdown(rows: list[dict]) -> str:
-    """The table from one dict per build, the baseline first; keys beyond
-    `upm` are the measures, in the order of ROWS."""
+    """The table from one dict per build, the baseline first, and what the
+    columns do and do not compare. `error` is a build's cubic-to-quadratic
+    tolerance in units of its own UPM; the other keys beyond `upm` are the
+    measures, in the order of ROWS."""
     ROWS = [
         ("glyf", "glyf (bytes)", "d"),
         ("gvar", "gvar (bytes)", "d"),
@@ -87,16 +108,42 @@ def upm_markdown(rows: list[dict]) -> str:
         ("mean", "mean distance (2000 units)", ".2f"),
         ("over", f"glyph comparisons over {TIGHT_UNITS:g} units", "d"),
     ]
+    base, others = rows[0], rows[1:]
+    changes = ["change" if len(others) == 1 else f"change, {_column(r)}" for r in others]
     lines = [
-        "| measure | " + " | ".join(f"UPM {r['upm']}" for r in rows) + " | change |",
-        "|---|" + "---:|" * (len(rows) + 1),
+        "| measure | " + " | ".join([*map(_column, rows), *changes]) + " |",
+        "|---|" + "---:|" * (len(rows) + len(others)),
     ]
     for key, label, fmt in ROWS:
-        if key not in rows[0]:
+        if key not in base:
             continue
-        a, b = rows[0][key], rows[-1][key]
-        change = f"{100 * (b - a) / a:+.1f}%" if fmt != "s" and a else "-"
-        lines.append(f"| {label} | " + " | ".join(format(r[key], fmt) for r in rows) + f" | {change} |")
+        cells = [format(r[key], fmt) for r in rows]
+        cells += [
+            f"{100 * (r[key] - base[key]) / base[key]:+.1f}%" if fmt != "s" and base[key] else "-"
+            for r in others
+        ]
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+
+    lines += [
+        "",
+        f"Each build may convert cubics to quadratics within {CUBIC_ERROR_UNITS:g} unit of its "
+        "own UPM (tools/build/variable.py). At UPM 1000 that is 2 units of UPM 2000, so the "
+        f"plain UPM 1000 column against UPM {base['upm']} mixes the coarser grid with a looser "
+        "conversion.",
+    ]
+    if any(r["error"] != CUBIC_ERROR_UNITS for r in others):
+        lines[-1] += (
+            " The column with conversion 0.5 holds the tolerance at the same fraction of the em "
+            f"as UPM {base['upm']}: against the baseline it shows the grid alone, and against "
+            "the plain UPM 1000 column the conversion alone."
+        )
+    if base.get("second") is not None and base["worst"] > 2 * base["second"]:
+        lines += [
+            "",
+            f"The change in the worst row comes from one outlier, {base['worst_at']} "
+            f"{base['worst_glyph']} at UPM {base['upm']} ({base['worst']:.2f} units; the next "
+            f"worst glyph there is at {base['second']:.2f}). Read the mean and the count instead.",
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -116,39 +163,47 @@ def _distances(ttf: Path, loc: Location, upm: int) -> dict[str, float]:
 
 
 def upm_comparison(masters: list[Master], workers: int | None = None, note: str = "") -> str:
-    """Build `masters` (masters[0] at DEFAULT) at UPM 2000 and 1000 and report
+    """Build `masters` (masters[0] at DEFAULT) as each of BUILDS and report
     the sizes and the distance to direct generation at the masters."""
     plans = font_plan(masters, workers)
     rows = []
     with tempfile.TemporaryDirectory(prefix="upm-") as tmp:
-        for upm in UPMS:
-            rep = build_variable(masters, Path(tmp) / str(upm), upm=upm, plans=plans, workers=workers)
+        for i, (upm, error) in enumerate(BUILDS):
+            with mock.patch.object(variable, "CUBIC_ERROR_UNITS", error):
+                rep = build_variable(masters, Path(tmp) / str(i), upm=upm, plans=plans, workers=workers)
             results = run_parallel(
                 [(_distances, (rep.ttf, m.loc, upm), {}) for m in masters], workers, quiet=True
             )
             bad = [r.error for r in results if not r.ok]
             if bad:
                 raise RuntimeError(bad[0])
-            named = [(v, n) for r in results for n, v in r.value.items()]
-            d = [v for v, _ in named]
+            named = sorted(
+                ((v, n, m.loc) for m, r in zip(masters, results) for n, v in r.value.items()),
+                key=lambda t: -t[0],
+            )
+            d = [t[0] for t in named]
+            worst_loc = named[0][2]
             rows.append({
                 "upm": upm,
+                "error": error,
                 "glyf": rep.glyf,
                 "gvar": rep.gvar,
                 "ttf": rep.ttf.stat().st_size,
                 "woff2": rep.woff2_bytes,
                 "per_glyph": rep.woff2_bytes / rep.glyphs,
-                "worst": max(d),
-                "worst_glyph": max(named)[1],
+                "worst": d[0],
+                "worst_glyph": named[0][1],
+                "worst_at": next((a for a, at in ANCHORS.items() if at == worst_loc), location_text(worst_loc)),
+                "second": d[1] if len(d) > 1 else None,
                 "mean": sum(d) / len(d),
                 "over": sum(v > TIGHT_UNITS for v in d),
             })
     return "\n".join([
-        f"# UPM {UPMS[0]} against {UPMS[1]}" + (f": {note}" if note else ""),
+        f"# UPM {UPM} against 1000" + (f": {note}" if note else ""),
         "",
         "Generated by `python -m tools.space.figures` (tools/build/size_report.py).",
         "",
-        f"The same {len(masters)} masters built twice; at 1000 the outlines are scaled by 0.5. "
+        f"The same {len(masters)} masters built at each; at 1000 the outlines are scaled by 0.5. "
         "Distances are boundary distances between each instance at a master and the "
         "MetaPost paint generated there, in units of UPM 2000 at both sizes "
         f"({len(d)} glyph comparisons each). Masters: "

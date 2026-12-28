@@ -1,6 +1,7 @@
 """The size report and UPM comparison (tools/build/size_report.py) and the
 designspace figures (tools/space/figures.py)."""
 
+import pickle
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,9 @@ from tools.space.axes import ANCHORS, DEFAULT, Location
 from tools.space.figures import (
     error_map,
     grid_rows,
+    load_placement,
     master_figure,
+    master_rows,
     panel_keys,
     specimen_grid,
     stand_in_points,
@@ -67,14 +70,67 @@ def test_size_markdown_names_the_font():
     assert "400" in text and "2500" in text
 
 
-def test_upm_markdown_gives_the_saving():
-    rows = [
-        {"upm": 2000, "woff2": 1000, "per_glyph": 10.0, "worst_glyph": "Sigma"},
-        {"upm": 1000, "woff2": 900, "per_glyph": 9.0, "worst_glyph": "m"},
+def upm_rows() -> list[dict]:
+    def row(upm, error, woff2, worst, glyph, second):
+        return {
+            "upm": upm, "error": error, "woff2": woff2, "per_glyph": woff2 / 100,
+            "worst": worst, "worst_glyph": glyph, "worst_at": "cmr10", "second": second,
+        }
+
+    return [
+        row(2000, 1.0, 1000, 14.9, "Sigma", 2.5),
+        row(1000, 1.0, 900, 5.0, "B", 4.9),
+        row(1000, 0.5, 950, 4.0, "m", 3.9),
     ]
-    text = upm_markdown(rows)
+
+
+def test_upm_markdown_gives_the_saving():
+    text = upm_markdown(upm_rows()[:2])
     assert "| woff2" in text and "-10.0%" in text
-    assert "| Sigma | m | - |" in text
+    assert "| Sigma | B | - |" in text
+
+
+def test_upm_markdown_states_the_conversion_tolerance():
+    two = upm_markdown(upm_rows()[:2])
+    assert "1 unit of its own UPM" in two
+    assert "2 units of UPM 2000" in two
+    three = upm_markdown(upm_rows())
+    header = three.splitlines()[0]
+    assert "UPM 1000, conversion 0.5" in header
+    assert header.count("change") == 2
+    assert "-10.0%" in three and "-5.0%" in three
+
+
+def test_upm_markdown_names_the_outlier_behind_the_worst_row():
+    text = upm_markdown(upm_rows())
+    assert "one outlier, cmr10 Sigma" in text
+    rows = upm_rows()
+    rows[0]["second"] = 14.0
+    assert "outlier" not in upm_markdown(rows)
+
+
+def test_master_rows_stay_aligned():
+    rows = master_rows([(DEFAULT, "a"), (ANCHORS["cmb10"], "long reason " * 20)] * 6)
+    assert rows[0].startswith(" 1  wght=400")
+    assert rows[9].startswith("10  wght=700")
+    assert max(map(len, rows)) <= 80 and rows[1].endswith(" ...)")
+
+
+@dataclass
+class Pickled:  # module-level, so that pickle can name it
+    masters: list
+    results: list
+
+
+def test_load_placement_reads_a_pickle(tmp_path):
+    p = Pickled([(DEFAULT, "default")], [PointResult(DEFAULT, "cmr10", 0.5, "a", [])])
+    (tmp_path / "p.pkl").write_bytes(pickle.dumps(p))
+    assert load_placement(str(tmp_path / "p.pkl")) == p
+
+
+def test_load_placement_rejects_what_is_neither(tmp_path):
+    with pytest.raises(SystemExit):
+        load_placement(str(tmp_path / "missing.pkl"))
 
 
 def test_panels_cover_the_axis_ends_and_the_masters_planes():
