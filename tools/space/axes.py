@@ -22,10 +22,11 @@ drop is `min(oo, serif_drop)` (d, u, and the i of fi and ffi) skip their erase
 anchor. `omit={OVERSHOOT_FLOOR}` leaves it out.
 
 A third: the apex floor. `apex_o#` is held at least APEX_FLOOR_UNITS (0) at
-every location. It extrapolates below 0 from wght about 700 at opsz 24, where
-the A's apex falls below the cap height and the V's point stops above the
-baseline; the floor puts both on their lines. `apex_o#` is >= 0 at every
-anchor. `omit={APEX_FLOOR}` leaves it out.
+every location. It extrapolates below 0 (`apex_zero_wght`) from about wght 660
+at opsz 24 and 753 at opsz 20; never at opsz 17.28 or below. There the A's apex
+falls below the cap height and the V's point stops above the baseline; the floor
+puts both on their lines. `apex_o#` is >= 0 at every anchor.
+`omit={APEX_FLOOR}` leaves it out.
 """
 
 from __future__ import annotations
@@ -149,3 +150,16 @@ def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
     # booleans are the same in every font of the family
     values = {k: numbers.get(k, v) for k, v in _template().values.items()}
     return Params(values, loc.opsz)
+
+
+def apex_zero_wght(opsz: float) -> float | None:
+    """The wght past which Knuth's `apex_o#` (no floor) is negative at `opsz`;
+    None if it is not negative anywhere on the wght axis."""
+    # linear in wght (params_at), the same at every wdth and slnt
+    a, b = (
+        params_at(Location(w, 100, opsz, 0), PARAM_DEVIATIONS).values["apex_o#"] for w in (400, 700)
+    )
+    if a <= b:
+        return None
+    wght = 400 + 300 * a / (a - b)
+    return wght if wght < AXES["wght"][1] else None

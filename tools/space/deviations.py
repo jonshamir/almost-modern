@@ -56,6 +56,7 @@ from tools.space.axes import (
     PARAM_DEVIATIONS,
     SLNT_SL,
     Location,
+    apex_zero_wght,
     params_at,
 )
 from tools.space.generate import DEVIATIONS, GenerationError, cache_key, chars_at
@@ -162,8 +163,9 @@ REGISTER: list[Deviation] = [
         "are Delta and Lambda (greeku.mf:30, 75), the ring accent (accent.mf:92), 4 "
         "(romand.mf:124), A, V and W (romanu.mf:19, 575, 605) and v and w "
         "(romanl.mf:645, 675).",
-        "Knuth's `apex_o#` extrapolates below 0 at the heavy, large corner (wght "
-        "from about 700 at opsz 24). There the A's apex falls below the cap height "
+        "Knuth's `apex_o#` extrapolates below 0 at the heavy, large corner (from "
+        f"about wght {apex_zero_wght(24):.0f} at opsz 24 and {apex_zero_wght(20):.0f} at "
+        "opsz 20; never at opsz 17.28 or below). There the A's apex falls below the cap height "
         "(-4.7 units at wght 700, -16.2 units at wght 800) and the V's point stops "
         "above the baseline (3.1 and 10.8 units). The floor puts both exactly on "
         "their lines. It changes nothing at opsz 10, and nothing at the anchors, "

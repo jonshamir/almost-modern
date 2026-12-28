@@ -7,7 +7,7 @@ from tools.check.make_reference import ROOT
 from tools.geom.outline import Contour, Element, Outline, Piece
 from tools.mfrun.spy import Char, Item
 from tools.space import deviations as dv
-from tools.space.axes import ANCHORS
+from tools.space.axes import ANCHORS, apex_zero_wght
 from tools.space.generate import DEVIATIONS
 
 
@@ -29,6 +29,8 @@ def test_register_entries():
     apex = next(d for d in dv.REGISTER if d.id == "apex-floor")
     assert "max(value, 0 units)" in apex.change and "Jon, 2026-12-28" in apex.decided
     assert "-4.7 units" in apex.reason and "-16.2 units" in apex.reason
+    assert (f"from about wght {apex_zero_wght(24):.0f} at opsz 24 and "
+            f"{apex_zero_wght(20):.0f} at opsz 20; never at opsz 17.28 or below") in apex.reason
     assert f"{dv.DECISIONS}/review-apex-weights.png" in apex.evidence
     assert "notes/evidence/phase2/deviations/apex-floor-probe.md" in apex.evidence
     assert "cmbase.mf:71, 83" in o_floor.reason

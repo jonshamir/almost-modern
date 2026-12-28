@@ -187,7 +187,7 @@ def test_a_floor_left_out_of_the_shipped_set_is_not_applied(monkeypatch):
 
 # --- the apex floor (a deviation: tools/space/deviations.py) ---
 
-from tools.space.axes import APEX_FLOOR, APEX_FLOOR_UNITS  # noqa: E402
+from tools.space.axes import APEX_FLOOR, APEX_FLOOR_UNITS, apex_zero_wght  # noqa: E402
 
 NO_APEX_FLOOR = frozenset({APEX_FLOOR})
 
@@ -219,3 +219,26 @@ def test_apex_floor_changes_nothing_at_opsz_10_and_is_continuous():
         loc = Location(w, 100, 24, 0)
         raw = params_at(loc, NO_APEX_FLOOR).values["apex_o#"]
         assert params_at(loc).values["apex_o#"] == max(raw, APEX_FLOOR_UNITS / UPM)
+
+
+def test_apex_zero_wght_is_where_knuths_apex_o_turns_negative():
+    def raw(wght, s):
+        return params_at(Location(wght, 100, s, 0), NO_APEX_FLOOR).values["apex_o#"]
+
+    for s in (17.28, 18, 19, 20, 21, 22, 23, 24):
+        w = apex_zero_wght(s)
+        if w is None:
+            assert raw(AXES["wght"][1], s) >= 0, s
+        else:
+            assert raw(w - 0.5, s) > 0 > raw(w + 0.5, s), s
+    # nowhere at or below Knuth's largest size
+    assert all(apex_zero_wght(s / 4) is None for s in range(20, 70))
+    assert apex_zero_wght(17.28) is None
+
+
+def test_the_docstring_states_the_apex_boundary():
+    from tools.space import axes
+
+    text = " ".join(axes.__doc__.split())
+    assert (f"from about wght {apex_zero_wght(24):.0f} at opsz 24 and "
+            f"{apex_zero_wght(20):.0f} at opsz 20; never at opsz 17.28 or below") in text
