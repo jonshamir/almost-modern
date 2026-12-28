@@ -233,3 +233,29 @@ def test_repair_reaches_the_ends_of_long_edges():
     for c, qc in zip(CROTCH, q):
         for (fx, fy), (x, y) in zip(c, qc):
             assert x in (math.floor(fx), math.ceil(fx)) and y in (math.floor(fy), math.ceil(fy))
+
+
+def sigma_1000():
+    """The Sigma at UPM 1000 (halved, shifted 0.27 units), after cu2qu at
+    the same error in 2000-unit terms: rounded to UPM 1000's integers, its
+    cusp pierces the ink (four specks; cmb10's at Task 13's UPM 1000 build
+    measured 28.66 units, its stroke's half width)."""
+    font = font_with("Sigma", [(x / 2 + 0.27, y / 2, t) for x, y, t in SIGMA])
+    ref = glyph_polygons(font["Sigma"])
+    fonts_to_quadratic([font], max_err=CU2QU / 2, reverse_direction=True, remember_curve_type=False)
+    floats, on = _contours(font["Sigma"])
+    return ref, floats, on
+
+
+def test_defects_and_repair_follow_the_upm():
+    """Pixels and distances are the check's, in 2000-unit terms: at UPM 1000
+    a font unit is two of them, twice the pixels (with UPM 2000's, cmb10's
+    speck was a quarter of a pixel and went unseen)."""
+    ref, floats, on = sigma_1000()
+    assert _count(defects(ref, _polys(plain(floats), on), upm=1000)) > _count(
+        defects(ref, _polys(plain(floats), on))
+    )
+    assert _count(defects(ref, _polys(plain(floats), on), upm=1000)) > 0
+    q, left = quantize_glyph(ref, floats, on, upm=1000)
+    assert left == 0
+    assert _count(defects(ref, _polys(q, on), upm=1000)) == 0

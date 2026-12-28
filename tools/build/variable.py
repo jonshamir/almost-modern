@@ -258,7 +258,8 @@ def compile_designspace(
     path: Path, ttf: Path, woff2: Path, upm: int = UPM, workers: int | None = None
 ) -> tuple[float, dict]:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
-    `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS),
+    `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
+    font units, at the UFOs' units per em, else `upm`),
     with fixed timestamps and the overlap flags. Returns the seconds that
     took and quantize_masters' report (defects left, by master and glyph;
     a UserWarning names them)."""
@@ -269,8 +270,9 @@ def compile_designspace(
         s.font = ufoLib2.Font.open(s.path)
         s.font.info.openTypeHeadCreated = head_created()
     start = time.perf_counter()
+    fonts = [s.font for s in doc.sources]
     left = quantize_masters(
-        [s.font for s in doc.sources], CUBIC_ERROR_UNITS, workers, master_model(doc)
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm)
     )
     if left:
         warnings.warn(
@@ -295,6 +297,12 @@ def compile_designspace(
     return seconds, left
 
 
+def _upm(fonts, default: int) -> int:
+    """The masters' units per em (their UFOs'), else `default`: quantize's
+    pixels and distances follow it."""
+    return int(fonts[0].info.unitsPerEm or default)
+
+
 def master_deviations(ttf: Path, designspace: Path, workers: int | None = None) -> dict[tuple[str, str], float]:
     """At each master's location, how far the font's instance (fontTools'
     instancer, coordinates unrounded) lies from that master's quantized
@@ -307,7 +315,7 @@ def master_deviations(ttf: Path, designspace: Path, workers: int | None = None) 
 
     doc = DesignSpaceDocument.fromfile(designspace)
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
-    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, master_model(doc))
+    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM))
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
     for src, font in zip(doc.sources, fonts):

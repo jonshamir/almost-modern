@@ -55,6 +55,8 @@ from tools.check.raster import FLATTEN_STEPS, winding
 from tools.geom.bezier import flatten
 
 QUANT_UNITS = 1.5  # how far the rounded outline's edges may lie from the engine's
+UPM = 2000  # the units of QUANT_UNITS, RESOLUTIONS, WINDOW and REACH (the check's); a
+# font at another UPM scales them (upm=)
 # pixels per unit at which defects() compares: the tight check's and the
 # loose check's (one pixel per unit, as METAFONT's at 2000 px/em, whose pixel
 # centres an integer edge never passes through: a sliver under a unit thick
@@ -125,10 +127,16 @@ def _pixels(window, res: float) -> tuple[int, int, int, int]:
 
 
 def defects(
-    ref: list[np.ndarray], polys: list[np.ndarray], window=None, limit: float = QUANT_UNITS
+    ref: list[np.ndarray],
+    polys: list[np.ndarray],
+    window=None,
+    limit: float = QUANT_UNITS,
+    upm: int = UPM,
 ) -> list[tuple[float, np.ndarray, tuple[int, int, int, int]]]:
-    """Per resolution of RESOLUTIONS, (res, mask, box), on `window` (units;
-    default one that holds both outlines), the ink by nonzero winding:
+    """Per resolution of RESOLUTIONS, (res, mask, box), on `window` (font
+    units; default one that holds both outlines), the ink by nonzero
+    winding, `res` in pixels per font unit, `limit` in UPM's units (2000 to
+    the em, as the check):
 
     - at TIGHT_RES, the tight check's own distance: the boundary pixels of
       either outline farther than `limit` units from the other's (compare's
@@ -139,12 +147,13 @@ def defects(
     if window is None:
         window = _window(ref + polys)
     out = []
-    for res in RESOLUTIONS:
+    for check_res in RESOLUTIONS:
+        res = check_res * UPM / upm
         box = _pixels(window, res)
         a = winding(ref, res, box) != 0
         b = winding(polys, res, box) != 0
-        far = limit * res
-        if res == TIGHT_RES:
+        far = limit * check_res
+        if check_res == TIGHT_RES:
             ea, eb = _boundary(a), _boundary(b)
             mask = (ea & (distance_transform_edt(~eb) > far)) | (
                 eb & (distance_transform_edt(~ea) > far)
@@ -232,17 +241,19 @@ def repair(
     q: Contours,
     limit: float = QUANT_UNITS,
     base: Contours | None = None,
+    upm: int = UPM,
 ) -> tuple[Contours, int]:
     """`q` (the rounded `floats`) with points near each defect moved to other
     neighbours of their float places, greedily, while that lowers the defect
     pixels in a window about it; each defect (by its centre) is worked on
     once. A point's neighbours are the integers either side in x and y, or,
     with `base`, its base point plus those integers. Returns the contours
-    and the number of defect pixels left."""
+    and the number of defect pixels left. `upm`: the font's (defects())."""
+    k = upm / UPM  # font units per check unit
     if base is None:
         base = [[(0, 0)] * len(c) for c in floats]
     q = [list(c) for c in q]
-    found = defects(ref, _polys(q, on), limit=limit)
+    found = defects(ref, _polys(q, on), limit=limit, upm=upm)
     tried: set = set()
     while True:
         todo = [s for s in _spots(found) if tuple(np.round(s.mean(axis=0)).astype(int)) not in tried]
@@ -250,17 +261,17 @@ def repair(
             break
         spot = todo[0]
         tried.add(tuple(np.round(spot.mean(axis=0)).astype(int)))
-        lo, hi = spot.min(axis=0) - WINDOW, spot.max(axis=0) + WINDOW
+        lo, hi = spot.min(axis=0) - WINDOW * k, spot.max(axis=0) + WINDOW * k
         window = (float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1]))
 
         def score(cs: Contours) -> int:
-            return _count(defects(ref, _polys(cs, on), window, limit))
+            return _count(defects(ref, _polys(cs, on), window, limit, upm))
 
         near = sorted(
             (d, ci, pi)
             for ci, pts in enumerate(floats)
             for pi, d in enumerate(_reach(spot, pts))
-            if d <= REACH
+            if d <= REACH * k
         )
         best = score(q)
         for _ in range(PASSES):
@@ -279,12 +290,16 @@ def repair(
                     break
             if best == 0 or not improved:
                 break
-        found = defects(ref, _polys(q, on), limit=limit)
+        found = defects(ref, _polys(q, on), limit=limit, upm=upm)
     return q, _count(found)
 
 
 def quantize_glyph(
-    ref: list[np.ndarray], floats: Contours, on: list[list[bool]], base: Contours | None = None
+    ref: list[np.ndarray],
+    floats: Contours,
+    on: list[list[bool]],
+    base: Contours | None = None,
+    upm: int = UPM,
 ) -> tuple[Contours, int]:
     """A glyph's quadratic contours rounded (otRound; with `base`, the base
     point plus the rounded difference), then repaired against `ref` (the
@@ -298,14 +313,18 @@ def quantize_glyph(
         ]
     if not ref:
         return q, 0
-    return repair(ref, floats, on, q, base=base)
+    return repair(ref, floats, on, q, base=base, upm=upm)
 
 
 Model = tuple[list[int], list[dict[int, float]]]
 
 
 def quantize_across(
-    refs: list[list[np.ndarray]], floats: list[Contours], on: list[list[bool]], model: Model
+    refs: list[list[np.ndarray]],
+    floats: list[Contours],
+    on: list[list[bool]],
+    model: Model,
+    upm: int = UPM,
 ) -> tuple[list[Contours], list[int]]:
     """One glyph in every master, in the order of the variation model
     (master_model): where the earlier masters' whole deltas, weighted, give
@@ -326,7 +345,7 @@ def quantize_across(
         if not whole:
             it = iter(base_flat.tolist())
             base = [[tuple(next(it)) for _ in c] for c in floats[i]]
-        q, left[i] = quantize_glyph(refs[i], floats[i], on, base)
+        q, left[i] = quantize_glyph(refs[i], floats[i], on, base, upm)
         q_flat = np.array([p for c in q for p in c], dtype=float).reshape(-1, 2)
         deltas.append(q_flat - base_flat)
         out[i] = q
@@ -341,7 +360,11 @@ def _contours(glyph) -> tuple[Contours, list[list[bool]]]:
 
 
 def quantize_masters(
-    fonts, max_err: float, workers: int | None = None, model: Model | None = None
+    fonts,
+    max_err: float,
+    workers: int | None = None,
+    model: Model | None = None,
+    upm: int = UPM,
 ) -> dict[tuple[int, str], int]:
     """The masters' glyphs (ufoLib2 fonts, cubic) converted to quadratic
     together, within `max_err` font units, in TrueType's direction, and
@@ -361,7 +384,7 @@ def quantize_masters(
     jobs = []
     for name in names:
         floats, on = zip(*(_contours(font[name]) for font in fonts))
-        jobs.append((quantize_across, ([r[name] for r in refs], list(floats), on[0], model), {}))
+        jobs.append((quantize_across, ([r[name] for r in refs], list(floats), on[0], model, upm), {}))
     if workers == 1:
         results = [fn(*args, **kwargs) for fn, args, kwargs in jobs]
     else:
