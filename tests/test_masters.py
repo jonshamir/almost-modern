@@ -199,3 +199,30 @@ def test_master_outlines_cache(phase1_masters, phase1_plans, tmp_path, monkeypat
         assert [compat_signature(o) for o in got] == [compat_signature(o) for o in plain]
         assert [[p.tolist() for p in o.polygons()] for o in got] == [[p.tolist() for p in o.polygons()] for o in plain]
         assert set(alts) == set(plain_alts)
+
+
+def test_engine_code_follows_the_imports():
+    """Every tools.* module the engine and planner import, at any depth, is
+    in the digest that keys plans and outlines; adding an import keys it."""
+    from tools.space.masters import ENGINE_CODE, ROOT, module_file, tools_imports
+    from tools.space.measure import MEASURE_CODE
+
+    for code in (ENGINE_CODE, MEASURE_CODE):
+        keyed = set(code)
+        for path in code:
+            if path.name == "measure.py":  # keyed itself; its imports are not the checks'
+                continue
+            for name in tools_imports(path):
+                f = module_file(name)
+                assert f is None or f in keyed, f"{path.name} imports {name}, not keyed"
+    names = {p.relative_to(ROOT).as_posix() for p in ENGINE_CODE}
+    assert {"tools/check/raster.py", "tools/check/point_budget.py", "tools/space/masters.py",
+            "tools/geom/plan.py", "tools/geom/engine.py", "tools/mfrun/spy.py"} <= names
+
+
+def test_tools_imports_sees_lazy_and_from_imports(tmp_path):
+    from tools.space.masters import tools_imports
+
+    f = tmp_path / "m.py"
+    f.write_text("import os\nfrom tools.geom import plan\n\ndef g():\n    from tools.check.raster import UPM\n")
+    assert tools_imports(f) == {"tools.geom", "tools.geom.plan", "tools.check.raster"}

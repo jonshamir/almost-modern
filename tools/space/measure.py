@@ -82,7 +82,7 @@ from tools.mfrun.spy import Char
 from tools.space.axes import ANCHORS, Location, params_at
 from tools.space.branches import forced_for
 from tools.space.generate import CACHE, cache_key, chars_at, reference_at
-from tools.space.masters import write_atomic
+from tools.space.masters import code_closure, write_atomic
 from tools.space.pool import default_workers, run_parallel
 
 INTERP_UNITS = 20.0  # font units at UPM 2000, away from the anchors
@@ -430,14 +430,9 @@ def _run(jobs: list, workers: int | None, names: list[str]) -> list[tuple]:
 
 MEASURE_CACHE = CACHE / "measure"
 # the code a cached comparison depends on (besides generate's, in its keys)
-MEASURE_CODE = [
-    Path(__file__).resolve(),
-    ROOT / "tools" / "check" / "compare.py",
-    ROOT / "tools" / "check" / "raster.py",
-    ROOT / "tools" / "check" / "gf.py",
-    ROOT / "tools" / "mfrun" / "analysis.py",
-    ROOT / "tools" / "build" / "glyphs.py",
-]
+# the checks with everything they import, and this module
+MEASURE_MODULES = ["tools.check.compare", "tools.build.glyphs"]
+MEASURE_CODE = sorted({*code_closure(MEASURE_MODULES), Path(__file__).resolve()})
 
 
 @cache

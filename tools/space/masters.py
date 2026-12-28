@@ -152,11 +152,57 @@ def font_plan(masters: list[Master], workers: int | None = None) -> dict[str, Gl
 # --- digests and the outline cache ----------------------------------------
 
 ROOT = Path(__file__).resolve().parents[2]
-# the code an outline or a plan depends on, besides its Char
-ENGINE_CODE = sorted((ROOT / "tools" / "geom").glob("*.py")) + [
-    ROOT / "tools" / "mfrun" / "analysis.py",
-    ROOT / "tools" / "mfrun" / "spy.py",
-]
+
+
+def module_file(name: str) -> Path | None:
+    """The file of a `tools.*` module (a package's __init__.py), or None."""
+    base = ROOT.joinpath(*name.split("."))
+    for path in (base.with_suffix(".py"), base / "__init__.py"):
+        if path.is_file():
+            return path
+    return None
+
+
+def tools_imports(path: Path) -> set[str]:
+    """The `tools.*` modules a file imports, anywhere in it (also inside
+    functions); `from tools.x import y` counts tools.x, and tools.x.y if
+    that is a module."""
+    import ast
+
+    out: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(), str(path))):
+        if isinstance(node, ast.Import):
+            out.update(a.name for a in node.names if a.name.split(".")[0] == "tools")
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module.split(".")[0] == "tools":
+                out.add(node.module)
+                out.update(
+                    f"{node.module}.{a.name}" for a in node.names if module_file(f"{node.module}.{a.name}")
+                )
+    return out
+
+
+def code_closure(modules: list[str]) -> list[Path]:
+    """The files of `modules` and of every tools.* module they import, and so
+    on, sorted: the code a computation that runs them depends on."""
+    seen: dict[str, Path] = {}
+    todo = list(modules)
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        path = module_file(name)
+        if path is None:
+            continue
+        seen[name] = path
+        todo.extend(tools_imports(path))
+    return sorted(set(seen.values()))
+
+
+# the code an outline or a plan depends on, besides its Char: the engine, the
+# planner and this module (_plan_job), with everything they import
+ENGINE_MODULES = ["tools.geom.engine", "tools.geom.plan", "tools.space.masters"]
+ENGINE_CODE = code_closure(ENGINE_MODULES)
 
 
 @memo
