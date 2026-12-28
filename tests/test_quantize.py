@@ -1,0 +1,169 @@
+"""Quadratic, integer master outlines (tools/build/quantize.py)."""
+
+import math
+
+import numpy as np
+import pytest
+import ufoLib2
+from fontTools.cu2qu.ufo import fonts_to_quadratic
+from fontTools.misc.roundTools import otRound
+from fontTools.pens.areaPen import AreaPen
+from ufoLib2.objects import Contour, Point
+
+from tools.build.quantize import (
+    QUANT_UNITS,
+    RESOLUTIONS,
+    _contours,
+    _count,
+    _polys,
+    defects,
+    glyph_polygons,
+    quantize_glyph,
+    quantize_masters,
+)
+from tools.check.compare import LOOSE_RES, TIGHT_RES
+
+# cmr10's Sigma, its first contour as the engine draws it (UPM 2000; the
+# two-master font of Task 11, 2026-12-28). At the inner join of the middle
+# vertex (620.74, 581.91) the outline turns back, tangent to itself; rounded
+# to the nearest integers after cu2qu (0.25 units) the arc's first quadratic
+# turns past the line it left, a speck of reversed winding: the pinhole.
+SIGMA = [
+    (111.11146361503575, 1344.4428425595213, "curve"),
+    (111.11146361503575, 1327.7753057882308, "line"),
+    (111.11146361503575, 1323.268611984081, None),
+    (112.48166380119822, 1318.8684231377383, None),
+    (115.04029129722774, 1315.1584751083283, "curve"),
+    (620.7385247580168, 581.9082187241987, "line"),
+    (614.9413965308673, 590.3139165444951, None),
+    (615.6183088441236, 601.5883831139816, None),
+    (622.3795139261522, 609.240086020322, "curve"),
+    (116.68127926299265, 36.93796611234064, "line"),
+    (104.00494818260734, 22.592074292248498, None),
+    (114.19035830822175, 3.516701725360434e-15, None),
+    (133.3343908451072, 0.0, "curve"),
+    (155.57711630193222, 0.0, "line"),
+    (161.94769071448573, 3.9008517815318484e-16, None),
+    (168.01192394426437, 2.734000324848311, None),
+    (172.23023429514546, 7.50789560329034, "curve"),
+    (756.4002871826709, 668.617873545683, "line"),
+    (763.1614604638888, 676.2695471528403, None),
+    (763.8383938035182, 687.5439566186944, None),
+    (758.0413299769772, 695.9496466034686, "curve"),
+    (313.59547551683414, 1340.3920474175654, "line"),
+    (316.1540640087462, 1336.6821173037795, None),
+    (317.52424178413753, 1332.2819626999694, None),
+    (317.52424178413753, 1327.7753057882308, "curve"),
+    (317.52424178413753, 1344.4428425595213, "line"),
+    (317.52424178413753, 1356.7162263652892, None),
+    (307.57469835983403, 1366.6657697895928, None),
+    (295.3013145540661, 1366.6657697895928, "curve"),
+    (133.3343908451072, 1366.6657697895928, "line"),
+    (121.06100703933926, 1366.6657697895928, None),
+    (111.11146361503575, 1356.7162263652892, None),
+]
+CU2QU = 0.25  # units, as the build
+
+
+def font_with(name, *contours) -> ufoLib2.Font:
+    font = ufoLib2.Font()
+    glyph = font.newGlyph(name)
+    for pts in contours:
+        glyph.contours.append(Contour(points=[Point(x, y, type=t) for x, y, t in pts]))
+    return font
+
+
+def square(x0, y0, size, ccw=True):
+    pts = [(x0, y0), (x0 + size, y0), (x0 + size, y0 + size), (x0, y0 + size)]
+    return [(x, y, "line") for x, y in (pts if ccw else pts[::-1])]
+
+
+def sigma_quadratic():
+    """(the cubic outline as polylines, the cu2qu contours, on-curve flags)."""
+    font = font_with("Sigma", SIGMA)
+    ref = glyph_polygons(font["Sigma"])
+    fonts_to_quadratic([font], max_err=CU2QU, reverse_direction=True, remember_curve_type=False)
+    floats, on = _contours(font["Sigma"])
+    return ref, floats, on
+
+
+def plain(floats):
+    return [[(otRound(x), otRound(y)) for x, y in pts] for pts in floats]
+
+
+def test_resolutions_are_the_checks():
+    assert RESOLUTIONS == (TIGHT_RES, LOOSE_RES)
+    assert QUANT_UNITS == 1.5
+
+
+def test_no_defects_for_the_same_outline():
+    ref = glyph_polygons(font_with("x", square(0, 0, 100))["x"])
+    assert _count(defects(ref, ref)) == 0
+
+
+def test_an_edge_moved_by_rounding_is_no_defect():
+    ref = glyph_polygons(font_with("x", square(0.4, 0.4, 100.2))["x"])
+    moved = glyph_polygons(font_with("x", square(0, 0, 101))["x"])
+    assert _count(defects(ref, moved)) == 0
+
+
+def test_a_hole_away_from_the_edges_is_a_defect():
+    ref = glyph_polygons(font_with("x", square(0, 0, 100))["x"])
+    holed = glyph_polygons(font_with("x", square(0, 0, 100), square(49, 49, 2, ccw=False))["x"])
+    found = defects(ref, holed)
+    assert [res for res, _, _ in found] == list(RESOLUTIONS)
+    assert all(mask.sum() > 0 for _, mask, _ in found)
+
+
+def test_quadratic_polylines_follow_implied_on_curves():
+    """Four off-curve points and no on-curve one: TrueType's circle, the
+    on-curve points implied midway."""
+    offs = [(100, 100), (-100, 100), (-100, -100), (100, -100)]
+    (poly,) = _polys([offs], [[False] * 4])
+    area = 0.5 * float(poly[:-1, 0] @ poly[1:, 1] - poly[:-1, 1] @ poly[1:, 0])
+    glyph = ufoLib2.Font().newGlyph("o")
+    glyph.contours.append(Contour(points=[Point(x, y) for x, y in offs]))
+    pen = AreaPen()
+    glyph.draw(pen)
+    assert area == pytest.approx(pen.value, rel=1e-3)
+    assert np.allclose(poly[0], poly[-1])
+
+
+def test_plain_rounding_pierces_the_sigma():
+    ref, floats, on = sigma_quadratic()
+    assert _count(defects(ref, _polys(plain(floats), on))) > 0
+
+
+def test_quantized_sigma_has_no_defect_and_stays_within_a_unit():
+    ref, floats, on = sigma_quadratic()
+    q, left = quantize_glyph(ref, floats, on)
+    assert left == 0
+    assert _count(defects(ref, _polys(q, on))) == 0
+    for qs, fs in zip(q, floats):
+        for (x, y), (fx, fy) in zip(qs, fs):
+            assert isinstance(x, int) and isinstance(y, int)
+            assert x in (math.floor(fx), math.ceil(fx)) and y in (math.floor(fy), math.ceil(fy))
+    moved = sum(p != r for qs, rs in zip(q, plain(floats)) for p, r in zip(qs, rs))
+    assert 1 <= moved <= 3
+
+
+def test_quantize_masters_interpolatable_integers_truetype_direction():
+    a = font_with("Sigma", SIGMA)
+    b = font_with("Sigma", [(x * 1.2 + 7.3, y * 1.01 - 3.6, t) for x, y, t in SIGMA])
+    areas = []
+    for f in (a, b):
+        pen = AreaPen()
+        f["Sigma"].draw(pen)
+        areas.append(pen.value)
+    left = quantize_masters([a, b], CU2QU, workers=1)
+    assert left == {}
+    (ca,), (cb,) = a["Sigma"].contours, b["Sigma"].contours
+    assert [p.type for p in ca.points] == [p.type for p in cb.points]
+    assert "curve" not in {p.type for p in ca.points}
+    for c in (ca, cb):
+        assert all(isinstance(p.x, int) and isinstance(p.y, int) for p in c.points)
+    for f, before in zip((a, b), areas):
+        pen = AreaPen()
+        f["Sigma"].draw(pen)
+        assert pen.value * before < 0  # turned round: TrueType's direction
+        assert abs(pen.value) == pytest.approx(abs(before), rel=5e-3)
