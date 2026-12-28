@@ -150,12 +150,10 @@ def test_instance_applies_the_switch_rule(two_master_font):
     )
 
 
-# The TTF's integer coordinates (and cu2qu's 1 unit) break check_glyph at the
-# masters themselves (measured 2026-12-28, Task 11 report): at cmr10 a
-# 1-pixel hole in the Sigma's inner join (tight 14.9) and a 1-unit slit
-# between the B's bowls (loose 7.07); at cmb10 tight 2.06-2.55 on # + 3 = m.
-# The engine's outlines pass. Strict, so a fixed build shows up here.
-QUANTIZED = "the TTF's rounding fails check_glyph at a master (see the Task 11 report)"
+# At its own masters the font is exact: every check_glyph check passes. Before
+# Task 10b it did not (the integer coordinates and cu2qu's 1 unit: a pinhole
+# in cmr10's Sigma, a slit between its B's bowls, tight 2.06-2.55 on cmb10's
+# # + 3 = m; notes/evidence/phase2/rounding.md).
 
 
 @pytest.fixture(scope="module")
@@ -165,7 +163,6 @@ def at_masters(two_master_font):
 
 
 @tex
-@pytest.mark.xfail(strict=True, reason=QUANTIZED)
 def test_master_location_measures_zero(at_masters):
     r = at_masters["cmr10"]
     assert r.loc == DEFAULT
@@ -173,7 +170,6 @@ def test_master_location_measures_zero(at_masters):
 
 
 @tex
-@pytest.mark.xfail(strict=True, reason=QUANTIZED)
 def test_second_master_measures_zero(at_masters):
     assert at_masters["cmb10"].failures == []
 
@@ -181,13 +177,11 @@ def test_second_master_measures_zero(at_masters):
 @tex
 @pytest.mark.parametrize("anchor", ["cmr10", "cmb10"])
 def test_anchor_advances_exact_at_fvar_coordinate(at_masters, anchor):
-    """At the two masters (the font has no slant master, see below). The
-    other failures there are the TTF's rounding (QUANTIZED): a few."""
+    """At the two masters (the font has no slant master, see below)."""
     r = at_masters[anchor]
     assert r.anchor == anchor and len(r.distances) > 120
     assert not any("advance" in f for f in r.failures)
     assert not any("not in" in f or "not generated" in f for f in r.failures)
-    assert len(r.failures) <= 6
 
 
 @tex

@@ -13,8 +13,13 @@ other branch as `a.alt` and `seven.alt`), `AlmostModern.designspace` and
   `seven` -> `seven.alt`. varLib turns them into GSUB FeatureVariations; with
   `rulesProcessingLast` left off (the default) under the feature `rvrn`.
 - Named instances: the 21 anchors, by INSTANCE_NAMES.
-- Compile: ufo2ft.compileVariableTTF, which converts every master to
-  quadratic together (interpolatable), within CUBIC_ERROR_UNITS.
+- Coordinates: tools.build.quantize.quantize_masters converts every master
+  to quadratic together (interpolatable), within CUBIC_ERROR_UNITS, and
+  rounds it to integers, repairing what rounding breaks (a pinhole at a
+  cusp, a slit at a crotch), so that each master's integer outline keeps
+  the engine's ink. ufo2ft.compileVariableTTF then compiles those
+  coordinates as they are, every point with its own delta (no IUP), so that
+  the font at a master's location is that master's coordinates exactly.
 - Overlaps stay: OVERLAP_SIMPLE (0x40) is set on every simple glyph's first
   flag.
 - Reproducible: head.created is SOURCE_DATE_EPOCH if set, else FIXED_EPOCH,
@@ -38,7 +43,7 @@ import re
 import sys
 import time
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -53,6 +58,7 @@ from fontTools.designspaceLib import (
 from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
+from tools.build.quantize import quantize_masters
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -66,7 +72,10 @@ FILE_STEM = "AlmostModern"
 TAGS = ("wght", "wdth", "opsz", "slnt")
 AXIS_NAMES = {"wght": "Weight", "wdth": "Width", "opsz": "Optical size", "slnt": "Slant"}
 VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
-CUBIC_ERROR_UNITS = 1.0  # font units, at any UPM
+# font units, at any UPM. At 1 unit, five cmb10 glyphs (# + 3 = m) passed
+# the tight check in float and failed it as integers, 2.06 to 2.55 units
+# (notes/evidence/phase2/rounding.md); at 0.25 none does
+CUBIC_ERROR_UNITS = 0.25
 OVERLAP_SIMPLE = 0x40
 FIXED_EPOCH = 1767225600  # 2026-01-01 00:00:00 UTC, without SOURCE_DATE_EPOCH
 
@@ -91,7 +100,9 @@ class BuildReport:
     gvar: int  # bytes
     woff2_bytes: int
     masters: int
-    compile_seconds: float = 0.0  # ufo2ft.compileVariableTTF alone
+    compile_seconds: float = 0.0  # quantize_masters and ufo2ft.compileVariableTTF
+    # defect pixels quantize_masters could not repair, by (master index, glyph)
+    quantize_left: dict = field(default_factory=dict)
 
 
 def location_text(loc: Location) -> str:
@@ -242,10 +253,14 @@ def set_overlap_flags(font: TTFont) -> None:
             g.flags[0] |= OVERLAP_SIMPLE
 
 
-def compile_designspace(path: Path, ttf: Path, woff2: Path, upm: int = UPM) -> float:
+def compile_designspace(
+    path: Path, ttf: Path, woff2: Path, upm: int = UPM, workers: int | None = None
+) -> tuple[float, dict]:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
-    `woff2`, with fixed timestamps and the overlap flags. Returns the
-    seconds ufo2ft.compileVariableTTF took."""
+    `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS),
+    with fixed timestamps and the overlap flags. Returns the seconds that
+    took and quantize_masters' report (defects left, by master and glyph;
+    a UserWarning names them)."""
     import ufo2ft
 
     doc = DesignSpaceDocument.fromfile(path)
@@ -253,7 +268,20 @@ def compile_designspace(path: Path, ttf: Path, woff2: Path, upm: int = UPM) -> f
         s.font = ufoLib2.Font.open(s.path)
         s.font.info.openTypeHeadCreated = head_created()
     start = time.perf_counter()
-    vf = ufo2ft.compileVariableTTF(doc, cubicConversionError=CUBIC_ERROR_UNITS / upm)
+    left = quantize_masters([s.font for s in doc.sources], CUBIC_ERROR_UNITS, workers)
+    if left:
+        warnings.warn(
+            "rounding left defects: "
+            + ", ".join(f"{g} at {doc.sources[m].styleName} ({n} px)" for (m, g), n in sorted(left.items())),
+            UserWarning,
+            stacklevel=2,
+        )
+    # the outlines are quadratic, in TrueType's direction, and integers
+    # already. Every point keeps its delta: gvar's IUP would infer some within
+    # half a unit, and a master would no longer be its own coordinates
+    vf = ufo2ft.compileVariableTTF(
+        doc, convertCubics=False, reverseDirection=False, optimizeGvar=False
+    )
     seconds = time.perf_counter() - start
     set_overlap_flags(vf)
     vf.recalcTimestamp = False
@@ -261,7 +289,7 @@ def compile_designspace(path: Path, ttf: Path, woff2: Path, upm: int = UPM) -> f
     vf.save(ttf)
     vf.flavor = "woff2"
     vf.save(woff2)
-    return seconds
+    return seconds, left
 
 
 def build_variable(
@@ -307,7 +335,7 @@ def build_variable(
     doc.write(path)
     ttf = out_dir / f"{VF_NAME}.ttf"
     woff2 = out_dir / f"{VF_NAME}.woff2"
-    seconds = compile_designspace(path, ttf, woff2, upm)
+    seconds, left = compile_designspace(path, ttf, woff2, upm, workers)
 
     f = TTFont(ttf)
     return BuildReport(
@@ -319,6 +347,7 @@ def build_variable(
         woff2_bytes=woff2.stat().st_size,
         masters=len(masters),
         compile_seconds=seconds,
+        quantize_left=left,
     )
 
 

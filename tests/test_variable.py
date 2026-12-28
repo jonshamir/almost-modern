@@ -5,15 +5,19 @@ import time
 import warnings
 
 import pytest
-from fontTools.designspaceLib import processRules
+import ufoLib2
+from fontTools.designspaceLib import DesignSpaceDocument, processRules
 from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
 from fontTools.varLib.models import normalizeLocation
 
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.branches import BRANCHES, rule_side, switch_rule
 from tools.space.masters import Master, font_plan, masters_at
+from tools.build.quantize import quantize_masters
 from tools.build.variable import (
     AXIS_NAMES,
+    CUBIC_ERROR_UNITS,
     INSTANCE_NAMES,
     build_variable,
     FIXED_EPOCH,
@@ -252,3 +256,27 @@ def test_specimen_shapes_with_the_rules(two_master_font, tmp_path):
         assert a in shaped_line(font, "Hamburg a7", 600)[2]
     render(two_master_font.ttf, tmp_path / "s.png", "Hamburgefonstiv", [400, 700])
     assert (tmp_path / "s.png").stat().st_size > 0
+
+
+@tex
+def test_rounding_left_no_defect(two_master_font):
+    assert two_master_font.quantize_left == {}
+
+
+@tex
+def test_masters_exact_in_the_ttf(two_master_font):
+    """At a master's location the font's instance has that master's quantized
+    coordinates, point for point: nothing (gvar's IUP, delta rounding) moves
+    them."""
+    ds = DesignSpaceDocument.fromfile(two_master_font.ttf.parent / "AlmostModern.designspace")
+    fonts = [ufoLib2.Font.open(src.path) for src in ds.sources]
+    assert quantize_masters(fonts, CUBIC_ERROR_UNITS) == {}
+    tags = {a.name: a.tag for a in ds.axes}
+    for src, font in zip(ds.sources, fonts):
+        at = {tags[name]: v for name, v in src.location.items()}
+        inst = instantiateVariableFont(TTFont(two_master_font.ttf), at)
+        glyf = inst["glyf"]
+        for g in font:
+            want = [(p.x, p.y) for c in g.contours for p in c.points]
+            got = [tuple(p) for p in glyf[g.name].getCoordinates(glyf)[0]] if want else []
+            assert got == want, (g.name, at)
