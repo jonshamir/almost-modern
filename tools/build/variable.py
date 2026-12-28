@@ -270,10 +270,12 @@ def build_variable(
     upm: int = UPM,
     plans: dict[str, GlyphPlan] | None = None,
     workers: int | None = None,
+    outline_cache: Path | None = None,
 ) -> BuildReport:
     """Write the masters' UFOs and AlmostModern.designspace to `out_dir`, then
     the variable TTF and WOFF2 (compile_designspace). `plans` defaults to
-    font_plan(masters).
+    font_plan(masters). `outline_cache`: a directory where master_outlines
+    keeps outlines by Char, plan and engine code (default: none).
 
     A shipping build needs masters at the axis ends: past the outermost
     master on an axis the font falls back toward the default. A UserWarning
@@ -298,7 +300,7 @@ def build_variable(
 
     sources = []
     for m in masters:
-        outlines, alternates = master_outlines(m, plans, workers)
+        outlines, alternates = master_outlines(m, plans, workers, cache=outline_cache)
         path = out_dir / _ufo_name(m.loc)
         write_ufo(_master_style(m.loc), outlines, path, upm=upm, alternates=alternates)
         sources.append((m, path))

@@ -161,3 +161,68 @@ def test_masters_at_names_every_failure(monkeypatch):
     for i in range(4):
         assert f"run {i}" in msg
     assert "alt side" in msg and "default side" in msg
+
+
+# --- digests and the outline cache (Task 12) --------------------------------
+
+
+def test_canonical_ignores_set_and_dict_order():
+    import numpy as np
+
+    from tools.geom.plan import GlyphPlan
+    from tools.space.masters import canonical, plan_digest
+
+    a = GlyphPlan(k={(1.0, 0): 2, (2.0, 1): 3}, lines={(0, 0, 1), (1, 0, 2), (0, 1, 0)})
+    b = GlyphPlan(k={(2.0, 1): 3, (1.0, 0): 2}, lines={(0, 1, 0), (1, 0, 2), (0, 0, 1)})
+    assert canonical(a) == canonical(b) and plan_digest(a) == plan_digest(b)
+    c = GlyphPlan(k={(1.0, 0): 2, (2.0, 1): 4}, lines=a.lines)
+    assert plan_digest(c) != plan_digest(a)
+    assert canonical(np.array([1.0, 2.0])) != canonical(np.array([1.0, 2.5]))
+    assert canonical(float("nan")) == canonical(float("nan"))
+
+
+@tex
+def test_master_outlines_cache(phase1_masters, phase1_plans, tmp_path, monkeypatch):
+    """Cached outlines are the built ones; a second build reads them all."""
+    m = phase1_masters[1]
+    plain, plain_alts = master_outlines(m, phase1_plans)
+    first, first_alts = master_outlines(m, phase1_plans, cache=tmp_path)
+    assert len(list(tmp_path.glob("*.pkl"))) == len(plain) + len(plain_alts)
+
+    def no_jobs(jobs, *a, **k):
+        assert not jobs, f"{len(jobs)} outlines built again"
+        return []
+
+    monkeypatch.setattr(masters_mod, "run_parallel", no_jobs)
+    second, second_alts = master_outlines(m, phase1_plans, cache=tmp_path)
+    for got, alts in ((first, first_alts), (second, second_alts)):
+        assert [compat_signature(o) for o in got] == [compat_signature(o) for o in plain]
+        assert [[p.tolist() for p in o.polygons()] for o in got] == [[p.tolist() for p in o.polygons()] for o in plain]
+        assert set(alts) == set(plain_alts)
+
+
+def test_engine_code_follows_the_imports():
+    """Every tools.* module the engine and planner import, at any depth, is
+    in the digest that keys plans and outlines; adding an import keys it."""
+    from tools.space.masters import ENGINE_CODE, ROOT, module_file, tools_imports
+    from tools.space.measure import MEASURE_CODE
+
+    for code in (ENGINE_CODE, MEASURE_CODE):
+        keyed = set(code)
+        for path in code:
+            if path.name == "measure.py":  # keyed itself; its imports are not the checks'
+                continue
+            for name in tools_imports(path):
+                f = module_file(name)
+                assert f is None or f in keyed, f"{path.name} imports {name}, not keyed"
+    names = {p.relative_to(ROOT).as_posix() for p in ENGINE_CODE}
+    assert {"tools/check/raster.py", "tools/check/point_budget.py", "tools/space/masters.py",
+            "tools/geom/plan.py", "tools/geom/engine.py", "tools/mfrun/spy.py"} <= names
+
+
+def test_tools_imports_sees_lazy_and_from_imports(tmp_path):
+    from tools.space.masters import tools_imports
+
+    f = tmp_path / "m.py"
+    f.write_text("import os\nfrom tools.geom import plan\n\ndef g():\n    from tools.check.raster import UPM\n")
+    assert tools_imports(f) == {"tools.geom", "tools.geom.plan", "tools.check.raster"}

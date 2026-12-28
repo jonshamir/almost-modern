@@ -23,7 +23,17 @@ directly at `loc` (tools.space.generate.chars_at), glyph by glyph by name:
 `worst_glyph` the glyph it is on. The comparisons run in the pool
 (tools.space.pool), one glyph per job; with workers=1 they run in this
 process, so that a caller can run points in its own pool (measure_points
-does either, by the number of points).
+does either, by the number of points). A job that raises is its glyph's
+failure, named, either way.
+
+The cache (PointCache, under MEASURE_CACHE/<point_key>) keeps each glyph's
+comparison by the digest of the instance's outline, and the references'
+part of it: an interior point's logged paint as its boundary pixels
+(ref_edge), an anchor's paint, removals and METAFONT bitmap as check_glyph
+reads them (anchor_ref; anchor_check gives check_glyph's verdict from it).
+Painting dominates a comparison and depends only on the location, and a
+glyph an added master leaves unchanged is not compared again. The key
+covers generate's keys and MEASURE_CODE.
 
     python -m tools.space.measure [--ttf F] [--anchors cmr10 cmb10]
 
@@ -34,31 +44,45 @@ of the worst glyphs at FIGURE_AT beside it.
 
 from __future__ import annotations
 
+import hashlib
+import pickle
 import sys
+import zlib
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 
 import numpy as np
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
+from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
 from tools.build.glyphs import glyph_identity
 from tools.build.variable import ROOT, location_text
 from tools.check.compare import (
+    LOOSE_RES,
+    LOOSE_UNITS,
     TIGHT_RES,
     TIGHT_UNITS,
     GlyphCheck,
     _boundary,
+    _cover_box,
+    _loose_box,
+    _loose_raster,
     _tight_images,
+    boundary_distance,
     check_glyph,
+    topology,
 )
 from tools.check.gf import GFChar
+from tools.check.raster import Box, glyph_box, paint, winding
 from tools.mfrun.spy import Char
-from tools.space.axes import ANCHORS, Location
+from tools.space.axes import ANCHORS, Location, params_at
 from tools.space.branches import forced_for
-from tools.space.generate import chars_at, reference_at
+from tools.space.generate import CACHE, cache_key, chars_at, reference_at
+from tools.space.masters import code_closure, write_atomic
 from tools.space.pool import default_workers, run_parallel
 
 INTERP_UNITS = 20.0  # font units at UPM 2000, away from the anchors
@@ -213,26 +237,153 @@ def _check_failures(name: str, c: GlyphCheck) -> list[str]:
     return out
 
 
-def _anchor_job(ch: Char, out: InstanceOutline, gf: GFChar | None, tfm: float | None) -> tuple[float, list[str]]:
-    c = check_glyph(ch, out, gf)
+def _anchor_job(
+    ch: Char, out: InstanceOutline, gf: GFChar | None, tfm: float | None, ref: AnchorRef | None = None
+) -> tuple[float, list[str], AnchorRef | None]:
+    """anchor_check (check_glyph's verdict) and the advance; the AnchorRef
+    made here (`ref` None) is returned, for the cache."""
+    new = None
+    if ref is None:
+        ref = new = anchor_ref(ch, gf)
+    c = anchor_check(ch, out, ref)
     failures = _check_failures(out.name, c)
     if tfm is None:
         failures.append(f"{out.name}: no TFM width")
     elif round(tfm) != out.advance:
         failures.append(f"{out.name}: advance {out.advance} != {round(tfm)} (TFM {tfm:.3f})")
-    return c.tight, failures
+    return c.tight, failures, new
+
+
+def edge_distance(ea: np.ndarray, eb: np.ndarray, res: float) -> float:
+    """The Hausdorff distance between two sets of boundary pixels (rows of
+    pixel coordinates), in units; infinite if only one is empty."""
+    if not len(ea) or not len(eb):
+        return 0.0 if len(ea) == len(eb) else float("inf")
+    to_b, _ = cKDTree(eb).query(ea)
+    to_a, _ = cKDTree(ea).query(eb)
+    return float(max(to_b.max(), to_a.max())) / res
 
 
 def boundary_hausdorff(a: np.ndarray, b: np.ndarray, res: float) -> float:
     """tools.check.compare.boundary_distance by nearest neighbours among the
     boundary pixels (a k-d tree) instead of two distance transforms of the
     whole image: the same number, in about a tenth of the time."""
-    ea, eb = np.argwhere(_boundary(a)), np.argwhere(_boundary(b))
-    if not len(ea) or not len(eb):
-        return 0.0 if len(ea) == len(eb) else float("inf")
-    to_b, _ = cKDTree(eb).query(ea)
-    to_a, _ = cKDTree(ea).query(eb)
-    return float(max(to_b.max(), to_a.max())) / res
+    return edge_distance(np.argwhere(_boundary(a)), np.argwhere(_boundary(b)), res)
+
+
+def edge(img: np.ndarray, box: Box) -> np.ndarray:
+    """The boundary pixels of `img` (rasterised on `box`) as (x, y) rows in
+    whole pixels from the origin: the same pixels give the same rows on any
+    box that holds them."""
+    rows = np.argwhere(_boundary(img))
+    out = np.column_stack([box[0] + rows[:, 1], box[3] - 1 - rows[:, 0]])
+    return out.astype(np.int32)
+
+
+def pixels(mask: np.ndarray, box: Box) -> np.ndarray:
+    """The set pixels of `mask` (on `box`) as (x, y) rows, as edge() gives
+    boundary pixels."""
+    rows = np.argwhere(mask)
+    return np.column_stack([box[0] + rows[:, 1], box[3] - 1 - rows[:, 0]]).astype(np.int32)
+
+
+def _at(img: np.ndarray, box: Box, xy: np.ndarray) -> np.ndarray:
+    """img's values at absolute pixels `xy` (all inside `box`)."""
+    return img[box[3] - 1 - xy[:, 1], xy[:, 0] - box[0]]
+
+
+@dataclass
+class AnchorRef:
+    """What check_glyph reads from the references alone, for one glyph at
+    an anchor: the logged paint's edge and topology at TIGHT_RES, each
+    negative's removal (its far part and all of it, as vanished() judges
+    them), and METAFONT's bitmap: its edge, topology and box at LOOSE_RES,
+    and the logged paint's own loose distance from it (nan without a GF
+    character). Pixels as (x, y) rows, as edge() gives them."""
+
+    tight_edge: np.ndarray
+    tight_topo: tuple[int, int]
+    removed: list[tuple[int, np.ndarray, np.ndarray]]  # (key, far pixels, all pixels)
+    loose_box: Box | None = None
+    mf_edge: np.ndarray | None = None
+    mf_topo: tuple[int, int] | None = None
+    ref_loose: float = float("nan")
+
+
+def anchor_ref(ch: Char, gf: GFChar | None) -> AnchorRef:
+    """The references' part of check_glyph(ch, ·, gf). Every image is made on
+    the box check_glyph would use without the outline (glyph_box, and
+    _loose_box with no polygons), which holds all of each reference's ink
+    with a margin, so edges, topologies and distances are the same as on the
+    outline's larger box."""
+    box = glyph_box(ch, TIGHT_RES)
+    painted = paint(ch, TIGHT_RES, box)
+    ink = painted.ink
+    if ink.any():
+        far = distance_transform_edt(~ink) > TIGHT_UNITS * TIGHT_RES
+    else:
+        far = np.ones_like(ink)
+    removed = [(key, pixels(mask & far, box), pixels(mask, box)) for key, mask in painted.removed.items()]
+    ref = AnchorRef(edge(ink, box), topology(ink, TIGHT_RES), removed)
+    if gf is not None:
+        lbox = _loose_box(ch, [], gf)
+        mf, logged, _ = _loose_raster(ch, [], gf, lbox)
+        ref.loose_box = lbox
+        ref.mf_edge = edge(mf, lbox)
+        ref.mf_topo = topology(mf, LOOSE_RES)
+        ref.ref_loose = boundary_distance(mf, logged, LOOSE_RES)
+    return ref
+
+
+def anchor_check(ch: Char, out, ref: AnchorRef) -> GlyphCheck:
+    """check_glyph(ch, out, gf), with the references' part from `ref`
+    (anchor_ref(ch, gf)): the same verdict and numbers."""
+    polys = out.polygons()
+    box = _cover_box(glyph_box(ch, TIGHT_RES), polys, TIGHT_RES)
+    img = winding(polys, TIGHT_RES, box) != 0
+    tight = edge_distance(ref.tight_edge, edge(img, box), TIGHT_RES)
+    topo_ok = topology(img, TIGHT_RES) == ref.tight_topo
+    loose = ref_loose = float("nan")
+    if ref.mf_edge is not None:
+        lbox = _cover_box(ref.loose_box, polys, LOOSE_RES)
+        limg = winding(polys, LOOSE_RES, lbox) != 0
+        loose = edge_distance(ref.mf_edge, edge(limg, lbox), LOOSE_RES)
+        ref_loose = ref.ref_loose
+        topo_ok = topo_ok and topology(limg, LOOSE_RES) == ref.mf_topo
+    speck = int(np.ceil(TIGHT_UNITS * TIGHT_RES)) ** 2
+    gone = []
+    for key, far_px, all_px in ref.removed:
+        inked = int(_at(img, box, all_px).sum()) if len(all_px) else 0
+        if (len(far_px) and _at(img, box, far_px).any()) or (len(all_px) >= speck and 2 * inked > len(all_px)):
+            gone.append(key)
+    loose_ok = bool(loose <= LOOSE_UNITS and ref_loose <= LOOSE_UNITS)
+    ok = bool(tight <= TIGHT_UNITS and loose_ok and topo_ok and not gone and not out.unresolved)
+    return GlyphCheck(
+        name=ch.name,
+        tight=tight,
+        loose=loose,
+        ref_loose=ref_loose,
+        loose_ok=loose_ok,
+        topo_ok=topo_ok,
+        vanished=gone,
+        unresolved=list(out.unresolved),
+        ok=ok,
+    )
+
+
+def ref_edge(ch: Char) -> np.ndarray:
+    """edge() of the logged paint at TIGHT_RES. glyph_box holds every item
+    and its pen with 2 pixels to spare, so the boundary is the one the paint
+    has on any larger box (as _tight_images paints it)."""
+    box = glyph_box(ch, TIGHT_RES)
+    return edge(paint(ch, TIGHT_RES, box).ink, box)
+
+
+def out_edge(ch: Char, out) -> np.ndarray:
+    """edge() of the outline at TIGHT_RES, on _tight_images' box."""
+    polys = out.polygons()
+    box = _cover_box(glyph_box(ch, TIGHT_RES), polys, TIGHT_RES)
+    return edge(winding(polys, TIGHT_RES, box) != 0, box)
 
 
 def interior_distance(ch: Char, out) -> float:
@@ -241,28 +392,142 @@ def interior_distance(ch: Char, out) -> float:
     return boundary_hausdorff(ref, img, TIGHT_RES)
 
 
-def _interior_job(ch: Char, out: InstanceOutline) -> tuple[float, list[str]]:
-    d = interior_distance(ch, out)
+def _interior_job(
+    ch: Char, out: InstanceOutline, ref: np.ndarray | None = None
+) -> tuple[float, list[str], np.ndarray | None]:
+    """interior_distance(ch, out) from the paint's edge `ref` (ref_edge),
+    painted here if None; the edge painted here is returned, for the cache."""
+    new = None
+    if ref is None:
+        ref = new = ref_edge(ch)
+    d = edge_distance(ref, out_edge(ch, out), TIGHT_RES)
     if not d <= INTERP_UNITS:
-        return d, [f"{out.name}: {d:.2f} units from direct generation > {INTERP_UNITS:g}"]
-    return d, []
+        return d, [f"{out.name}: {d:.2f} units from direct generation > {INTERP_UNITS:g}"], new
+    return d, [], new
 
 
-def _run(jobs: list, workers: int | None) -> list[tuple[float, list[str]]]:
+def _failed(name: str, error: str) -> tuple:
+    return float("inf"), [f"{name}: {error}"], None
+
+
+def _run(jobs: list, workers: int | None, names: list[str]) -> list[tuple]:
+    """Each job's value, in order; with workers=1 in this process. A job that
+    raises gives (inf, ["<name>: <ExceptionType>: <message>"], None) either
+    way, and the others go on."""
     if workers == 1:
-        return [fn(*args, **kwargs) for fn, args, kwargs in jobs]
+        out = []
+        for name, (fn, args, kwargs) in zip(names, jobs):
+            try:
+                out.append(fn(*args, **kwargs))
+            except Exception as e:
+                out.append(_failed(name, f"{type(e).__name__}: {e}"))
+        return out
     results = run_parallel(jobs, workers, quiet=True)
-    return [r.value if r.ok else (float("inf"), [r.error]) for r in results]
+    return [r.value if r.ok else _failed(name, r.error) for name, r in zip(names, results)]
+
+
+# --- the cache ---------------------------------------------------------------
+
+MEASURE_CACHE = CACHE / "measure"
+# the code a cached comparison depends on (besides generate's, in its keys)
+# the checks with everything they import, and this module
+MEASURE_MODULES = ["tools.check.compare", "tools.build.glyphs"]
+MEASURE_CODE = sorted({*code_closure(MEASURE_MODULES), Path(__file__).resolve()})
+
+
+@cache
+def _code_digest() -> str:
+    h = hashlib.sha256()
+    for path in MEASURE_CODE:
+        data = path.read_bytes()
+        h.update(f"\0{path.name}\0{len(data)}\0".encode())
+        h.update(data)
+    return h.hexdigest()
+
+
+def point_key(loc: Location, anchor: str | None = None) -> str:
+    """16 hex digits naming what a comparison at `loc` is made against:
+    generate's cache keys of the directly generated characters (and, at an
+    anchor, of METAFONT's reference), the tolerances' code and MEASURE_CODE.
+    Not the font: a cached comparison is looked up by the outline's digest."""
+    params = params_at(loc)
+    if anchor is None:
+        parts = ["interior", cache_key(params, "overlay", forced_for(loc))]
+    else:
+        parts = ["anchor", anchor, cache_key(params, "overlay", {}), cache_key(params, "knuth", {})]
+    text = "\0".join([*parts, f"{INTERP_UNITS!r} {TIGHT_UNITS!r} {TIGHT_RES!r}", _code_digest()])
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def outline_digest(out: InstanceOutline) -> str:
+    """A digest of everything a comparison reads from an instance's glyph."""
+    h = hashlib.sha256(f"{out.name}\0{out.code}\0{out.advance}\0{len(out.unresolved)}".encode())
+    for contour in out.contours:
+        h.update(b"\0contour")
+        for seg in contour:
+            h.update(bytes([len(seg)]))
+            h.update(np.ascontiguousarray(seg, dtype=float).tobytes())
+    return h.hexdigest()[:24]
+
+
+class PointCache:
+    """MEASURE_CACHE/<point_key>/: `results.pkl`, each glyph's comparison by
+    (name, outline_digest), and `refs.pkl.z`, what each comparison reads
+    from the references alone, per glyph (ref_edge at an interior point,
+    anchor_ref at an anchor), compressed. Both are rewritten whole and
+    renamed into place; two processes on one point lose entries, not
+    correctness."""
+
+    def __init__(self, key: str):
+        self.dir = MEASURE_CACHE / key
+        self._results: dict | None = None
+        self._refs: dict | None = None
+        self.new_results: dict = {}
+        self.new_refs: dict = {}
+
+    def results(self) -> dict:
+        if self._results is None:
+            try:
+                self._results = pickle.loads((self.dir / "results.pkl").read_bytes())
+            except (OSError, EOFError, pickle.UnpicklingError):
+                self._results = {}
+        return self._results
+
+    def refs(self) -> dict:
+        if self._refs is None:
+            try:
+                self._refs = pickle.loads(zlib.decompress((self.dir / "refs.pkl.z").read_bytes()))
+            except (OSError, EOFError, zlib.error, pickle.UnpicklingError):
+                self._refs = {}
+        return self._refs
+
+    def save(self) -> None:
+        if self.new_results:
+            merged = {**self.results(), **self.new_results}
+            write_atomic(self.dir / "results.pkl", pickle.dumps(merged, protocol=4))
+            self._results, self.new_results = merged, {}
+        if self.new_refs:
+            merged = {**self.refs(), **self.new_refs}
+            data = zlib.compress(pickle.dumps(merged, protocol=4), 6)
+            write_atomic(self.dir / "refs.pkl.z", data)
+            self._refs, self.new_refs = merged, {}
 
 
 def measure_point(
-    ttf: Path, loc: Location, anchor: str | None = None, workers: int | None = None
+    ttf: Path,
+    loc: Location,
+    anchor: str | None = None,
+    workers: int | None = None,
+    cache: bool = True,
 ) -> PointResult:
     """The instance at `loc` against direct generation (see the module).
 
     `anchor` names the Knuth font at `loc` (ValueError if ANCHORS[anchor] is
     not `loc`). `workers`: the pool's size (default all cores but two); 1
-    runs every comparison in this process."""
+    runs every comparison in this process. With `cache` a glyph whose
+    instance outline was compared at this point before (by outline_digest,
+    in PointCache) is not compared again, and the references' part of a
+    comparison (the logged paint, METAFONT's bitmap) is made once."""
     if anchor is not None and ANCHORS[anchor] != loc:
         raise ValueError(f"{anchor} is at {ANCHORS[anchor]}, not at {loc}")
     glyphs = instance(ttf, loc)
@@ -272,7 +537,8 @@ def measure_point(
         gf, widths = reference_at(loc)
     else:
         chars = chars_at(loc, forced=forced_for(loc))
-    jobs, names = [], []
+    store = PointCache(point_key(loc, anchor)) if cache else None
+    names, digests, found, jobs, todo = [], {}, {}, [], []
     for code in sorted(chars):
         ch = chars[code]
         name = glyph_identity(ch.name)[0]
@@ -280,14 +546,33 @@ def measure_point(
             failures.append(f"{name}: not in the font")
             continue
         names.append(name)
+        out = glyphs[name]
+        if store is not None:
+            digests[name] = outline_digest(out)
+            hit = store.results().get((name, digests[name]))
+            if hit is not None:
+                found[name] = hit
+                continue
+        todo.append(name)
+        ref = store.refs().get(name) if store is not None else None
         if anchor is not None:
-            jobs.append((_anchor_job, (ch, glyphs[name], gf.chars.get(code), widths.get(code)), {}))
+            jobs.append((_anchor_job, (ch, out, gf.chars.get(code), widths.get(code), ref), {}))
         else:
-            jobs.append((_interior_job, (ch, glyphs[name]), {}))
+            jobs.append((_interior_job, (ch, out, ref), {}))
     extra = set(glyphs) - set(names) - {".notdef"} - {n for n in glyphs if n.endswith(".alt")}
     failures += [f"{n}: not generated" for n in sorted(extra)]
+    for name, (d, f, new_ref) in zip(todo, _run(jobs, workers, todo)):
+        found[name] = (d, f)
+        if store is not None:
+            if d != float("inf"):  # an error is not cached
+                store.new_results[(name, digests[name])] = (d, f)
+            if new_ref is not None:
+                store.new_refs[name] = new_ref
+    if store is not None:
+        store.save()
     worst, worst_glyph, distances = 0.0, "", {}
-    for name, (d, f) in zip(names, _run(jobs, workers)):
+    for name in names:
+        d, f = found[name]
         failures += f
         distances[name] = d
         if d > worst or not worst_glyph:
@@ -302,7 +587,7 @@ def measure_points(
     workers run one after another, each with the pool; more run in the pool,
     one point per job (workers=1 inside)."""
     n = workers or default_workers()
-    if len(points) < n:
+    if n == 1 or len(points) < n:
         return [measure_point(ttf, loc, a, workers) for loc, a in points]
     jobs = [(measure_point, (ttf, loc, a), {"workers": 1}) for loc, a in points]
     results = run_parallel(jobs, n, quiet=True)
