@@ -401,3 +401,38 @@ def test_build_only_is_byte_identical(tmp_path):
     b = P.build_committed(tmp_path / "b", path)
     assert a.ttf.read_bytes() == b.ttf.read_bytes()
     assert a.woff2.read_bytes() == b.woff2.read_bytes()
+
+
+def test_grid_spans_the_model_from_the_default():
+    from tools.space.place import grid, fixed_start
+    from tools.space.axes import ANCHORS, DEFAULT
+
+    g = grid()
+    assert len(g) == 3 * 3 * 3 * 2 and DEFAULT in g
+    start = fixed_start()
+    locs = [loc for loc, _ in start]
+    assert locs[0] == DEFAULT and len(locs) == len(set(locs))
+    assert set(ANCHORS.values()) <= set(locs)
+    assert len(locs) == 54 + sum(1 for a in set(ANCHORS.values()) if a not in g)
+
+
+def test_grid_gives_every_axis_direction_full_weight():
+    # the reason for grid(): on DEFAULT and the corners alone, a point at
+    # wdth max and slnt min gets those deltas only at 0.375 (wght 550)
+    from fontTools.varLib.models import VariationModel
+    from tools.space.axes import AXES, DEFAULT
+    from tools.space.place import TAGS, corners, grid
+
+    def norm(loc):
+        out = {}
+        for t in TAGS:
+            v, d, (lo, hi) = getattr(loc, t), getattr(DEFAULT, t), AXES[t]
+            out[t] = 0.0 if v == d else ((v - d) / (hi - d) if v > d else (v - d) / (d - lo))
+        return {k: v for k, v in out.items() if v}
+
+    from tools.space.axes import Location
+    pt = norm(Location(550, 125, 5, -12))
+    for masters, ok in (([DEFAULT, *corners()], False), (grid(), True)):
+        m = VariationModel([norm(x) for x in masters], axisOrder=list(TAGS))
+        sc = dict(zip(map(lambda l: tuple(sorted(l.items())), m.locations), m.getScalars(pt)))
+        assert (sc.get((("slnt", -1.0), ("wdth", 1.0)), 0.0) == 1.0) is ok

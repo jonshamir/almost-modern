@@ -121,6 +121,32 @@ def corners() -> list[Location]:
     return [Location(*c) for c in itertools.product(*(AXES[t] for t in TAGS))]
 
 
+def grid() -> list[Location]:
+    """Every combination of each axis's minimum, default and maximum (slnt's
+    default is its maximum, so it has two): the masters an OpenType variation
+    model needs to span the space from the default. DEFAULT and the corners
+    alone don't: a point at wdth max, slnt min and mid wght gets the wdth
+    and slnt deltas only through the corners' tents (scalar 0.375 at wght
+    550), so it is pulled back towards the default."""
+    levels = [sorted({AXES[t][0], getattr(DEFAULT, t), AXES[t][1]}) for t in TAGS]
+    return [Location(*c) for c in itertools.product(*levels)]
+
+
+def fixed_start() -> list[tuple[Location, str]]:
+    """DEFAULT, the rest of grid(), then every anchor not on it."""
+    out = [(DEFAULT, "default (cmr10)")]
+    seen = {DEFAULT}
+    for g in grid():
+        if g not in seen:
+            out.append((g, "grid"))
+            seen.add(g)
+    for name, loc in ANCHORS.items():
+        if loc not in seen:
+            out.append((loc, f"anchor {name}"))
+            seen.add(loc)
+    return out
+
+
 def edge_midpoints() -> list[Location]:
     """The 32 edge midpoints of AXES: one axis at its middle, the others at
     their ends; by the middle axis in TAGS order, then as corners()."""
@@ -962,6 +988,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--build-only", action="store_true",
                       help="build the font from MASTERS into --out/committed-font; nothing measured")
     mode.add_argument("--dry-run", action="store_true", help="timings only; writes --out/dry-run.md")
+    mode.add_argument("--fixed", action="store_true",
+                      help="no search: build and measure fixed_start() (grid + anchors), and write "
+                      "the committed outputs as a search would")
     ap.add_argument("--max-points", type=int, help="measure this many test points, spread through the list")
     ap.add_argument("--workers", type=int)
     ap.add_argument("--budget", type=float, default=BUDGET_PER_GLYPH)
@@ -978,7 +1007,7 @@ def main(argv: list[str] | None = None) -> int:
     points = test_points()
     if args.max_points:
         points = spread(points, args.max_points)
-    start = read_masters(MASTERS) if args.from_committed else None
+    start = read_masters(MASTERS) if args.from_committed else (fixed_start() if args.fixed else None)
     if args.dry_run:
         if start is None:
             start = [(DEFAULT, "default (cmr10)"), *((c, "corner") for c in corners())]
@@ -988,13 +1017,13 @@ def main(argv: list[str] | None = None) -> int:
         path.write_text(text)
         print(text)
         return 0
-    how = " --from-committed" if args.from_committed else ""
+    how = " --from-committed" if args.from_committed else (" --fixed" if args.fixed else "")
     try:
         pl = place(
             budget_per_glyph=args.budget,
             points=points,
             start=start,
-            search=not args.from_committed,
+            search=not (args.from_committed or args.fixed),
             workers=args.workers,
             out_dir=args.out,
             say=say,
