@@ -15,9 +15,10 @@ other branch as `a.alt` and `seven.alt`), `AlmostModern.designspace` and
 - Named instances: the 21 anchors, by INSTANCE_NAMES.
 - Coordinates: tools.build.quantize.quantize_masters converts every master
   to quadratic together (interpolatable), within CUBIC_ERROR_UNITS, and
-  rounds it to integers, repairing what rounding breaks (a pinhole at a
-  cusp, a slit at a crotch), so that each master's integer outline keeps
-  the engine's ink. ufo2ft.compileVariableTTF then compiles those
+  rounds it (to integers, or, at a master that takes fractions of others'
+  deltas, to those fractions plus whole numbers), repairing what rounding
+  breaks (a pinhole at a cusp, a slit at a crotch), so that each master's
+  outline keeps the engine's ink. ufo2ft.compileVariableTTF then compiles those
   coordinates as they are, every point with its own delta (no IUP), so that
   the font at a master's location is that master's coordinates exactly.
 - Overlaps stay: OVERLAP_SIMPLE (0x40) is set on every simple glyph's first
@@ -58,7 +59,7 @@ from fontTools.designspaceLib import (
 from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
-from tools.build.quantize import quantize_masters
+from tools.build.quantize import master_model, quantize_masters
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -268,7 +269,9 @@ def compile_designspace(
         s.font = ufoLib2.Font.open(s.path)
         s.font.info.openTypeHeadCreated = head_created()
     start = time.perf_counter()
-    left = quantize_masters([s.font for s in doc.sources], CUBIC_ERROR_UNITS, workers)
+    left = quantize_masters(
+        [s.font for s in doc.sources], CUBIC_ERROR_UNITS, workers, master_model(doc)
+    )
     if left:
         warnings.warn(
             "rounding left defects: "
@@ -297,12 +300,14 @@ def master_deviations(ttf: Path, designspace: Path, workers: int | None = None) 
     instancer, coordinates unrounded) lies from that master's quantized
     coordinates (quantize_masters again, from the UFOs): the largest
     coordinate difference, in units, by (source name, glyph), where it is
-    not zero. Empty when the font is exact at its masters."""
+    not zero. Empty when the font is exact at its masters; at a master that
+    takes fractions of others' deltas, F2Dot14's arithmetic leaves about a
+    thousandth of a unit."""
     from fontTools.varLib.instancer import instantiateVariableFont
 
     doc = DesignSpaceDocument.fromfile(designspace)
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
-    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers)
+    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, master_model(doc))
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
     for src, font in zip(doc.sources, fonts):

@@ -18,6 +18,7 @@ from tools.build.quantize import (
     _polys,
     defects,
     glyph_polygons,
+    quantize_across,
     quantize_glyph,
     quantize_masters,
 )
@@ -167,3 +168,25 @@ def test_quantize_masters_interpolatable_integers_truetype_direction():
         f["Sigma"].draw(pen)
         assert pen.value * before < 0  # turned round: TrueType's direction
         assert abs(pen.value) == pytest.approx(abs(before), rel=5e-3)
+
+
+def test_quantize_across_a_fractional_weight():
+    """Three masters, the third taking half the second's delta: its
+    coordinates are the first's plus half the second's delta plus whole
+    numbers, and the first two are integers."""
+    fonts = [
+        font_with("Sigma", [(x * f + 7.3 * f, y * f, t) for x, y, t in SIGMA]) for f in (1.0, 1.13, 1.071)
+    ]
+    refs = [glyph_polygons(f["Sigma"]) for f in fonts]
+    fonts_to_quadratic(fonts, max_err=CU2QU, reverse_direction=True, remember_curve_type=False)
+    floats, on = zip(*(_contours(f["Sigma"]) for f in fonts))
+    model = ([0, 1, 2], [{}, {0: 1.0}, {0: 1.0, 1: 0.5}])
+    coords, left = quantize_across(refs, list(floats), on[0], model)
+    assert left == [0, 0, 0]
+    a, b, c = (np.array([p for ct in q for p in ct], dtype=float) for q in coords)
+    assert np.all(a == np.round(a)) and np.all(b == np.round(b))
+    whole = c - (a + 0.5 * (b - a))
+    assert np.allclose(whole, np.round(whole))
+    assert not np.all(c == np.round(c))  # the base has halves
+    f = np.array([p for ct in floats[2] for p in ct])
+    assert np.abs(c - f).max() <= 1.0

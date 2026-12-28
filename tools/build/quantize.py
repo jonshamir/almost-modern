@@ -1,16 +1,22 @@
 """Quadratic, integer master outlines: the font's coordinates.
 
-    quantize_masters(fonts, max_err)
+    quantize_masters(fonts, max_err, model=master_model(doc))
 
 converts the masters' cubics to quadratics together (fontTools.cu2qu,
 interpolatable, within `max_err` font units, contours turned to TrueType's
-direction) and rounds every point to an integer, in place. ufo2ft then
-compiles them as they are (no conversion of its own, no rounding left to
-do), so the glyf table of the default master and every master's deltas hold
-exactly these coordinates.
+direction) and rounds them, in place. ufo2ft then compiles them as they are
+(no conversion of its own, no rounding left to do), so that the font at
+each master's location has exactly these coordinates.
 
-Rounding is to the nearest integer (otRound), checked against the engine's
-own outline (the cubics, before conversion): the integer outline's ink may
+A delta is a whole number. At a master that takes a fraction of other
+masters' deltas (one inside their regions of the variation model), those
+fractions give a base S, and its coordinates are S plus whole numbers:
+varLib's delta for it is then exactly those numbers (quantize_across). With
+only whole weights (two masters, or masters on a grid) S is an integer and
+so are all the coordinates.
+
+Rounding is to the nearest such value (otRound), checked against the
+engine's own outline (the cubics, before conversion): the rounded outline's ink may
 differ from it only within QUANT_UNITS of its edges (defects()). Plain
 rounding moves an edge by up to 0.7 units, but two places magnify that:
 
@@ -24,8 +30,8 @@ rounding moves an edge by up to 0.7 units, but two places magnify that:
   crossing moves along them by the edge's move over the angle's sine.
 
 Where plain rounding leaves a defect, repair() moves points near it to
-another of their four integer neighbours (floor or ceiling in x and y)
-until none is left: no point moves more than a unit from its float place.
+another of their four neighbours (floor or ceiling in x and y) until none
+is left: no point moves more than a unit from its float place.
 """
 
 from __future__ import annotations
@@ -188,18 +194,28 @@ def _spots(found) -> list[np.ndarray]:
     return [c for _, c in sorted(spots, key=lambda s: -s[0])]
 
 
+def _lattice(f: float, b: float) -> list[float]:
+    """The values b + n (n whole) on either side of f."""
+    lo = b + math.floor(f - b)
+    return [lo] if lo == f else [lo, lo + 1]
+
+
 def repair(
     ref: list[np.ndarray],
     floats: Contours,
     on: list[list[bool]],
     q: Contours,
     limit: float = QUANT_UNITS,
+    base: Contours | None = None,
 ) -> tuple[Contours, int]:
     """`q` (the rounded `floats`) with points near each defect moved to other
-    integer neighbours of their float places, greedily, while that lowers the
-    defect pixels in a window about it; each defect (by its centre) is
-    worked on once. Returns the contours and the number of defect pixels
-    left."""
+    neighbours of their float places, greedily, while that lowers the defect
+    pixels in a window about it; each defect (by its centre) is worked on
+    once. A point's neighbours are the integers either side in x and y, or,
+    with `base`, its base point plus those integers. Returns the contours
+    and the number of defect pixels left."""
+    if base is None:
+        base = [[(0, 0)] * len(c) for c in floats]
     q = [list(c) for c in q]
     found = defects(ref, _polys(q, on), limit=limit)
     tried: set = set()
@@ -225,9 +241,8 @@ def repair(
         for _ in range(PASSES):
             improved = False
             for _, ci, pi in near:
-                fx, fy = floats[ci][pi]
-                xs, ys = {math.floor(fx), math.ceil(fx)}, {math.floor(fy), math.ceil(fy)}
-                for cand in sorted((x, y) for x in xs for y in ys):
+                (fx, fy), (bx, by) = floats[ci][pi], base[ci][pi]
+                for cand in [(x, y) for x in _lattice(fx, bx) for y in _lattice(fy, by)]:
                     if cand == q[ci][pi]:
                         continue
                     trial = [list(c) for c in q]
@@ -244,15 +259,53 @@ def repair(
 
 
 def quantize_glyph(
-    ref: list[np.ndarray], floats: Contours, on: list[list[bool]]
+    ref: list[np.ndarray], floats: Contours, on: list[list[bool]], base: Contours | None = None
 ) -> tuple[Contours, int]:
-    """A glyph's quadratic contours rounded (otRound), then repaired against
-    `ref` (the engine's outline as polylines): (integer contours, defect
-    pixels left)."""
-    q = [[(otRound(x), otRound(y)) for x, y in pts] for pts in floats]
+    """A glyph's quadratic contours rounded (otRound; with `base`, the base
+    point plus the rounded difference), then repaired against `ref` (the
+    engine's outline as polylines): (contours, defect pixels left)."""
+    if base is None:
+        q = [[(otRound(x), otRound(y)) for x, y in pts] for pts in floats]
+    else:
+        q = [
+            [(bx + otRound(x - bx), by + otRound(y - by)) for (x, y), (bx, by) in zip(pts, bs)]
+            for pts, bs in zip(floats, base)
+        ]
     if not ref:
         return q, 0
-    return repair(ref, floats, on, q)
+    return repair(ref, floats, on, q, base=base)
+
+
+Model = tuple[list[int], list[dict[int, float]]]
+
+
+def quantize_across(
+    refs: list[list[np.ndarray]], floats: list[Contours], on: list[list[bool]], model: Model
+) -> tuple[list[Contours], list[int]]:
+    """One glyph in every master, in the order of the variation model
+    (master_model): where the earlier masters' whole deltas, weighted, give
+    a master the base S, its coordinates are S plus whole numbers (rounded
+    and repaired, quantize_glyph), so that varLib's delta for it is exactly
+    those numbers and the font at its location exactly these coordinates.
+    The first (the default) gets integers. Returns the coordinates and the
+    defect pixels left, by master."""
+    order, weights = model
+    out: list = [None] * len(floats)
+    left = [0] * len(floats)
+    deltas: list[np.ndarray] = []
+    for k, i in enumerate(order):
+        flat = np.array([p for c in floats[i] for p in c], dtype=float).reshape(-1, 2)
+        base_flat = sum((w * deltas[j] for j, w in weights[k].items()), np.zeros_like(flat))
+        whole = bool(np.all(base_flat == np.round(base_flat)))
+        base = None
+        if not whole:
+            it = iter(base_flat.tolist())
+            base = [[tuple(next(it)) for _ in c] for c in floats[i]]
+        q, left[i] = quantize_glyph(refs[i], floats[i], on, base)
+        q_flat = np.array([p for c in q for p in c], dtype=float).reshape(-1, 2)
+        deltas.append(q_flat - base_flat)
+        out[i] = q
+    return out, left
 
 
 def _contours(glyph) -> tuple[Contours, list[list[bool]]]:
@@ -263,37 +316,60 @@ def _contours(glyph) -> tuple[Contours, list[list[bool]]]:
 
 
 def quantize_masters(
-    fonts, max_err: float, workers: int | None = None
+    fonts, max_err: float, workers: int | None = None, model: Model | None = None
 ) -> dict[tuple[int, str], int]:
     """The masters' glyphs (ufoLib2 fonts, cubic) converted to quadratic
     together, within `max_err` font units, in TrueType's direction, and
-    rounded by quantize_glyph against their cubic outlines, in place, one
-    glyph per job in the pool. Returns the defect pixels left, by (master
-    index, glyph name), for the glyphs that keep any. `workers`: the pool's
-    size (default all cores but two); 1 runs in this process."""
+    rounded against their cubic outlines, in place, one glyph per job in the
+    pool: by quantize_across with `model` (master_model), else each master
+    to integers by itself (quantize_glyph; right when no master takes a
+    fraction of another's deltas). Returns the defect pixels left, by
+    (master index, glyph name), for the glyphs that keep any. `workers`: the
+    pool's size (default all cores but two); 1 runs in this process."""
     from tools.space.pool import run_parallel
 
+    if model is None:
+        model = (list(range(len(fonts))), [{} for _ in fonts])
     refs = [{g.name: glyph_polygons(g) for g in font} for font in fonts]
     fonts_to_quadratic(fonts, max_err=max_err, reverse_direction=True, remember_curve_type=False)
-    keys, jobs = [], []
-    for m, font in enumerate(fonts):
-        for glyph in font:
-            floats, on = _contours(glyph)
-            keys.append((m, glyph.name))
-            jobs.append((quantize_glyph, (refs[m][glyph.name], floats, on), {}))
+    names = [g.name for g in fonts[0]]
+    jobs = []
+    for name in names:
+        floats, on = zip(*(_contours(font[name]) for font in fonts))
+        jobs.append((quantize_across, ([r[name] for r in refs], list(floats), on[0], model), {}))
     if workers == 1:
         results = [fn(*args, **kwargs) for fn, args, kwargs in jobs]
     else:
         done = run_parallel(jobs, workers, quiet=True)
-        bad = [f"{name} of master {m}: {r.error}" for (m, name), r in zip(keys, done) if not r.ok]
+        bad = [f"{name}: {r.error}" for name, r in zip(names, done) if not r.ok]
         if bad:
             raise RuntimeError("quantizing " + "; ".join(bad))
         results = [r.value for r in done]
     left = {}
-    for (m, name), (q, n) in zip(keys, results):
-        for contour, pts in zip(fonts[m][name].contours, q):
-            for p, (x, y) in zip(contour.points, pts):
-                p.x, p.y = x, y
-        if n:
-            left[(m, name)] = n
+    for name, (coords, n) in zip(names, results):
+        for m, (font, q) in enumerate(zip(fonts, coords)):
+            for contour, pts in zip(font[name].contours, q):
+                for p, (x, y) in zip(contour.points, pts):
+                    p.x, p.y = _tidy(x), _tidy(y)
+            if n[m]:
+                left[(m, name)] = n[m]
     return left
+
+
+def _tidy(v):
+    """A whole float as an int."""
+    return int(v) if float(v).is_integer() else float(v)
+
+
+def master_model(doc) -> Model:
+    """The variation model varLib builds from the designspace `doc` (its
+    sources' fonts loaded or not): (the master index at each position of
+    the model's order, per position the weights of the earlier positions'
+    deltas at its location)."""
+    from fontTools.varLib import load_designspace
+    from fontTools.varLib.models import VariationModel
+
+    ds = load_designspace(doc, require_sources=False)
+    locs = [{ds.axes[k].tag: v for k, v in loc.items()} for loc in ds.normalized_master_locs]
+    model = VariationModel(locs, axisOrder=[a.tag for a in ds.axes.values()])
+    return list(model.reverseMapping), [dict(w) for w in model.deltaWeights]
