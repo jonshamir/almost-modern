@@ -31,19 +31,16 @@ Phase 2 work done while Jon was asleep, on branch `phase-2`. Nothing went to `ma
 | 6 (refit) | a/7 switch rules, up to 3 boxes per glyph | disagreements with Knuth's test: a 335 → 175, 7 359 → 160 of 2,499; all anchors on Knuth's side. Figure: notes/evidence/phase2/branches.png |
 | 8 | Line segments and a/7 alternates in the UFO | reviewed |
 | 7 | Structure plan: decisions made once across masters | points 44,223 → 14,998 (34%); all glyphs compatible and within tolerance in 20 masters, except fi, ffi, d and u (see item 1). Figure: notes/evidence/phase2/points.png |
-
-## First variable font
-
-notes/evidence/phase2/variable-specimen.png: a two-master test build (Regular 10 + Bold 10), shaped by HarfBuzz. The `a` switches to Knuth's bold construction between wght 500 and 550, per the rule.
-
-## In progress
-
 | 6c | Overshoot floor (1 unit) | reviewed; 63 glyphs at 2 of 31 locations change, no anchor changes |
 | 9 | Masters with both a/7 constructions | reviewed |
 | 10 | Variable-font build, reproducible | reviewed |
 | 11 | Measurement of any point in the space | reviewed |
 | 12 | Master placement loop (code) | reviewed; real run not started yet |
 | 13 | Size report and figures; UPM 1000 vs 2000 | reviewed; UPM 1000 saves 15% WOFF2 but 94/256 comparisons exceed 2 units (vs 6) |
+
+## First variable font
+
+notes/evidence/phase2/variable-specimen.png: a two-master test build (Regular 10 + Bold 10), shaped by HarfBuzz. The `a` switches to Knuth's bold construction between wght 500 and 550, per the rule.
 
 ## In progress
 
