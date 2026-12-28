@@ -299,7 +299,7 @@ By glyph:
 
 **What changes.** `apex_o#` is held at max(value, 0 units) at every location; `apex_o` and `apex_oo` follow it (cmbase.mf:529, 536). Its users are Delta and Lambda (greeku.mf:30, 75), the ring accent (accent.mf:92), 4 (romand.mf:124), A, V and W (romanu.mf:19, 575, 605) and v and w (romanl.mf:645, 675).
 
-**Why.** Knuth's `apex_o#` extrapolates below 0 at the heavy, large corner (wght from about 700 at opsz 24). There the A's apex falls below the cap height (-4.7 units at wght 700, -16.2 units at wght 800) and the V's point stops above the baseline (3.1 and 10.8 units). The floor puts both exactly on their lines. It changes nothing at opsz 10, and nothing at the anchors, where `apex_o#` is >= 0. All nine glyphs stay plannable across Task 7's masters, which straddle the clamp (apex-floor-probe.md, from `python -m tools.space.deviations probe-apex`).
+**Why.** Knuth's `apex_o#` extrapolates below 0 at the heavy, large corner (from about wght 660 at opsz 24 and 753 at opsz 20; never at opsz 17.28 or below). There the A's apex falls below the cap height (-4.7 units at wght 700, -16.2 units at wght 800) and the V's point stops above the baseline (3.1 and 10.8 units). The floor puts both exactly on their lines. It changes nothing at opsz 10, and nothing at the anchors, where `apex_o#` is >= 0. All nine glyphs stay plannable across Task 7's masters, which straddle the clamp (apex-floor-probe.md, from `python -m tools.space.deviations probe-apex`).
 
 **Decided.** Jon, 2026-12-28
 
