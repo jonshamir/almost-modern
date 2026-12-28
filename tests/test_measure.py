@@ -313,34 +313,61 @@ def test_point_cache_round_trip(tmp_path, monkeypatch):
 
     monkeypatch.setattr(m, "MEASURE_CACHE", tmp_path)
     c = m.PointCache("k")
-    assert c.results() == {} and c.edges() == {}
+    assert c.results() == {} and c.refs() == {}
     c.new_results[("a", "d1")] = (3.5, [])
-    c.new_edges["a.alt"] = np.array([[1, 2], [3, 4]], np.int32)
+    c.new_refs["a.alt"] = np.array([[1, 2], [3, 4]], np.int32)
     c.save()
     d = m.PointCache("k")
     assert d.results() == {("a", "d1"): (3.5, [])}
-    assert np.array_equal(d.edges()["a.alt"], [[1, 2], [3, 4]])
+    assert np.array_equal(d.refs()["a.alt"], [[1, 2], [3, 4]])
     d.new_results[("b", "d2")] = (30.0, ["b: far"])
     d.save()
     assert set(m.PointCache("k").results()) == {("a", "d1"), ("b", "d2")}
 
 
 @tex
-def test_cached_point_equals_uncached(two_master_font, tmp_path, monkeypatch):
-    """The interior comparison from the cached paint edge, and a second
-    measurement read from the cache, give the uncached result exactly."""
+@pytest.mark.parametrize("anchor", [None, "cmb10"])
+def test_cached_point_equals_uncached(two_master_font, tmp_path, monkeypatch, anchor):
+    """The comparisons from the cached references (an interior point's
+    paint edge, an anchor's anchor_ref), and a second measurement read from
+    the cache, give the uncached result exactly."""
     import tools.space.measure as m
 
     monkeypatch.setattr(m, "MEASURE_CACHE", tmp_path)
-    loc = Location(600, 100, 10, 0)
-    plain = m.measure_point(two_master_font, loc, cache=False)
-    first = m.measure_point(two_master_font, loc)
+    loc = ANCHORS[anchor] if anchor else Location(600, 100, 10, 0)
+    plain = m.measure_point(two_master_font, loc, anchor, cache=False)
+    first = m.measure_point(two_master_font, loc, anchor)
     (key,) = [p.name for p in tmp_path.iterdir()]
-    assert (tmp_path / key / "edges.npz").exists()
+    assert (tmp_path / key / "refs.pkl.z").exists()
     # the paint edge from the cache, every comparison made again
     (tmp_path / key / "results.pkl").unlink()
-    second = m.measure_point(two_master_font, loc, workers=1)
-    third = m.measure_point(two_master_font, loc, workers=1)  # all from results.pkl
+    second = m.measure_point(two_master_font, loc, anchor, workers=1)
+    third = m.measure_point(two_master_font, loc, anchor, workers=1)  # all from results.pkl
     for r in (first, second, third):
         assert (r.worst, r.worst_glyph, r.failures, r.distances) == (
             plain.worst, plain.worst_glyph, plain.failures, plain.distances)
+
+
+@tex
+def test_anchor_check_is_check_glyph(two_master_font):
+    """anchor_check from anchor_ref gives check_glyph's GlyphCheck, field by
+    field, on every glyph at cmb10 and at cmr5 (not a master: other
+    distances, failures and topologies)."""
+    from tools.build.glyphs import glyph_identity
+    from tools.check.compare import check_glyph
+    from tools.space.generate import chars_at, reference_at
+    from tools.space.measure import anchor_check, anchor_ref
+
+    for a in ("cmb10", "cmr5"):
+        loc = ANCHORS[a]
+        glyphs = instance(two_master_font, loc)
+        chars = chars_at(loc)
+        gf, _ = reference_at(loc)
+        differ = []
+        for code, ch in sorted(chars.items()):
+            out = glyphs[glyph_identity(ch.name)[0]]
+            want = check_glyph(ch, out, gf.chars.get(code))
+            got = anchor_check(ch, out, anchor_ref(ch, gf.chars.get(code)))
+            if repr(got) != repr(want):
+                differ.append((a, ch.name, want, got))
+        assert differ == []
