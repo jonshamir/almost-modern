@@ -48,6 +48,7 @@ from tools.check.compare import (
     TIGHT_UNITS,
     GlyphCheck,
     check_glyph,
+    loose_limit,
     reference_gap_spot,
     tight_distance,
 )
@@ -455,7 +456,10 @@ def _why(c: GlyphCheck, error: str = "") -> str:
     if not c.tight <= TIGHT_UNITS:
         reasons.append(f"tight {c.tight:.2f}")
     if not c.loose_ok:
-        reasons.append(f"loose {c.loose:.2f} (ref_loose {c.ref_loose:.2f})")
+        reasons.append(
+            f"loose {c.loose:.2f} > limit {loose_limit(c.ref_loose):.2f} "
+            f"(ref_loose {c.ref_loose:.2f})"
+        )
     if not c.topo_ok:
         reasons.append("topology")
     if c.vanished:
@@ -466,14 +470,12 @@ def _why(c: GlyphCheck, error: str = "") -> str:
 
 
 def _loose_only(c: GlyphCheck) -> bool:
-    """Failing on the loose distance alone, the outline exactly as far from
-    METAFONT's bitmap as the logged paint: a reference gap
-    (notes/phase1-floor-ceiling.md §4)."""
+    """Failing on the loose distance alone: farther from METAFONT's bitmap than
+    loose_limit allows, every other check passing."""
     return (
         not c.ok
         and not c.loose_ok
         and bool(np.isfinite(c.loose))
-        and c.loose == c.ref_loose
         and c.tight <= TIGHT_UNITS
         and c.topo_ok
         and not c.vanished
@@ -622,22 +624,24 @@ def report_markdown(
             "",
             "### Failing glyphs: loose only",
             "",
-            "Every other check passes. `engine = ref_loose` means the outline is as "
-            "far from METAFONT's bitmap as the logged MetaPost paint it follows; "
-            "the spot is where paint and GF disagree most (glyph coordinates, units).",
+            "Every other check passes; the outline is farther from METAFONT's bitmap "
+            "than the limit. Where the paint has a reference gap, the spot is where "
+            "paint and GF disagree most (glyph coordinates, units).",
             "",
         ]
         if loose_only:
             lines += [
-                "| font | glyph | loose | ref_loose | engine | worst spot | side |",
+                "| font | glyph | loose | ref_loose | limit | worst spot | side |",
                 "|---|---|---|---|---|---|---|",
             ]
             for r, n, c in loose_only:
-                same = "= ref_loose" if abs(c.loose - c.ref_loose) < 1e-9 else "differs"
-                d, (x, y), side = r.gap_spots.get(n, (float("nan"), (0, 0), "–"))
+                spot, side = "–", "–"
+                if n in r.gap_spots:
+                    _, (x, y), side = r.gap_spots[n]
+                    spot = f"({x}, {y})"
                 lines.append(
-                    f"| {r.font} | {n} | {c.loose:.2f} | {c.ref_loose:.2f} | {same} "
-                    f"| ({x}, {y}) | {side} |"
+                    f"| {r.font} | {n} | {c.loose:.2f} | {c.ref_loose:.2f} "
+                    f"| {loose_limit(c.ref_loose):.2f} | {spot} | {side} |"
                 )
         else:
             lines.append("None.")
@@ -686,8 +690,8 @@ def report_markdown(
             "",
             f"### Reference gaps (ref_loose > {LOOSE_UNITS})",
             "",
-            "The logged MetaPost paint against METAFONT's bitmap; each one fails "
-            "its glyph (notes/phase1-floor-ceiling.md §4).",
+            "The logged MetaPost paint against METAFONT's bitmap; each glyph's loose "
+            f"limit is ref_loose + {TIGHT_UNITS:g} (notes/phase1-floor-ceiling.md §4).",
             "",
         ]
         gaps = [
