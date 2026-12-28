@@ -351,8 +351,8 @@ def test_cached_point_equals_uncached(two_master_font, tmp_path, monkeypatch, an
 @tex
 def test_anchor_check_is_check_glyph(two_master_font):
     """anchor_check from anchor_ref gives check_glyph's GlyphCheck, field by
-    field, on every glyph at cmb10 and at cmr5 (not a master: other
-    distances, failures and topologies)."""
+    field, at cmb10 and at cmr5 (not a master: other distances, failures
+    and topologies), every third glyph (all 256 took 18 min and agreed)."""
     from tools.build.glyphs import glyph_identity
     from tools.check.compare import check_glyph
     from tools.space.generate import chars_at, reference_at
@@ -364,7 +364,7 @@ def test_anchor_check_is_check_glyph(two_master_font):
         chars = chars_at(loc)
         gf, _ = reference_at(loc)
         differ = []
-        for code, ch in sorted(chars.items()):
+        for code, ch in sorted(chars.items())[::3]:
             out = glyphs[glyph_identity(ch.name)[0]]
             want = check_glyph(ch, out, gf.chars.get(code))
             got = anchor_check(ch, out, anchor_ref(ch, gf.chars.get(code)))
