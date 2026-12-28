@@ -15,6 +15,22 @@ Where every part of Almost Modern comes from.
 - **Rule:** never edit these files. Changes go in new, differently named files
   in `sources/overlay/`.
 
+## Knuth's Concrete Roman sources
+
+- **Files:** `sources/concrete/` (14 METAFONT files and the package README:
+  the complete `mf/` directory of the CTAN package; its `tfm/` directory is
+  not vendored, since references are generated from the sources)
+- **Origin:** CTAN, `fonts/concrete`, downloaded as
+  `https://mirrors.ctan.org/fonts/concrete.zip` on 2026-12-28 (files dated
+  1995-06-13; CTAN distribution by Ulrik Vieth, 1999-03-18).
+- **What they are:** parameter files only. Each runs Knuth's Computer Modern
+  programs (`cmbase`, `roman`, `csc`, `textit`, `mathit`, `olddig`) from
+  `sources/knuth/` with Concrete's parameters.
+- **License:** Knuth's terms, as for Computer Modern: unmodified files may be
+  redistributed; modified files must be renamed.
+- **Integrity:** `sources/concrete.sha256`, checked by `tests/test_sources.py`.
+- **Rule:** never edit these files.
+
 ## Other sources
 
 None yet. Code from any other project (EC/TC, Latin Modern, CM-Super,
