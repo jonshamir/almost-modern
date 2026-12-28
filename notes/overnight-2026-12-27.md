@@ -17,7 +17,9 @@ Phase 2 work done while Jon was asleep, on branch `phase-2`. Nothing went to `ma
    - `stem_corr#`: negligible.
 3. **No space glyph.** Knuth's text fonts have no `space` glyph (TeX makes spaces from glue), so the font has none either. A usable font needs one. Its width (e.g. Knuth's `space#` parameter, which varies with the axes) is your call, and it would go in the deviations register.
 4. **Vertical metrics** (ascender, descender, line gap) are ufo2ft's defaults for now. Deriving them from Knuth's parameters (`asc_height#`, `desc_depth#`, ...) is planned but not decided.
-5. **`cut_corners` by majority (Task 7).** Where a cut crosses near a knot, the plan keeps the corner most masters keep, not always the default's. Using the default's put fl 28.8 units off at wght 300 opsz 5 slnt −12. This is an engineering call, mentioned so you know.
+5. **Size budget vs. exact anchors.** Task 12 estimates that keeping all 21 Knuth fonts exact needs about 2,800+ bytes of WOFF2 per glyph, over the ~2,500 budget. Per your rule, anchors win: the placement keeps adding masters until every anchor is exact, then reports the overage. The way to get back under budget is sparse masters, meaning per-glyph masters only where a glyph needs them. varLib supports that, but it isn't built. Your call whether to pursue it now or accept the overage for Phase 2.
+6. **Integer rounding at the masters.** Rounding outline coordinates to whole units for the font file opened a 1-unit hole in Σ and a slit between B's bowls, and pushed five bold glyphs just over the 2-unit tolerance. An investigation and fix (Task 10b) is running. If the fix needs a shape change, it goes to you.
+7. **`cut_corners` by majority (Task 7).** Where a cut crosses near a knot, the plan keeps the corner most masters keep, not always the default's. Using the default's put fl 28.8 units off at wght 300 opsz 5 slnt −12. This is an engineering call, mentioned so you know.
 
 ## What landed
 
