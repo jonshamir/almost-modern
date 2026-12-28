@@ -62,7 +62,9 @@ updated 2026-12-25.
   ligatures.
 - **Every Knuth font in scope is a named instance** at an exact axis location
   (cmr5–cmr17, cmb10, cmbx5–cmbx12, cmsl8–cmsl12, cmbxsl10, and the italic,
-  sans and typewriter sets in their own files).
+  sans and typewriter sets in their own files). Knuth's Concrete Roman
+  (ccr5–ccr10, ccsl10) is a named instance of the roman too (Phase 4); ccti10
+  goes with the italic and cccsc10 with the small caps.
 - **Tolerances (targets, to be confirmed in Phase 1):**
   - Outline distance at Knuth anchors, against two references (section 8):
     tight against rasterised MetaPost geometry, the ideal shapes from the same
@@ -226,6 +228,13 @@ Key engineering points:
 | Slant | `slnt` | 0; −9.46° = cmsl (slant 1/6) | `slant` | Could extend to −14.04° (slant 1/4) |
 | Grade | `GRAD` | 0 = `blacker 0` | `blacker` | Changes stroke weight, not advance widths |
 | Contrast | `YOPQ` | default = cmr values | `hair#`, `vair#`, `cap_hair#` (and related thin strokes) | Registered parametric "thin stroke" axis |
+
+**Concrete** (Jon, 2026-12-28): Knuth's Concrete Roman runs the same
+programs with different parameters (lower contrast, heavier hairlines). It is
+a named instance of the roman, not a separate file: a point (or an opsz line,
+ccr5–ccr10) reached through the axes once `YOPQ` and `GRAD` exist. Whether
+every parameter it changes is reachable through the axes is checked in
+Phase 4; any that isn't needs its own axis or a masters-only correction.
 
 Bold at sizes other than 10pt: cmbx5–cmbx12 exist only as bold extended.
 Derive the non-extended bold by removing the width component with the
@@ -392,6 +401,10 @@ with real CM look right.
 - [ ] `GRAD` from `blacker`; confirm advance widths do not move.
 - [ ] `YOPQ` from the thin-stroke parameters, with limits.
 - [ ] Add these as sparse masters; re-check file size.
+- [ ] Concrete: vendor Knuth's Concrete sources (ccr5–ccr10, ccsl10, ccti10,
+      cccsc10; CTAN `concrete`, pristine, with checksums), list the parameters
+      that differ from cmr, check they are reachable through the axes, and
+      add the named instances (exact at their anchors, like Knuth's CM fonts).
 
 **Done when** both axes work across the whole designspace within budget.
 **First public pre-release (0.x) fits here.**
