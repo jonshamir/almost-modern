@@ -194,6 +194,32 @@ def test_the_overshoot_floor_keeps_the_erase_glyphs_compatible(planned_corners, 
     assert max(res["tight"]) <= TIGHT_UNITS, (code, res["tight"])
 
 
+# the glyphs that use apex_o or apex_oo: Delta, Lambda, ring accent, 4, A, V, W,
+# v, w (greeku.mf:30, 75, accent.mf:92, romand.mf:124, romanu.mf:19, 575, 605,
+# romanl.mf:645, 675)
+APEX = (0o1, 0o3, 0o27, *map(ord, "4AVWvw"))
+
+
+@pytest.fixture(scope="module")
+def planned_apexes():
+    from tools.space.pool import run_parallel
+
+    jobs = [(plan_glyph, (code, tuple(FOUR + CORNERS)), {}) for code in APEX]
+    results = run_parallel(jobs, quiet=True)
+    assert all(r.ok and "error" not in r.value for r in results), [
+        r.error or r.value.get("error") for r in results]  # fmt: skip
+    return {code: r.value for code, r in zip(APEX, results)}
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("code", APEX)
+def test_the_apex_floor_keeps_the_apex_glyphs_compatible(planned_apexes, code):
+    # the 20 masters straddle the clamp (wght 800 opsz 24 is clamped)
+    res = planned_apexes[code]
+    assert res["compatible"], code
+    assert max(res["tight"]) <= TIGHT_UNITS, (code, res["tight"])
+
+
 # --- the rules one by one ----------------------------------------------------
 
 

@@ -144,10 +144,9 @@ def test_overshoot_floor_holds_o_at_one_unit_and_nothing_else():
     raw, floored = params_at(HEAVY_BIG, NO_O_FLOOR).values, params_at(HEAVY_BIG).values
     assert OVERSHOOT_FLOOR_UNITS == 1.0  # the controller's ruling, 2026-12-28
     assert raw["o#"] < 0 and floored["o#"] == pytest.approx(1.0 / UPM)
-    for k, v in raw.items():  # apex_o# and the rest stay
+    for k, v in raw.items():  # the rest stay
         if k != "o#":
             assert floored[k] == v, k
-    assert raw["apex_o#"] < 0  # on the watch list, not floored
 
 
 def test_overshoot_floor_is_continuous():
@@ -162,11 +161,12 @@ def test_overshoot_floor_is_continuous():
             prev = v, raw
 
 
-def test_both_floors_are_parameter_deviations():
-    assert PARAM_DEVIATIONS == {HAIRLINE_FLOOR, OVERSHOOT_FLOOR}
-    both = params_at(HEAVY_BIG, PARAM_DEVIATIONS).values
-    assert both == params_at(HEAVY_BIG, NO_O_FLOOR).values  # the hairlines don't bind here
-    assert both["o#"] < 0
+def test_the_floors_are_parameter_deviations():
+    assert PARAM_DEVIATIONS == {HAIRLINE_FLOOR, OVERSHOOT_FLOOR, APEX_FLOOR}
+    none = params_at(HEAVY_BIG, PARAM_DEVIATIONS).values
+    # the hairlines don't bind here
+    assert none == params_at(HEAVY_BIG, frozenset({OVERSHOOT_FLOOR, APEX_FLOOR})).values
+    assert none["o#"] < 0 and none["apex_o#"] < 0
     lean = Location(300, 100, 6, 0)
     assert params_at(lean, PARAM_DEVIATIONS) == params_at(lean, NO_FLOOR)
 
@@ -183,3 +183,39 @@ def test_a_floor_left_out_of_the_shipped_set_is_not_applied(monkeypatch):
     monkeypatch.setattr(axes, "PARAM_DEVIATIONS", frozenset({OVERSHOOT_FLOOR}))
     assert params_at(lean).values["hair#"] == params_at(lean, NO_O_FLOOR).values["hair#"]
     assert params_at(lean) == params_at(lean, NO_O_FLOOR)
+
+
+# --- the apex floor (a deviation: tools/space/deviations.py) ---
+
+from tools.space.axes import APEX_FLOOR, APEX_FLOOR_UNITS  # noqa: E402
+
+NO_APEX_FLOOR = frozenset({APEX_FLOOR})
+
+
+@pytest.mark.parametrize("font", list(ANCHORS))
+def test_apex_floor_changes_no_anchor(font):
+    # Knuth's apex_o# is >= 0 in all 21 fonts, so the floor is a no-op there
+    assert read_params(font).values["apex_o#"] >= 0
+    assert params_at(ANCHORS[font], NO_APEX_FLOOR).values["apex_o#"] >= 0
+    assert params_at(ANCHORS[font]) == params_at(ANCHORS[font], NO_APEX_FLOOR)
+
+
+@pytest.mark.parametrize("wght", [700, 800])
+def test_apex_floor_holds_apex_o_at_zero_and_nothing_else(wght):
+    loc = Location(wght, 100, 24, 0)
+    raw, floored = params_at(loc, NO_APEX_FLOOR).values, params_at(loc).values
+    assert APEX_FLOOR_UNITS == 0.0  # Jon, 2026-12-28
+    assert raw["apex_o#"] < 0 and floored["apex_o#"] == 0.0
+    for k, v in raw.items():
+        if k != "apex_o#":
+            assert floored[k] == v, k
+
+
+def test_apex_floor_changes_nothing_at_opsz_10_and_is_continuous():
+    for w in range(300, 801, 50):
+        loc = Location(w, 100, 10, 0)
+        assert params_at(loc) == params_at(loc, NO_APEX_FLOOR), w
+    for w in range(650, 801, 5):
+        loc = Location(w, 100, 24, 0)
+        raw = params_at(loc, NO_APEX_FLOOR).values["apex_o#"]
+        assert params_at(loc).values["apex_o#"] == max(raw, APEX_FLOOR_UNITS / UPM)
