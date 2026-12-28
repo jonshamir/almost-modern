@@ -573,14 +573,27 @@ def _extent(out) -> tuple[float, float, float, float]:
     return p[:, 0].min(), p[:, 0].max(), p[:, 1].min(), p[:, 1].max()
 
 
-def _closeup(ax, a, b, x0, y_line, above: bool, width=150, depth=40):
+def _union(ax, out, colour, xlim, ylim, res=8.0, lw=1.4):
+    """The outline's ink boundary (all its pieces as one shape, no seams)
+    inside the window, traced on a raster at `res` px per unit."""
+    box = (int(np.floor(xlim[0] * res)), int(np.floor(ylim[0] * res)),
+           int(np.ceil(xlim[1] * res)), int(np.ceil(ylim[1] * res)))  # fmt: skip
+    img = winding(out.polygons(64), res, box) != 0
+    xs = (box[0] + np.arange(img.shape[1]) + 0.5) / res
+    ys = (box[3] - np.arange(img.shape[0]) - 0.5) / res
+    ax.contour(xs, ys, img.astype(float), levels=[0.5], colors=[colour], linewidths=lw)
+
+
+def _closeup(ax, a, b, x0, y_line, above: bool, width=150, depth=40, ylim=None):
     """Overlay outlines a (blue, with the floor) and b (red, without) around
     (x0, y_line), the line in black."""
-    _outline(ax, b, RED, lw=1.6)
-    _outline(ax, a, BLUE, lw=1.2)
+    xlim = (x0 - width / 2, x0 + width / 2)
+    ylim = ylim or (y_line - (12 if above else depth), y_line + (depth if above else 12))
+    _union(ax, b, RED, xlim, ylim, lw=1.8)
+    _union(ax, a, BLUE, xlim, ylim, lw=1.1)
     ax.axhline(y_line, color="k", lw=0.8)
-    ax.set_xlim(x0 - width / 2, x0 + width / 2)
-    ax.set_ylim(y_line - (12 if above else depth), y_line + (depth if above else 12))
+    ax.set_xlim(*xlim)
+    ax.set_ylim(*ylim)
     ax.set_aspect("equal")
     ax.tick_params(labelsize=7)
 
@@ -614,7 +627,7 @@ def overshoot_weights() -> Path:
         x = _text(ax, f, "oO", space=0)
         v = params_at(loc).values
         for y in (0, v["x_height#"] * UPM, v["cap_height#"] * UPM):
-            ax.axhline(y, color=RED, lw=0.6)
+            ax.axhline(y, color=GREY, lw=0.6)
         ax.set_xlim(-30, x + 30)
         ax.set_ylim(-120, 1520)
         ax.set_aspect("equal")
@@ -646,8 +659,9 @@ def overshoot_weights() -> Path:
     return _weights_figure(
         [("o and O", whole), ("o's bottom", bottom), ("O's top", top)],
         "Overshoot across weights (wdth 100). Red: Knuth's extrapolation (no floor); blue: o# held ≥ 1 unit "
-        "(identical, hidden, wherever o# is already above 1).\nBlack lines: baseline and cap height; "
-        "numbers measured on the outlines: no floor → with floor",
+        "(identical, hidden, wherever o# is already above 1).\nTop rows: the shipped glyphs, grey lines at "
+        "baseline, x-height and cap height. Close-ups: black line; numbers measured on the outlines, "
+        "no floor → with floor",
         "review-overshoot-weights.png",
     )
 
@@ -668,8 +682,8 @@ def apex_weights() -> Path:
     def whole(ax, loc):
         f, _ = pair(loc)
         x = _text(ax, f, "AVW", space=0)
-        ax.axhline(0, color=RED, lw=0.6)
-        ax.axhline(params_at(loc).values["cap_height#"] * UPM, color=RED, lw=0.6)
+        ax.axhline(0, color=GREY, lw=0.6)
+        ax.axhline(params_at(loc).values["cap_height#"] * UPM, color=GREY, lw=0.6)
         ax.set_xlim(-30, x + 30)
         ax.set_ylim(-120, 1520)
         ax.set_aspect("equal")
@@ -686,8 +700,7 @@ def apex_weights() -> Path:
         pa = np.vstack(a.polygons())
         x0 = pa[pa[:, 1].argmax(), 0]
         ya, yb = _extent(a)[3], _extent(b)[3]
-        _closeup(ax, a, b, x0, cap, above=True, width=220, depth=60)
-        ax.set_ylim(cap - 40, cap + 60)
+        _closeup(ax, a, b, x0, cap, above=True, width=220, ylim=(cap - 40, cap + 60))
         ax.set_title(f"A's apex vs cap height: {yb - cap:+.1f} u" + (f" → {ya - cap:+.1f}" if abs(ya - yb) > 0.05 else ""),
                      fontsize=8)  # fmt: skip
 
@@ -697,15 +710,15 @@ def apex_weights() -> Path:
         pa = np.vstack(a.polygons())
         x0 = pa[pa[:, 1].argmin(), 0]
         ya, yb = _extent(a)[2], _extent(b)[2]
-        _closeup(ax, a, b, x0, 0, above=False, width=220, depth=60)
-        ax.set_ylim(-60, 40)
+        _closeup(ax, a, b, x0, 0, above=False, width=220, ylim=(-60, 40))
         ax.set_title(f"V's vertex vs baseline: {yb:+.1f} u" + (f" → {ya:+.1f}" if abs(ya - yb) > 0.05 else ""),
                      fontsize=8)  # fmt: skip
 
     main = _weights_figure(
         [("A V W", whole), ("A's apex", apex), ("V's vertex", vertex)],
         "Apex overshoot across weights (wdth 100). Red: Knuth's extrapolation; blue: apex_o# held ≥ 0 "
-        "(figure only, not in the register). Black lines: cap height, baseline",
+        "(figure only, not in the register).\nTop rows: the glyphs with the floor, grey lines at baseline and cap height. Close-ups: black line; "
+        "numbers measured on the outlines, no floor → with floor",
         "review-apex-weights.png",
     )
     # apex_corr# and width_adj# where each is least, against the same held at 0
@@ -715,29 +728,31 @@ def apex_weights() -> Path:
     a, b = build_outline(floored_chars(loc, "apex_corr#")[ord("A")]), build_outline(chars_at(loc)[ord("A")])
     cap = params_at(loc).values["cap_height#"] * UPM
     pa = np.vstack(b.polygons())
-    _closeup(ax, a, b, pa[pa[:, 1].argmax(), 0], cap, above=True, width=300, depth=80)
-    ax.set_ylim(cap - 220, cap + 90)
+    _closeup(ax, a, b, pa[pa[:, 1].argmax(), 0], cap, above=True, width=300, ylim=(cap - 220, cap + 90))
     ax.set_title(f"A at wght 300 wdth 90 opsz 5: apex_corr# "
                  f"{params_at(loc).values['apex_corr#'] * UPM:.1f} u (red) vs 0 (blue)", fontsize=10)  # fmt: skip
     ax = axes[1]
     loc = WIDTH_ADJ_LOC
     text = "EHMNOT"
-    fk, ff = chars_at(loc), floored_chars(loc, "width_adj#")
-    xk = _text(ax, fk, text, space=0, colour=RED)
-    _text(ax, ff, text, space=0)
-    for chars, y0, colour in ((fk, -150, RED), (ff, -260, BLUE)):
+    rows = ((chars_at(loc), 0, "Knuth: width_adj# {:.1f} u".format(params_at(loc).values["width_adj#"] * UPM), RED),
+            (floored_chars(loc, "width_adj#"), -2100, "held at 0", BLUE))  # fmt: skip
+    xmax = 0.0
+    for chars, y0, label, colour in rows:
         x = 0.0
         for c in text:
-            adv = build_outline(chars[ord(c)]).advance
-            ax.plot([x, x + adv], [y0, y0], color=colour, lw=3, solid_capstyle="butt")
-            ax.text(x + adv / 2, y0 - 25, f"{adv:.0f}", ha="center", va="top", fontsize=7, color=colour)
-            x += adv + 0.0
-    ax.set_xlim(-30, xk + 200)
-    ax.set_ylim(-420, 1500)
+            out = build_outline(chars[ord(c)])
+            ax.add_patch(_patch(out.polygons(24), x, y0, fc="black", ec="none"))
+            ax.plot([x + 8, x + out.advance - 8], [y0 - 120] * 2, color=colour, lw=3, solid_capstyle="butt")
+            ax.text(x + out.advance / 2, y0 - 170, f"{out.advance:.0f}", ha="center", va="top", fontsize=9, color=colour)
+            x += out.advance
+        ax.text(0, y0 + 1500, f"{label}: total {x:.0f}", fontsize=10, color=colour)
+        xmax = max(xmax, x)
+    ax.set_xlim(-30, xmax + 30)
+    ax.set_ylim(-2500, 1700)
     ax.set_aspect("equal")
     ax.set_axis_off()
-    ax.set_title(f"wght 300 wdth 125 opsz 5: width_adj# {params_at(loc).values['width_adj#'] * UPM:.1f} u. "
-                 "Black: held at 0; red bars: Knuth's advances, blue: held at 0", fontsize=10)  # fmt: skip
+    ax.set_title("width_adj# at wght 300 wdth 125 opsz 5: E F L O Q T get wider, H M N U narrower (advances in units)",
+                 fontsize=10)  # fmt: skip
     fig.suptitle("apex_corr# and width_adj# where each is least in the axis box")
     _save(fig, "review-apex-others.png")
     return main
