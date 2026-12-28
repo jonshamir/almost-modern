@@ -195,6 +195,46 @@ def test_build_two_master_font(two_master_font):
 
 
 @tex
+def test_spaces(two_master_font):
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    cmap = TTFont(two_master_font.ttf).getBestCmap()
+    assert (cmap[0x20], cmap[0xA0]) == ("space", "uni00A0")
+    for loc in (DEFAULT, ANCHORS["cmb10"], Location(550, 100, 10, 0), Location(800, 125, 24, -12)):
+        f = instantiateVariableFont(TTFont(two_master_font.ttf), vars(loc))
+        for name in ("space", "uni00A0"):
+            assert f["glyf"][name].numberOfContours == 0, (name, loc)
+            assert f["hmtx"][name][0] == 500, (name, loc)
+
+
+@tex
+def test_vertical_metrics(two_master_font):
+    f = TTFont(two_master_font.ttf)
+    hhea, os2 = f["hhea"], f["OS/2"]
+    assert (hhea.ascent, hhea.descent, hhea.lineGap) == (1700, -700, 0)
+    assert (os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap) == (1700, -700, 0)
+    assert (os2.usWinAscent, os2.usWinDescent) == (1700, 700)
+    assert os2.fsSelection & 1 << 7  # USE_TYPO_METRICS
+    # xHeight and capHeight follow Knuth's parameters; the strikeout position
+    # (ufo2ft's default, from xHeight) with them, and no line metric varies
+    assert {r.ValueTag for r in f["MVAR"].table.ValueRecord} == {"xhgt", "cpht", "stro"}
+    assert (os2.sxHeight, os2.sCapHeight) == (861, 1367)
+
+
+@tex
+def test_no_glyph_leaves_the_line_at_the_masters(two_master_font):
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    for loc in (DEFAULT, ANCHORS["cmb10"]):
+        glyf = instantiateVariableFont(TTFont(two_master_font.ttf), vars(loc))["glyf"]
+        for name in glyf.keys():
+            g = glyf[name]
+            if g.numberOfContours:
+                g.recalcBounds(glyf)
+                assert -700 <= g.yMin and g.yMax <= 1700, (name, loc, g.yMin, g.yMax)
+
+
+@tex
 def test_names_have_no_cm(two_master_font):
     f = TTFont(two_master_font.ttf)
     names = [r.toUnicode() for r in f["name"].names]
