@@ -137,12 +137,17 @@ def upm_markdown(rows: list[dict]) -> str:
             f"as UPM {base['upm']}: against the baseline it shows the grid alone, and against "
             "the plain UPM 1000 column the conversion alone."
         )
-    if base.get("second") is not None and base["worst"] > 2 * base["second"]:
+    outliers = [
+        f"{r['worst_at']} {r['worst_glyph']} at {_column(r)} "
+        f"({r['worst']:.2f} units, next {r['second']:.2f})"
+        for r in rows
+        if r.get("second") is not None and r["worst"] > 2 * r["second"]
+    ]
+    if outliers:
         lines += [
             "",
-            f"The change in the worst row comes from one outlier, {base['worst_at']} "
-            f"{base['worst_glyph']} at UPM {base['upm']} ({base['worst']:.2f} units; the next "
-            f"worst glyph there is at {base['second']:.2f}). Read the mean and the count instead.",
+            "The worst row is set by single outlying glyphs, so its changes say little about "
+            "the UPM; read the mean and the count. Outliers: " + "; ".join(outliers) + ".",
         ]
     return "\n".join(lines) + "\n"
 

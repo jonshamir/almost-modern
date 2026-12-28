@@ -103,9 +103,12 @@ def test_upm_markdown_states_the_conversion_tolerance():
 
 def test_upm_markdown_names_the_outlier_behind_the_worst_row():
     text = upm_markdown(upm_rows())
-    assert "one outlier, cmr10 Sigma" in text
+    assert "cmr10 Sigma at UPM 2000 (14.90 units, next 2.50)" in text
+    assert text.count("next ") == 1
     rows = upm_rows()
-    rows[0]["second"] = 14.0
+    rows[2] |= {"worst": 28.7, "worst_glyph": "Sigma", "second": 4.0}
+    assert "cmr10 Sigma at UPM 1000, conversion 0.5 (28.70 units, next 4.00)" in upm_markdown(rows)
+    rows[0]["second"] = rows[2]["second"] = 14.0
     assert "outlier" not in upm_markdown(rows)
 
 
