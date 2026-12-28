@@ -43,12 +43,18 @@ location (measure.PointCache).
 
     python -m tools.space.place                    # search; writes MASTERS and the notes
     python -m tools.space.place --from-committed   # MASTERS, built and measured
+    python -m tools.space.place --build-only       # MASTERS, built only (byte-identity checks)
     python -m tools.space.place --dry-run --max-points 8   # timing only
 
-writes MASTERS (search only), DATA_NOTE and EVIDENCE. --dry-run measures the
-starting set (or with --from-committed the committed one) at --max-points
-points, three times (cold, with the logged paint cached, all cached), and
-writes the timings to build/place/dry-run.md only.
+The search writes MASTERS (with the TTF's sha256), DATA_NOTE and EVIDENCE;
+wall-clock times go to build/place/timings.md only. --from-committed never
+touches those: it writes its reports under build/place/committed/ and fails
+(exit 1) only if an anchor fails, the TTF differs from the recorded one, or
+another point fails although the placement was within budget (over budget,
+the search stopped with points failing by design; it says so). --build-only
+writes build/place/committed-font/. --dry-run measures the starting set at
+--max-points points, three times (cold, with the references cached, all
+cached), and writes build/place/dry-run.md only.
 """
 
 from __future__ import annotations
@@ -132,7 +138,11 @@ def edge_midpoints() -> list[Location]:
 def sobol_points(seed: int = SEED, n: int = SAMPLES) -> list[Location]:
     """`n` points of a scrambled Sobol sequence (d=4, `seed`) scaled into
     AXES, each coordinate rounded to SAMPLE_DIGITS decimals."""
-    sample = qmc.Sobol(d=4, seed=seed).random(n)
+    with warnings.catch_warnings():
+        # `seed=` is the brief's interface and fixes the points (`rng=` draws
+        # others); a deprecation warning would not change them
+        warnings.simplefilter("ignore", DeprecationWarning)
+        sample = qmc.Sobol(d=4, seed=seed).random(n)
     lo = [AXES[t][0] for t in TAGS]
     hi = [AXES[t][1] for t in TAGS]
     scaled = qmc.scale(sample, lo, hi)
@@ -227,6 +237,29 @@ def _field_drift(old: object, new: object) -> str:
         return "changed"
     more = f", and {len(parts) - DRIFT_ITEMS} more" if len(parts) > DRIFT_ITEMS else ""
     return ", ".join(parts[:DRIFT_ITEMS]) + more
+
+
+DRIFT_GLYPHS = 20  # glyphs whose drift is listed in full per step
+
+
+def drift_summary(drift: list[str], glyphs: int = DRIFT_GLYPHS) -> list[str]:
+    """Markdown lines for one step's plan drift: a count of fields and
+    glyphs, which fields, then the full lines of the first `glyphs` glyphs
+    and a count of the rest."""
+    if not drift:
+        return ["  - plan drift: none"]
+    names = list(dict.fromkeys(line.split(":")[0] for line in drift))
+    fields: dict[str, int] = {}
+    for line in drift:
+        field_name = line.split(":", 1)[1].split()[0]
+        fields[field_name] = fields.get(field_name, 0) + 1
+    which = ", ".join(f"{f} {n}" for f, n in sorted(fields.items()))
+    out = [f"  - plan drift: {len(drift)} field(s) in {len(names)} glyph(s) ({which})"]
+    shown = set(names[:glyphs])
+    out += [f"    - {line}" for line in drift if line.split(":")[0] in shown]
+    if len(names) > glyphs:
+        out.append(f"    - and {len(names) - glyphs} more glyph(s)")
+    return out
 
 
 def plan_drift(old: dict, new: dict) -> list[str]:
@@ -404,10 +437,8 @@ class _Search:
             f"{len(new.failing)} of {len(self.points)} points fail"
         )
         if old is not None and old.plans is not new.plans:
-            drift = plan_drift(old.plans, new.plans)
-            self.note(f"  - plan drift: {len(drift)} field(s):" if drift else "  - plan drift: none")
-            for line in drift:
-                self.note(f"    - {line}")
+            for line in drift_summary(plan_drift(old.plans, new.plans)):
+                self.note(line)
         return new
 
     def stuck(self, cur: Round) -> None:
@@ -436,7 +467,12 @@ class _Search:
         removed = []
         for loc, reason in reversed(list(masters[1:])):
             locs = [m for m, _ in kept if m != loc]
-            t = self.evaluate(locs, f"screen without {location_text(loc)} ({reason})", plans=cur.plans)
+            try:
+                t = self.evaluate(locs, f"screen without {location_text(loc)} ({reason})", plans=cur.plans)
+            except Exception as e:  # the current plans can't build a subset: they should
+                raise PlacementError(
+                    f"screening the removal of {location_text(loc)}: {type(e).__name__}: {e}"
+                ) from e
             if cur.passing <= t.passing:
                 kept = [(m, r) for m, r in kept if m != loc]
                 removed.append((loc, reason))
@@ -475,6 +511,12 @@ class _Search:
         return cur, masters
 
 
+def _interior_last(masters: list[tuple[Location, str]]) -> str | None:
+    """The last master, as text, if it was added for an interior point."""
+    loc, reason = masters[-1]
+    return f"{location_text(loc)} ({reason})" if reason.startswith("worst point") else None
+
+
 def _reason(point: Point, r: PointResult) -> str:
     loc, anchor = point
     if anchor:
@@ -509,7 +551,7 @@ def place(
     points = list(points if points is not None else test_points())
     if start is None:
         start = [(DEFAULT, "default (cmr10)"), *((c, "corner") for c in corners())]
-    masters = list(start)
+    masters = [(plain(loc), why) for loc, why in start]
     if not masters or masters[0][0] != DEFAULT:
         raise ValueError("the first master must be at DEFAULT")
     s = _Search(points, measure, build, generate, plan, workers, out_dir, screen, say)
@@ -532,13 +574,15 @@ def place(
                     pruned = True
                     continue
                 s.note(f"- stopped: {cur.per_glyph:.0f} B/glyph is over {budget_per_glyph:g} with every anchor passing")
+                if _interior_last(masters):
+                    s.note(f"- kept over budget: the last master added, {_interior_last(masters)}")
                 over = True
                 break
             if len(masters) >= max_masters:
                 raise PlacementError(f"{len(masters)} masters and {len(cur.failing)} points still fail")
             # anchors first, whatever the size (they win over the budget)
             i = max(anchors or cur.failing, key=lambda j: cur.results[j].worst)
-            loc = points[i][0]
+            loc = plain(points[i][0])
             reason = _reason(points[i], cur.results[i])
             masters.append((loc, reason))
             key = frozenset(m for m, _ in masters)
@@ -576,6 +620,19 @@ def _num(v: float) -> float | int:
     return int(v) if float(v).is_integer() else float(v)
 
 
+def plain(loc: Location) -> Location:
+    """`loc` with whole coordinates as ints, as masters.json writes them, so
+    a master read back is the master searched (equal, and built alike)."""
+    return Location(*(_num(getattr(loc, t)) for t in TAGS))
+
+
+def file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
 def masters_data(pl: Placement) -> dict:
     return {
         "generated_by": COMMAND,
@@ -585,6 +642,7 @@ def masters_data(pl: Placement) -> dict:
             {"location": {t: _num(getattr(loc, t)) for t in TAGS}, "reason": reason}
             for loc, reason in pl.masters
         ],
+        "font": {"ttf_sha256": file_sha256(pl.report.ttf), "woff2_sha256": file_sha256(pl.report.woff2)},
         "size": {
             "woff2_bytes": pl.report.woff2_bytes,
             "glyphs": pl.report.glyphs,
@@ -602,10 +660,7 @@ def write_masters(pl: Placement, path: Path = MASTERS) -> None:
 
 def read_masters(path: Path = MASTERS) -> list[tuple[Location, str]]:
     data = json.loads(Path(path).read_text())
-    return [
-        (Location(*(float(m["location"][t]) for t in TAGS)), m["reason"])
-        for m in data["masters"]
-    ]
+    return [(plain(Location(*(m["location"][t] for t in TAGS))), m["reason"]) for m in data["masters"]]
 
 
 # --- the placement, saved ----------------------------------------------------
@@ -680,6 +735,17 @@ def _size_line(pl: Placement) -> str:
     )
 
 
+def _over_budget_lines(pl: Placement) -> list[str]:
+    if not pl.over_budget:
+        return []
+    lines = ["", "The search stopped over the budget with every anchor passing (anchors win); "
+             "the other failing points are reported, not fixed."]
+    last = _interior_last(pl.masters)
+    if last:
+        lines.append(f"The kept font's last master was added for an interior point: {last}.")
+    return lines
+
+
 def data_note(pl: Placement, how: str) -> str:
     """notes/phase2-data.md: the placement's outcome."""
     passing = sum(not r.failures for r in pl.results)
@@ -698,6 +764,7 @@ def data_note(pl: Placement, how: str) -> str:
         "## Size",
         "",
         _size_line(pl),
+        *_over_budget_lines(pl),
         "",
         "## Test points",
         "",
@@ -735,18 +802,17 @@ def evidence(pl: Placement, how: str) -> str:
         "",
         "## Evaluations",
         "",
-        "| step | masters | B/glyph | failing | worst | at | plan s | build s | measure s |",
-        "|---|---:|---:|---:|---:|---|---:|---:|---:|",
+        "Every master set built and measured (timings: `build/place/timings.md`).",
+        "",
+        "| step | masters | B/glyph | failing | worst | at |",
+        "|---|---:|---:|---:|---:|---|",
     ]
     for r in pl.rounds:
-        sec = r["seconds"]
         lines.append(
             f"| {r['what']} | {r['masters']} | {r['per_glyph']:.0f} | {r['failing']} | {r['worst']:.2f} | "
-            f"{r['worst_at']} | {sec.get('plan', 0):.0f} | {sec.get('build', 0):.0f} | {sec.get('measure', 0):.0f} |"
+            f"{r['worst_at']} |"
         )
     lines += [
-        "",
-        f"Total time: {pl.seconds / 60:.1f} min.",
         "",
         "## Every test point",
         "",
@@ -759,6 +825,76 @@ def evidence(pl: Placement, how: str) -> str:
             f"| {i} | {_kind(r)} | {_where(r.loc, r.anchor)} | {r.worst:.2f} | {r.worst_glyph} | {fails} |"
         )
     return "\n".join(lines) + "\n"
+
+
+def timings(pl: Placement) -> str:
+    """Wall-clock times of every evaluation (not for committed notes)."""
+    lines = [
+        "# Placement timings",
+        "",
+        "| step | masters | generate s | plan s | build s | measure s | slowest point s |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in pl.rounds:
+        sec = r["seconds"]
+        slowest = max(r["point_seconds"], default=0.0)
+        lines.append(
+            f"| {r['what']} | {r['masters']} | {sec.get('generate', 0):.0f} | {sec.get('plan', 0):.0f} | "
+            f"{sec.get('build', 0):.0f} | {sec.get('measure', 0):.0f} | {slowest:.0f} |"
+        )
+    lines += ["", f"Total: {pl.seconds / 60:.1f} min."]
+    return "\n".join(lines) + "\n"
+
+
+# --- the committed masters: rebuilt, judged ---------------------------------
+
+
+def build_committed(
+    out_dir: Path,
+    path: Path | None = None,
+    generate: Callable = masters_at,
+    plan: Callable = cached_font_plan,
+    build: Callable = build_variable,
+) -> BuildReport:
+    """The font from the masters in `path` (default MASTERS), planned afresh,
+    into `out_dir`; nothing is measured."""
+    locs = [loc for loc, _ in read_masters(path or MASTERS)]
+    ms = generate(locs)
+    kwargs = {"outline_cache": OUTLINE_CACHE} if build is build_variable else {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return build(ms, Path(out_dir), plans=plan(ms), **kwargs)
+
+
+def committed_verdict(pl: Placement, recorded: dict) -> tuple[int, list[str]]:
+    """(exit code, lines) for the committed masters rebuilt and measured:
+    non-zero if an anchor fails, or the TTF differs from the one recorded in
+    MASTERS, or another point fails although the placement was within budget
+    (over budget, the search stopped with points failing by design)."""
+    lines, code = [], 0
+    anchors = [r for r in pl.results if r.anchor and r.failures]
+    others = [r for r in pl.results if not r.anchor and r.failures]
+    if anchors:
+        code = 1
+        lines.append(f"FAIL: {len(anchors)} anchor(s) fail: " + ", ".join(r.anchor for r in anchors))
+    want = recorded.get("font", {}).get("ttf_sha256")
+    got = file_sha256(pl.report.ttf)
+    if want and got != want:
+        code = 1
+        lines.append(f"FAIL: the TTF differs from the committed build ({got} != {want})")
+    over = bool(recorded.get("size", {}).get("over_budget")) or pl.over_budget
+    if others:
+        if over:
+            lines.append(
+                f"note: {len(others)} interior point(s) fail; expected, the committed placement is "
+                "over budget by design (the search stopped once every anchor passed)"
+            )
+        else:
+            code = 1
+            lines.append(f"FAIL: {len(others)} interior point(s) fail within budget")
+    if code == 0:
+        lines.append("ok: every anchor exact" + ("" if want is None else ", the TTF as committed"))
+    return code, lines
 
 
 # --- the dry run -------------------------------------------------------------
@@ -820,8 +956,12 @@ def dry_run(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--from-committed", action="store_true", help="build and measure MASTERS, no search")
-    ap.add_argument("--dry-run", action="store_true", help="timings only; writes build/place/dry-run.md")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--from-committed", action="store_true",
+                      help="build and measure MASTERS, no search; reports under --out/committed")
+    mode.add_argument("--build-only", action="store_true",
+                      help="build the font from MASTERS into --out/committed-font; nothing measured")
+    mode.add_argument("--dry-run", action="store_true", help="timings only; writes --out/dry-run.md")
     ap.add_argument("--max-points", type=int, help="measure this many test points, spread through the list")
     ap.add_argument("--workers", type=int)
     ap.add_argument("--budget", type=float, default=BUDGET_PER_GLYPH)
@@ -831,10 +971,14 @@ def main(argv: list[str] | None = None) -> int:
     def say(line: str) -> None:
         print(line, flush=True)
 
+    if args.build_only:
+        rep = build_committed(args.out / "committed-font", MASTERS)
+        print(f"{rep.ttf}\n{rep.woff2}\nttf sha256 {file_sha256(rep.ttf)}\nwoff2 sha256 {file_sha256(rep.woff2)}")
+        return 0
     points = test_points()
     if args.max_points:
         points = spread(points, args.max_points)
-    start = read_masters() if args.from_committed else None
+    start = read_masters(MASTERS) if args.from_committed else None
     if args.dry_run:
         if start is None:
             start = [(DEFAULT, "default (cmr10)"), *((c, "corner") for c in corners())]
@@ -858,21 +1002,37 @@ def main(argv: list[str] | None = None) -> int:
     except PlacementError as e:
         print(f"stopped: {e}", file=sys.stderr)
         return 2
-    if args.max_points:
-        # a partial run never overwrites the committed outputs
-        (args.out / "placement.md").write_text(evidence(pl, how))
-        save_placement(pl, args.out / "placement-partial.pkl")
-        print(f"partial run: report in {args.out / 'placement.md'}")
-    else:
-        if not args.from_committed:
-            write_masters(pl)
-        save_placement(pl)
-        DATA_NOTE.write_text(data_note(pl, how))
-        EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
-        EVIDENCE.write_text(evidence(pl, how))
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "timings.md").write_text(timings(pl))
     print(_size_line(pl))
     failing = [r for r in pl.results if r.failures]
     print(f"{len(pl.results) - len(failing)} of {len(pl.results)} points pass; font in {args.out / 'current'}")
+    if args.max_points:
+        # a partial run never writes the committed outputs
+        (args.out / "placement.md").write_text(evidence(pl, how))
+        save_placement(pl, args.out / "placement-partial.pkl")
+        print(f"partial run: report in {args.out / 'placement.md'}")
+        return 1 if failing else 0
+    if args.from_committed:
+        # the committed notes are the search's; this run's go under build/
+        out = args.out / "committed"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "placement.md").write_text(evidence(pl, how))
+        (out / "phase2-data.md").write_text(data_note(pl, how))
+        save_placement(pl, PLACEMENT)
+        code, lines = committed_verdict(pl, json.loads(MASTERS.read_text()))
+        for line in lines:
+            print(line)
+        print(f"reports in {out}")
+        return code
+    write_masters(pl, MASTERS)
+    save_placement(pl, PLACEMENT)
+    DATA_NOTE.write_text(data_note(pl, how))
+    EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
+    EVIDENCE.write_text(evidence(pl, how))
+    if pl.over_budget:
+        print("over budget: the search stopped once every anchor passed; see the notes")
+        return 1 if any(r.failures for r in pl.results if r.anchor) else 0
     return 1 if failing else 0
 
 

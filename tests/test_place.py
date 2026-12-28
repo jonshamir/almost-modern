@@ -134,6 +134,7 @@ def test_place_stops_over_budget_with_anchors_winning(tmp_path):
     assert pl.over_budget and all(not r.failures for r in pl.results if r.anchor)
     # pruned to the two it cannot lose; the interior points near 550 still fail
     assert sorted(loc.wght for loc, _ in pl.masters) == [400, 700]
+    assert dict((loc.wght, why) for loc, why in pl.masters)[700].startswith("anchor")
     assert any(r.failures for r in pl.results if not r.anchor)
 
 
@@ -273,3 +274,130 @@ def test_committed_placement_reads_the_saved_run(tmp_path, monkeypatch):
     P.save_placement(pl, P.PLACEMENT)
     monkeypatch.setattr(P, "place", lambda **kw: pytest.fail("measured again"))
     assert P.committed_placement().masters == pl.masters
+
+
+def test_sobol_points_are_pinned_and_quiet():
+    """`seed=` fixes the sample (a scipy change would move it: this fails)."""
+    import warnings
+
+    from tools.space.place import sobol_points
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pts = sobol_points()
+    assert len(pts) == 64
+    assert pts[0] == Location(666.32, 99.88, 7.41, -4.89)
+
+
+def test_drift_summary_caps_the_glyphs():
+    from tools.space.place import drift_summary
+
+    drift = [f"g{i:02d}: k (1.0, 0): 2 -> 3" for i in range(25)] + ["g00: lines +(0, 0, 1)"]
+    out = drift_summary(drift, glyphs=20)
+    assert out[0] == "  - plan drift: 26 field(s) in 25 glyph(s) (k 25, lines 1)"
+    assert len(out) == 1 + 21 + 1 and out[-1] == "    - and 5 more glyph(s)"
+    assert drift_summary([]) == ["  - plan drift: none"]
+
+
+def test_a_screen_that_cannot_build_stops(tmp_path):
+    from tools.space.place import PlacementError
+
+    def fragile(masters, out_dir, plans=None, **kw):
+        if "trial" in str(out_dir) and len(masters) < 17 and plans is not None and plans.get("screened"):
+            raise ValueError("glyph sets differ")
+        return fake_build(masters, out_dir, plans, **kw)
+
+    def marking(masters, workers=None):
+        return {**fake_plan(masters), "screened": True}
+
+    with pytest.raises(PlacementError, match="screening"):
+        place(measure=fake_measure, build=fragile, budget_per_glyph=10_000, generate=fake_generate,
+              plan=marking, workers=1, out_dir=tmp_path)
+
+
+def test_over_budget_with_an_interior_master_last_is_said(tmp_path):
+    from tools.space.place import data_note
+
+    pl = run(tmp_path, 2500)
+    assert pl.over_budget and all(not r.failures for r in pl.results)
+    assert pl.masters[-1][1].startswith("worst point")
+    assert "last master was added for an interior point" in data_note(pl, "")
+
+
+def test_build_only_is_deterministic(tmp_path):
+    import tools.space.place as P
+
+    pl = run(tmp_path / "search", 10_000)
+    P.write_masters(pl, tmp_path / "masters.json")
+    a = P.build_committed(tmp_path / "a", tmp_path / "masters.json", fake_generate, fake_plan, fake_build)
+    b = P.build_committed(tmp_path / "b", tmp_path / "masters.json", fake_generate, fake_plan, fake_build)
+    assert a.ttf.read_bytes() == b.ttf.read_bytes() == pl.report.ttf.read_bytes()
+    assert json.loads((tmp_path / "masters.json").read_text())["font"]["ttf_sha256"] == P.file_sha256(a.ttf)
+
+
+def _committed(tmp_path, monkeypatch, budget):
+    """A search's outputs in tmp_path, and the module pointed at them."""
+    import tools.space.place as P
+
+    for name, rel in (("MASTERS", "sources/masters.json"), ("DATA_NOTE", "notes/phase2-data.md"),
+                      ("EVIDENCE", "notes/evidence/placement.md"), ("PLACEMENT", "build/placement.pkl")):
+        monkeypatch.setattr(P, name, tmp_path / rel)
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+    real = P.place
+
+    def fake_place(**kw):
+        kw.pop("workers", None)
+        return real(measure=fake_measure, build=fake_build, generate=fake_generate, plan=fake_plan,
+                    workers=1, **kw)
+
+    monkeypatch.setattr(P, "place", fake_place)
+    assert P.main(["--out", str(tmp_path / "build"), "--budget", str(budget)]) in (0, 1)
+    return P
+
+
+def test_from_committed_leaves_the_committed_notes_alone(tmp_path, monkeypatch):
+    P = _committed(tmp_path, monkeypatch, 10_000)
+    notes = {p: p.read_bytes() for p in (P.MASTERS, P.DATA_NOTE, P.EVIDENCE)}
+    assert b"pruned" in notes[P.EVIDENCE]  # the search's log
+    assert b" s |" not in notes[P.EVIDENCE] and b"min." not in notes[P.EVIDENCE]  # no timings
+    code = P.main(["--from-committed", "--out", str(tmp_path / "build")])
+    assert code == 0
+    assert {p: p.read_bytes() for p in notes} == notes
+    assert (tmp_path / "build" / "committed" / "placement.md").exists()
+    assert (tmp_path / "build" / "timings.md").exists()
+
+
+def test_committed_verdict(tmp_path, monkeypatch):
+    import tools.space.place as P
+
+    pl = run(tmp_path / "a", 1500)  # over budget: interior points fail by design
+    data = P.masters_data(pl)
+    code, lines = P.committed_verdict(pl, data)
+    assert code == 0 and any("over budget by design" in line for line in lines)
+    within = {**data, "size": {**data["size"], "over_budget": False}}
+    pl.over_budget = False
+    assert P.committed_verdict(pl, within)[0] == 1
+    other = {**data, "font": {"ttf_sha256": "0" * 64}}
+    code, lines = P.committed_verdict(pl, other)
+    assert code == 1 and any("differs" in line for line in lines)
+    pl.results[0].failures.append("x: advance")
+    code, lines = P.committed_verdict(pl, data)
+    assert code == 1 and "anchor" in lines[0]
+
+
+@pytest.mark.tex
+@pytest.mark.skipif(__import__("shutil").which("mpost") is None, reason="needs MetaPost")
+def test_build_only_is_byte_identical(tmp_path):
+    """Two builds from one masters.json (real masters, plans and build) give
+    the same TTF and WOFF2 bytes: Task 14's check."""
+    import tools.space.place as P
+
+    path = tmp_path / "masters.json"
+    path.write_text(json.dumps({"masters": [
+        {"location": {"wght": 400, "wdth": 100, "opsz": 10, "slnt": 0}, "reason": "default (cmr10)"},
+        {"location": {"wght": 700, "wdth": 100, "opsz": 10, "slnt": 0}, "reason": "anchor cmb10"},
+    ]}))
+    a = P.build_committed(tmp_path / "a", path)
+    b = P.build_committed(tmp_path / "b", path)
+    assert a.ttf.read_bytes() == b.ttf.read_bytes()
+    assert a.woff2.read_bytes() == b.woff2.read_bytes()
