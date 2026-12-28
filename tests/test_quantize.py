@@ -332,3 +332,51 @@ def test_the_slit_of_a_slanted_crotch_is_repaired():
     q, left = quantize_glyph(ref, floats, on)
     assert left == 0
     assert _loose_distance(ref, _polys(q, on)) <= QUANT_UNITS
+
+
+def _half_model():
+    """DEFAULT, wght, opsz and a master inside both regions (the HALF_LOCS
+    of test_variable, normalized): the wght master's delta weighs 0.5
+    there, the opsz master's 0.2747."""
+    from fontTools.varLib.models import VariationModel
+
+    return VariationModel(
+        [{}, {"wght": 0.75}, {"opsz": 0.52}, {"wght": 0.375, "opsz": 2 / 14}], axisOrder=["wght", "opsz"]
+    )
+
+
+def _scalars(model):
+    """The model's own scalars at its masters (no F2Dot14)."""
+    out = []
+    for i in range(len(model.locations)):
+        k = model.mapping[i]
+        out.append({**model.deltaWeights[k], k: 1.0})
+    return out
+
+
+def test_advance_misses_a_half_and_the_fonts_arithmetic():
+    from tools.build.quantize import advance_misses
+
+    model = _half_model()
+    exact = _scalars(model)
+    # 200 + 0.5 * 1: every whole delta leaves the interior master on a half
+    assert advance_misses([200, 201, 200, 200], model, exact, {0, 3}) == {3}
+    # 200 + 0.5 * 2 + 0.2747 * 1 = 201.27: exact in the model's arithmetic ...
+    assert advance_misses([200, 202, 201, 201], model, exact, {0, 3}) == set()
+    # ... but not where the font's arithmetic puts it past the half
+    font = [dict(s) for s in exact]
+    font[3][model.mapping[2]] = 0.6
+    assert advance_misses([200, 202, 201, 201], model, font, {0, 3}) == {3}
+
+
+def test_advance_widths_moves_an_unnamed_master_by_a_unit():
+    from tools.build.quantize import advance_misses, advance_widths
+
+    model = _half_model()
+    exact = _scalars(model)
+    widths, left = advance_widths([200, 201, 200, 200], model, exact, {0, 3})
+    assert left == set() and advance_misses(widths, model, exact, {0, 3}) == set()
+    assert widths[0] == 200 and widths[3] == 200
+    assert sum(abs(a - b) for a, b in zip(widths, [200, 201, 200, 200])) == 1
+    # every master named: nothing can move, and the miss is reported
+    assert advance_widths([200, 201, 200, 200], model, exact, {0, 1, 2, 3}) == ([200, 201, 200, 200], {3})

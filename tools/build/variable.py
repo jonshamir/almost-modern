@@ -59,7 +59,13 @@ from fontTools.designspaceLib import (
 from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
-from tools.build.quantize import master_model, quantize_masters
+from tools.build.quantize import (
+    master_model,
+    master_scalars,
+    quantize_advances,
+    quantize_masters,
+    variation_model,
+)
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -298,12 +304,22 @@ def compile_designspace(
             UserWarning,
             stacklevel=2,
         )
+    model = variation_model(doc)
+    missed = quantize_advances(fonts, model, master_scalars(doc), named_masters(doc))
+    if missed:
+        warnings.warn(
+            "advances not exact at named instances: "
+            + ", ".join(f"{g} at " + "/".join(doc.sources[m].styleName for m in ms) for g, ms in sorted(missed.items())),
+            UserWarning,
+            stacklevel=2,
+        )
     # the outlines are quadratic, in TrueType's direction, and integers
     # already. Every point keeps its delta: gvar's IUP would infer some within
     # half a unit, and a master would no longer be its own coordinates
     vf = ufo2ft.compileVariableTTF(
         doc, convertCubics=False, reverseDirection=False, optimizeGvar=False
     )
+    exact_gvar(vf, fonts, model)
     seconds = time.perf_counter() - start
     set_overlap_flags(vf)
     vf.recalcTimestamp = False
@@ -312,6 +328,57 @@ def compile_designspace(
     vf.flavor = "woff2"
     vf.save(woff2)
     return seconds, left
+
+
+def named_masters(doc: DesignSpaceDocument) -> set[int]:
+    """The indexes of the sources that sit at a named instance's location
+    (the anchors that are masters): their advances are exact in the font
+    (quantize_advances)."""
+    named = [i.getFullDesignLocation(doc) for i in doc.instances]
+    return {k for k, s in enumerate(doc.sources) if s.getFullDesignLocation(doc) in named}
+
+
+def exact_gvar(vf: TTFont, fonts, model) -> None:
+    """gvar's outline deltas, in place, from the masters' coordinates as
+    they are (`fonts`, the quantized ufoLib2 masters in the sources' order;
+    `model`, variation_model): varLib's _add_gvar reads each master through
+    glyf._getCoordinatesAndControls, which rounds it (otRound) before the
+    deltas are taken. A master whose base (its share of the others' deltas)
+    is fractional has fractional coordinates, the base plus whole numbers
+    (quantize_across); where the base sits on a half, the rounded master
+    gives a delta of round(n + 0.5) for its n, a unit off half of the time
+    (cmr8's 3: 505.5 read as 506, the font 506.5). The deltas here are taken
+    as varLib takes them but from the coordinates unrounded, so they are
+    exactly quantize_across's. The phantom points' deltas (whole advances,
+    exact in varLib) are kept. ValueError if a glyph's default outline is
+    not the default master's."""
+    from functools import partial
+
+    from fontTools.ttLib.tables._g_l_y_f import GlyphCoordinates
+    from fontTools.ttLib.tables.TupleVariation import TupleVariation
+
+    def key(support) -> tuple:
+        return tuple(sorted((t, tuple(v)) for t, v in support.items()))
+
+    rnd = partial(GlyphCoordinates.__round__, round=round)
+    gvar, glyf = vf["gvar"], vf["glyf"]
+    for name in vf.getGlyphOrder():
+        g = glyf[name]
+        if g.isComposite() or g.numberOfContours <= 0 or name not in fonts[0]:
+            continue  # composites, empty glyphs, and ufo2ft's own (.notdef): varLib's
+        n = len(g.coordinates)
+        masters = [GlyphCoordinates([(p.x, p.y) for c in f[name].contours for p in c.points]) for f in fonts]
+        deltas = model.getDeltas(masters, round=rnd)
+        if list(deltas[0]) != list(g.coordinates):
+            raise ValueError(f"{name}: the default outline is not the default master's")
+        old = {key(tv.axes): tv.coordinates for tv in gvar.variations.get(name, [])}
+        out = []
+        for d, support in zip(deltas[1:], model.supports[1:]):
+            phantom = [c if c is not None else (0, 0) for c in old.get(key(support), [(0, 0)] * (n + 4))[n:]]
+            coords = [tuple(p) for p in d] + phantom
+            if any(v for p in coords for v in p):
+                out.append(TupleVariation(support, coords))
+        gvar.variations[name] = out
 
 
 def _upm(fonts, default: int) -> int:
@@ -338,21 +405,26 @@ def master_deviations(
     coordinates (quantize_masters again, from the UFOs, with the `chars`
     the font was compiled with, required as compile_designspace's): the largest
     coordinate difference, in units, by (source name, glyph), where it is
-    not zero. Empty when the font is exact at its masters; at a master that
-    takes fractions of others' deltas, F2Dot14's arithmetic leaves about a
-    thousandth of a unit."""
+    not zero, or the instance's advance's difference from the master's own
+    width where that is larger. Empty when the font is exact at its masters;
+    at a master that takes fractions of others' deltas, F2Dot14's arithmetic
+    leaves about a thousandth of a unit; a master that is not a named
+    instance's can have an advance a unit off (quantize_advances moved it
+    for a named one)."""
     from fontTools.varLib.instancer import instantiateVariableFont
 
     doc = DesignSpaceDocument.fromfile(designspace)
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
+    own = [{g.name: g.width for g in font} for font in fonts]  # the masters' own advances
     quantize_masters(
         fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM), _paint(chars, fonts)
     )
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
-    for src, font in zip(doc.sources, fonts):
+    for src, font, widths in zip(doc.sources, fonts, own):
         at = {tags[name]: v for name, v in src.location.items()}
-        glyf = instantiateVariableFont(TTFont(ttf), at)["glyf"]
+        inst = instantiateVariableFont(TTFont(ttf), at)
+        glyf, hmtx = inst["glyf"], inst["hmtx"]
         for g in font:
             want = [(p.x, p.y) for c in g.contours for p in c.points]
             if not want:
@@ -362,6 +434,7 @@ def master_deviations(
                 out[(src.name, g.name)] = float("inf")
                 continue
             d = max(max(abs(a - c), abs(b - e)) for (a, b), (c, e) in zip(got, want))
+            d = max(d, abs(hmtx[g.name][0] - widths[g.name]))
             if d:
                 out[(src.name, g.name)] = float(d)
     return out

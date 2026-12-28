@@ -495,15 +495,135 @@ def _tidy(v):
     return int(v) if float(v).is_integer() else float(v)
 
 
-def master_model(doc) -> Model:
-    """The variation model varLib builds from the designspace `doc` (its
-    sources' fonts loaded or not): (the master index at each position of
-    the model's order, per position the weights of the earlier positions'
-    deltas at its location)."""
+def variation_model(doc):
+    """The fontTools VariationModel varLib builds from the designspace `doc`
+    (its sources' fonts loaded or not), over the sources in their order."""
     from fontTools.varLib import load_designspace
     from fontTools.varLib.models import VariationModel
 
     ds = load_designspace(doc, require_sources=False)
     locs = [{ds.axes[k].tag: v for k, v in loc.items()} for loc in ds.normalized_master_locs]
-    model = VariationModel(locs, axisOrder=[a.tag for a in ds.axes.values()])
+    return VariationModel(locs, axisOrder=[a.tag for a in ds.axes.values()])
+
+
+def master_model(doc) -> Model:
+    """The variation model varLib builds from the designspace `doc` (its
+    sources' fonts loaded or not): (the master index at each position of
+    the model's order, per position the weights of the earlier positions'
+    deltas at its location)."""
+    model = variation_model(doc)
     return list(model.reverseMapping), [dict(w) for w in model.deltaWeights]
+
+
+# --- advances ---------------------------------------------------------------
+#
+# An advance is a whole number at every master, and the font's advance at a
+# location is the rounded sum of whole deltas (gvar's phantom points, HVAR),
+# each weighed by its region's scalar there. At a master that takes
+# fractions of other masters' deltas the base S they give it can sit on a
+# half (weights of 0.5 and 0.75 times an odd delta): then every whole delta
+# leaves the advance on a half, and it rounds one way or the other, a unit
+# off (cmr7's Gamma: S 1301.5, 1413.5 rounds to 1414). Near a half, the font's
+# own arithmetic decides: it evaluates at F2Dot14 coordinates, which move
+# S by a hundredth of a unit or so (cmbx12's R: 1677.507 in the model,
+# 1677.497 in the font, which rounds to 1677 and not 1678).
+#
+# No delta helps there, and every master's delta is fixed by its own
+# advance; what can move is another master's advance. quantize_advances
+# moves the advances of masters that are not named instances by a unit,
+# one master at a time, where that makes more of the named instances'
+# masters exact, until all are.
+
+
+Scalars = list[dict[int, float]]
+
+
+def master_scalars(doc) -> Scalars:
+    """Per source of `doc` (in its order), the scalar of each support of
+    variation_model(doc) (by position) at the source's location, as the
+    font computes it: the location as fvar holds it (16.16), normalized
+    and then rounded to F2Dot14, as are the supports' regions in gvar and
+    HVAR. Zero scalars are left out."""
+    from fontTools.misc.fixedTools import floatToFixedToFloat
+    from fontTools.varLib.models import normalizeValue, supportScalar
+
+    model = variation_model(doc)
+    axes = {a.name: a for a in doc.axes}
+    regions = [
+        {t: tuple(floatToFixedToFloat(v, 14) for v in triple) for t, triple in sup.items()}
+        for sup in model.supports
+    ]
+    out = []
+    for src in doc.sources:
+        loc = {}
+        for name, v in src.getFullDesignLocation(doc).items():
+            a = axes[name]
+            n = normalizeValue(floatToFixedToFloat(v, 16), (a.minimum, a.default, a.maximum))
+            loc[a.tag] = floatToFixedToFloat(n, 14)
+        scalars = {j: supportScalar(loc, r) for j, r in enumerate(regions)}
+        out.append({j: s for j, s in scalars.items() if s})
+    return out
+
+
+def advance_misses(widths: list[int], model, scalars: Scalars, keep) -> set[int]:
+    """The masters among `keep` (indexes) whose advance the font would not
+    give exactly: varLib's whole deltas (model.getDeltas, rounded as varLib
+    rounds them) summed at the master's location, in the model's own
+    arithmetic or in the font's (`scalars`, master_scalars), do not round
+    (otRound) to the master's width."""
+    deltas = model.getDeltas(list(widths), round=round)
+    out = set()
+    for i in keep:
+        k = model.mapping[i]
+        exact = sum(w * deltas[j] for j, w in model.deltaWeights[k].items()) + deltas[k]
+        font = sum(s * deltas[j] for j, s in scalars[i].items())
+        if otRound(exact) != widths[i] or otRound(font) != widths[i]:
+            out.add(i)
+    return out
+
+
+def advance_widths(widths: list[int], model, scalars: Scalars, keep) -> tuple[list[int], set[int]]:
+    """`widths` (one glyph's, by master) with the advances of masters not in
+    `keep` moved by a unit where that leaves fewer of `keep` missed
+    (advance_misses): one master at a time, the move that leaves fewest
+    (the first master and then -1 on a tie), until none is missed or no
+    move helps. Each master moves once at most. Returns the widths and the
+    masters of `keep` still missed."""
+    keep = set(keep)
+    best = list(widths)
+    left = advance_misses(best, model, scalars, keep)
+    while left:
+        trials = []
+        for j in range(len(widths)):
+            if j in keep or best[j] != widths[j]:
+                continue
+            for step in (-1, 1):
+                t = list(best)
+                t[j] += step
+                trials.append((len(advance_misses(t, model, scalars, keep)), t))
+        if not trials:
+            break
+        n, t = min(trials, key=lambda x: x[0])
+        if n >= len(left):
+            break
+        best = t
+        left = advance_misses(best, model, scalars, keep)
+    return best, left
+
+
+def quantize_advances(fonts, model, scalars: Scalars, keep) -> dict[str, list[int]]:
+    """Every glyph's advances (ufoLib2 fonts, one per source, whole widths)
+    by advance_widths, in place, so that the masters `keep` (indexes; the
+    named instances') have their advances exactly in the font. Returns,
+    per glyph, the masters of `keep` it could not make exact."""
+    left = {}
+    for name in fonts[0].keys():
+        widths = [font[name].width for font in fonts]
+        if any(w != int(w) for w in widths):
+            raise ValueError(f"{name}: advances must be whole: {widths}")
+        new, missed = advance_widths([int(w) for w in widths], model, scalars, keep)
+        for font, w in zip(fonts, new):
+            font[name].width = w
+        if missed:
+            left[name] = sorted(missed)
+    return left
