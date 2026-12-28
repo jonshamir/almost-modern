@@ -51,4 +51,4 @@ The mechanism is the cusp's pinhole, as cmr10's Sigma, on the one contour that p
 - Failures in the built font (T): 0.
 - WOFF2: Task 10's 35684 bytes, the build's 42376 bytes (+18.8%).
 
-Time: 444 s. Figure: `rounding.png`, a close-up of each of T1's failures: the paint (grey), the pixels at the failing check's resolution where T1 inks otherwise than E (red), E (black) and T (blue).
+Time: 593 s. Figure: `rounding.png`, a close-up of each of T1's failures: the paint (grey), the pixels at the failing check's resolution where T1 inks otherwise than E (red), E (black) and T (blue).
