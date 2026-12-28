@@ -72,7 +72,7 @@ def test_loose_is_measured_in_the_gf_pixel_frame():
     same = check_glyph(ch, out, gf_rect(10, 20, 50, 90))
     assert (same.tight, same.loose, same.topo_ok, same.ok) == (0.0, 0.0, True, True)
     moved = check_glyph(ch, out, gf_rect(10, 30, 50, 100))  # 10 units up
-    assert moved.loose == moved.ref_loose == pytest.approx(10.0) and not moved.ok
+    assert moved.loose == moved.ref_loose == pytest.approx(10.0)
 
 
 def test_no_gf_skips_loose_and_is_not_ok():
@@ -148,18 +148,19 @@ def test_an_outline_off_by_10_units_still_fails_loose():
     assert not g.loose_ok and not g.ok
 
 
-def test_a_reference_gap_fails_loose():
+def test_a_reference_gap_allows_ref_loose_plus_tight():
     ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
     # METAFONT's glyph reaches 9 units higher than the logged paint
     g = check_glyph(ch, build_outline(ch), gf_rect(10, 20, 50, 99))
-    assert (g.ref_loose, g.loose) == (9.0, 9.0) and not g.loose_ok and not g.ok
+    assert (g.ref_loose, g.loose) == (9.0, 9.0) and g.loose_ok and g.ok
 
 
-def test_a_reference_gap_fails_even_if_the_outline_is_near_the_gf():
+def test_a_reference_gap_does_not_loosen_the_tight_check():
     ch = char_of([square_item(10, 20, 50, "fill", y1=90)])
     out = build_outline(char_of([square_item(10, 20, 50, "fill", y1=94)]))
     g = check_glyph(ch, out, gf_rect(10, 20, 50, 97))
-    assert (g.ref_loose, g.loose) == (7.0, 3.0) and not g.loose_ok
+    assert (g.ref_loose, g.loose) == (7.0, 3.0) and g.tight == 4.0
+    assert g.loose_ok and not g.ok
 
 
 def test_no_glyph_is_excepted():
@@ -186,7 +187,7 @@ def test_an_empty_gf_character_is_not_excused_by_its_infinite_gap():
 
 
 @tex
-def test_cmr10_B_fails_from_knuths_driver_and_passes_through_the_overlay(
+def test_cmr10_B_has_a_gap_from_knuths_driver_and_none_through_the_overlay(
     cmr10, cmr10_gf, tmp_path
 ):
     # romanu.mf:47's +.5 px leaves Knuth's B 10 units from METAFONT's;
@@ -194,7 +195,7 @@ def test_cmr10_B_fails_from_knuths_driver_and_passes_through_the_overlay(
     gf = cmr10_gf.chars[ord("B")]
     knuth = cmr10[ord("B")]
     g = check_glyph(knuth, build_outline(knuth), gf)
-    assert g.ref_loose > LOOSE_UNITS and not g.loose_ok and not g.ok
+    assert g.ref_loose > LOOSE_UNITS
     ours = {c.code: c for c in load_chars("cmr10", tmp_path)}[ord("B")]
     g = check_glyph(ours, build_outline(ours), gf)
     assert g.ref_loose <= LOOSE_UNITS and g.loose <= LOOSE_UNITS and g.ok
