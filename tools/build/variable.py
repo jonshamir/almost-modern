@@ -60,9 +60,9 @@ from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
 from tools.build.quantize import (
+    advance_deltas,
     master_model,
     master_scalars,
-    quantize_advances,
     quantize_masters,
     variation_model,
 )
@@ -304,22 +304,13 @@ def compile_designspace(
             UserWarning,
             stacklevel=2,
         )
-    model = variation_model(doc)
-    missed = quantize_advances(fonts, model, master_scalars(doc), named_masters(doc))
-    if missed:
-        warnings.warn(
-            "advances not exact at named instances: "
-            + ", ".join(f"{g} at " + "/".join(doc.sources[m].styleName for m in ms) for g, ms in sorted(missed.items())),
-            UserWarning,
-            stacklevel=2,
-        )
     # the outlines are quadratic, in TrueType's direction, and integers
     # already. Every point keeps its delta: gvar's IUP would infer some within
     # half a unit, and a master would no longer be its own coordinates
     vf = ufo2ft.compileVariableTTF(
         doc, convertCubics=False, reverseDirection=False, optimizeGvar=False
     )
-    exact_gvar(vf, fonts, model)
+    exact_variations(vf, fonts, variation_model(doc), master_scalars(doc))
     seconds = time.perf_counter() - start
     set_overlap_flags(vf)
     vf.recalcTimestamp = False
@@ -330,30 +321,33 @@ def compile_designspace(
     return seconds, left
 
 
-def named_masters(doc: DesignSpaceDocument) -> set[int]:
-    """The indexes of the sources that sit at a named instance's location
-    (the anchors that are masters): their advances are exact in the font
-    (quantize_advances)."""
-    named = [i.getFullDesignLocation(doc) for i in doc.instances]
-    return {k for k, s in enumerate(doc.sources) if s.getFullDesignLocation(doc) in named}
+def exact_variations(vf: TTFont, fonts, model, scalars) -> None:
+    """gvar's deltas and HVAR, in place, so that the font at each master is
+    that master exactly (`fonts`: the quantized ufoLib2 masters in the
+    sources' order; `model`: variation_model; `scalars`: master_scalars).
 
-
-def exact_gvar(vf: TTFont, fonts, model) -> None:
-    """gvar's outline deltas, in place, from the masters' coordinates as
-    they are (`fonts`, the quantized ufoLib2 masters in the sources' order;
-    `model`, variation_model): varLib's _add_gvar reads each master through
+    Outlines: varLib's _add_gvar reads each master through
     glyf._getCoordinatesAndControls, which rounds it (otRound) before the
     deltas are taken. A master whose base (its share of the others' deltas)
     is fractional has fractional coordinates, the base plus whole numbers
     (quantize_across); where the base sits on a half, the rounded master
     gives a delta of round(n + 0.5) for its n, a unit off half of the time
-    (cmr8's 3: 505.5 read as 506, the font 506.5). The deltas here are taken
+    (cmr8's 3: 505.5 read as 506, the font 506.5). The deltas are taken here
     as varLib takes them but from the coordinates unrounded, so they are
-    exactly quantize_across's. The phantom points' deltas (whole advances,
-    exact in varLib) are kept. ValueError if a glyph's default outline is
-    not the default master's."""
+    exactly quantize_across's.
+
+    Advances: the phantom points' deltas and HVAR's are advance_deltas', so
+    that the advance the font rounds to at each master is its width (varLib
+    rounds them in the model's arithmetic, and a base on a half leaves no
+    right whole delta there). HVAR is built again by varLib's own
+    _add_VHVAR from them.
+
+    Composites, empty glyphs and ufo2ft's own (.notdef) keep varLib's
+    deltas. ValueError if a glyph's default outline or advance is not the
+    default master's."""
     from functools import partial
 
+    from fontTools import varLib
     from fontTools.ttLib.tables._g_l_y_f import GlyphCoordinates
     from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
@@ -361,24 +355,39 @@ def exact_gvar(vf: TTFont, fonts, model) -> None:
         return tuple(sorted((t, tuple(v)) for t, v in support.items()))
 
     rnd = partial(GlyphCoordinates.__round__, round=round)
-    gvar, glyf = vf["gvar"], vf["glyf"]
+    gvar, glyf, hmtx = vf["gvar"], vf["glyf"], vf["hmtx"]
+    supports = model.supports
+    advances = {}
     for name in vf.getGlyphOrder():
         g = glyf[name]
-        if g.isComposite() or g.numberOfContours <= 0 or name not in fonts[0]:
-            continue  # composites, empty glyphs, and ufo2ft's own (.notdef): varLib's
-        n = len(g.coordinates)
-        masters = [GlyphCoordinates([(p.x, p.y) for c in f[name].contours for p in c.points]) for f in fonts]
-        deltas = model.getDeltas(masters, round=rnd)
-        if list(deltas[0]) != list(g.coordinates):
-            raise ValueError(f"{name}: the default outline is not the default master's")
-        old = {key(tv.axes): tv.coordinates for tv in gvar.variations.get(name, [])}
+        n = 0 if g.numberOfContours == 0 else len(g.components) if g.isComposite() else len(g.coordinates)
+        old = {}
+        for tv in gvar.variations.get(name, []):
+            old[key(tv.axes)] = [c if c is not None else (0, 0) for c in tv.coordinates]
+        was = [old.get(key(sup), [(0, 0)] * (n + 4)) for sup in supports]  # varLib's, by position
+        if name not in fonts[0]:
+            # varLib's: the right phantom point's x less the left's
+            advances[name] = ([hmtx[name][0]] + [w[n + 1][0] - w[n][0] for w in was[1:]], supports)
+            continue
+        adv = advance_deltas([font[name].width for font in fonts], model, scalars)
+        if adv[0] != hmtx[name][0]:
+            raise ValueError(f"{name}: the default advance is not the default master's")
+        advances[name] = (adv, supports)
+        points = [w[:n] for w in was]
+        if n and not g.isComposite():
+            masters = [GlyphCoordinates([(p.x, p.y) for c in f[name].contours for p in c.points]) for f in fonts]
+            points = [[tuple(p) for p in d] for d in model.getDeltas(masters, round=rnd)]
+            if points[0] != [tuple(p) for p in g.coordinates]:
+                raise ValueError(f"{name}: the default outline is not the default master's")
         out = []
-        for d, support in zip(deltas[1:], model.supports[1:]):
-            phantom = [c if c is not None else (0, 0) for c in old.get(key(support), [(0, 0)] * (n + 4))[n:]]
-            coords = [tuple(p) for p in d] + phantom
+        for j in range(1, len(supports)):
+            left, right, top, bottom = was[j][n:]
+            coords = points[j] + [left, (left[0] + adv[j], right[1]), top, bottom]
             if any(v for p in coords for v in p):
-                out.append(TupleVariation(support, coords))
+                out.append(TupleVariation(supports[j], coords))
         gvar.variations[name] = out
+    del vf["HVAR"]
+    varLib._add_VHVAR(vf, [a.axisTag for a in vf["fvar"].axes], varLib.HVAR_FIELDS, lambda: (advances, {}))
 
 
 def _upm(fonts, default: int) -> int:

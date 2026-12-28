@@ -527,22 +527,33 @@ def test_an_interior_master_on_a_half_is_exact(tmp_path):
     assert max(dev.values(), default=0.0) < 0.01, dev
 
 
-def test_an_anchor_master_advance_is_exact_on_a_half(tmp_path):
-    """Advances are whole: at the interior master (a named instance) the
-    base is 200.5 (the wght master's 201, weighed 0.5), and every whole
-    delta leaves its advance on a half, which rounds away from its 200.
-    Another master's advance, not a named instance's, moves by a unit so
-    that the named one is exact; master_deviations names that master."""
+def test_an_interior_master_advance_is_exact_on_a_half(tmp_path):
+    """Advances are whole: at the interior master the base is 200.5 (the
+    wght master's 201, weighed 0.5), and varLib's delta, round(200 - 200.5)
+    = 0, leaves its advance at 200.5, which rounds to 201. The delta is
+    chosen in the font's arithmetic instead (-1: 199.5, which rounds to
+    200), and every master's advance is its own."""
     ttf, ds, doc = _half_font(tmp_path, [100, 110, 100, 105], [200, 201, 200, 200], [0, 3])
-    for i, want in ((0, 200), (3, 200)):
-        assert _instance_glyph(ttf, HALF_LOCS[i])[1] == want
+    assert [_instance_glyph(ttf, loc)[1] for loc in HALF_LOCS] == [200, 201, 200, 200]
     dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
-    assert set(dev) <= {(doc.sources[1].name, "g"), (doc.sources[2].name, "g")}, dev
-    assert all(v == 1.0 for v in dev.values()) and len(dev) == 1, dev
+    assert max(dev.values(), default=0.0) < 0.01, dev
 
 
-def test_advances_without_named_instances_are_varlibs(tmp_path):
-    """With no named instance at a master, no advance moves: the tie is
-    left as varLib makes it."""
-    ttf, ds, doc = _half_font(tmp_path, [100, 110, 100, 105], [200, 201, 200, 200], [])
-    assert [_instance_glyph(ttf, loc)[1] for loc in HALF_LOCS[:3]] == [200, 201, 200]
+def test_hvar_is_the_phantom_points(tmp_path):
+    """HVAR (what shapers read) gives the advances gvar's phantom points
+    give (what the instancer reads), at the masters and between them."""
+    from fontTools.misc.fixedTools import floatToFixedToFloat
+    from fontTools.misc.roundTools import otRound
+    from fontTools.varLib.varStore import VarStoreInstancer
+
+    ttf, _, _ = _half_font(tmp_path, [100, 110, 100, 105], [200, 201, 200, 200], [0, 3])
+    font = TTFont(ttf)
+    hvar = font["HVAR"].table
+    axes = {a.axisTag: (a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes}
+    gid = font.getGlyphID("g")
+    index = hvar.AdvWidthMap.mapping["g"] if hvar.AdvWidthMap else gid
+    for loc in HALF_LOCS + [Location(500, 100, 14, 0), Location(650, 100, 20, 0)]:
+        at = {t: getattr(loc, t) for t in ("wght", "wdth", "opsz", "slnt")}
+        n = {t: floatToFixedToFloat(v, 14) for t, v in normalizeLocation(at, axes).items()}
+        shaped = otRound(font["hmtx"]["g"][0] + VarStoreInstancer(hvar.VarStore, font["fvar"].axes, n)[index])
+        assert shaped == _instance_glyph(ttf, loc)[1], loc

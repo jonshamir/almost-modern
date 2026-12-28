@@ -354,29 +354,45 @@ def _scalars(model):
     return out
 
 
-def test_advance_misses_a_half_and_the_fonts_arithmetic():
-    from tools.build.quantize import advance_misses
+def _advance_at(i, deltas, model, scalars):
+    return otRound(sum(s * deltas[j] for j, s in scalars[i].items()))
+
+
+def test_advance_deltas_round_to_the_widths_on_a_half():
+    """200 + 0.5 * 1 at the interior master: varLib's delta, round(-0.5) =
+    0, leaves 200.5 (rounds to 201); advance_deltas takes -1 (199.5, which
+    rounds to 200)."""
+    from tools.build.quantize import advance_deltas
 
     model = _half_model()
     exact = _scalars(model)
-    # 200 + 0.5 * 1: every whole delta leaves the interior master on a half
-    assert advance_misses([200, 201, 200, 200], model, exact, {0, 3}) == {3}
-    # 200 + 0.5 * 2 + 0.2747 * 1 = 201.27: exact in the model's arithmetic ...
-    assert advance_misses([200, 202, 201, 201], model, exact, {0, 3}) == set()
-    # ... but not where the font's arithmetic puts it past the half
-    font = [dict(s) for s in exact]
+    widths = [200, 201, 200, 200]
+    varlib = model.getDeltas(widths, round=round)
+    assert _advance_at(3, varlib, model, exact) == 201
+    d = advance_deltas(widths, model, exact)
+    assert [_advance_at(i, d, model, exact) for i in range(4)] == widths
+
+
+def test_advance_deltas_follow_the_fonts_arithmetic():
+    """200 + 0.5 * 2 + 0.2747 * 1 = 201.27 rounds to 201 in the model's
+    arithmetic; where the font's puts the opsz master's share at 0.6 instead
+    (201.6 with varLib's delta), the delta is taken in the font's."""
+    from tools.build.quantize import advance_deltas
+
+    model = _half_model()
+    font = [dict(s) for s in _scalars(model)]
     font[3][model.mapping[2]] = 0.6
-    assert advance_misses([200, 202, 201, 201], model, font, {0, 3}) == {3}
+    widths = [200, 202, 201, 201]
+    assert _advance_at(3, model.getDeltas(widths, round=round), model, font) == 202
+    d = advance_deltas(widths, model, font)
+    assert [_advance_at(i, d, model, font) for i in range(4)] == widths
 
 
-def test_advance_widths_moves_an_unnamed_master_by_a_unit():
-    from tools.build.quantize import advance_misses, advance_widths
+def test_advance_deltas_refuse_regions_past_the_model():
+    from tools.build.quantize import advance_deltas
 
     model = _half_model()
-    exact = _scalars(model)
-    widths, left = advance_widths([200, 201, 200, 200], model, exact, {0, 3})
-    assert left == set() and advance_misses(widths, model, exact, {0, 3}) == set()
-    assert widths[0] == 200 and widths[3] == 200
-    assert sum(abs(a - b) for a, b in zip(widths, [200, 201, 200, 200])) == 1
-    # every master named: nothing can move, and the miss is reported
-    assert advance_widths([200, 201, 200, 200], model, exact, {0, 1, 2, 3}) == ([200, 201, 200, 200], {3})
+    bad = _scalars(model)
+    bad[model.reverseMapping[1]][3] = 0.1  # a later position reaching an earlier master
+    with pytest.raises(ValueError, match="regions"):
+        advance_deltas([200, 201, 200, 200], model, bad)
