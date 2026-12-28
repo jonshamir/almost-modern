@@ -185,6 +185,48 @@ REGISTER: list[Deviation] = [
     ),
 ]
 
+@dataclass(frozen=True)
+class Addition:
+    """Something the font has and Knuth's fonts do not: no shape of his
+    changes, so there is nothing to measure against."""
+
+    id: str
+    title: str
+    change: str  # what is added
+    reason: str  # why
+    decided: str  # who, when
+    code: tuple[str, ...]  # where it lives
+
+
+ADDITIONS: list[Addition] = [
+    Addition(
+        "space",
+        "Space and no-break space",
+        "`space` (U+0020) and `uni00A0` (U+00A0): no contours, an advance of 500 "
+        "units at UPM 2000 (1/4 em) at every location.",
+        "Knuth's fonts have no space glyph (TeX sets the space between words as "
+        "glue). His `space#` (font_normal_space, `6u#+2letter_fit#`, roman.mf:33) "
+        "would be about 667 units at 10 pt; the tighter 1/4 em was chosen.",
+        "Jon, 2026-12-28",
+        ("tools/build/glyphs.py (SPACES)", "tools/build/ufo.py (SPACE_ADVANCE, write_ufo)"),
+    ),
+]
+
+
+def additions_section() -> list[str]:
+    out = [
+        "## Additions",
+        "",
+        "What the font has and Knuth's fonts do not. No shape of his changes.",
+        "",
+    ]
+    for a in ADDITIONS:
+        out += [f"### `{a.id}`: {a.title}", "", f"**What is added.** {a.change}", "",
+                f"**Why.** {a.reason}", "", f"**Decided.** {a.decided}", "",
+                f"**Code.** {'; '.join(a.code)}", ""]  # fmt: skip
+    return out
+
+
 NOT_DEVIATIONS = (
     "The a and 7 switch rules (`sources/designspace/rules.json`, "
     "tools/space/branches.py) and the overlay's `alm_*` branch hooks "
@@ -730,8 +772,8 @@ def markdown(m: Measurement, figures: dict[str, Path | None]) -> str:
     for d in REGISTER:
         ev = ", ".join(f"[{Path(p).name}]({_rel(p)})" for p in d.evidence)
         out.append(f"| `{d.id}` | {d.title} | {d.decided} | {ev} | {'; '.join(d.code)} |")
+    out += ["", *additions_section()]
     out += [
-        "",
         "## How the effects are measured",
         "",
         "Each measured deviation is applied alone to Knuth's design (pixel constants at "

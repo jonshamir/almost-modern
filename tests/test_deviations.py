@@ -130,3 +130,14 @@ def test_probe_note():
     assert "| 0 | PlanError: The ligature fi: item 9 cuts differently |" in text
     assert "| 1 | compatible, tight ≤ 0.50 u |" in text
     assert len(dv.PROBE_MASTERS) == 20 and dv.PROBE_MASTERS[0] == (400, 100, 10, 0)
+
+
+def test_space_is_an_addition_in_the_note():
+    """The space is no change to a shape of Knuth's, so it is listed under
+    Additions, in the generator's page and in the committed one."""
+    (space,) = [a for a in dv.ADDITIONS if a.id == "space"]
+    assert "500" in space.change and "Jon, 2026-12-28" in space.decided
+    assert "667" in space.reason and "space" not in [d.id for d in dv.REGISTER]
+    lines = "\n".join(dv.additions_section())
+    assert "## Additions" in lines and "`space`" in lines
+    assert lines in dv.NOTE.read_text()
