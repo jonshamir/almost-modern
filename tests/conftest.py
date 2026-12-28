@@ -1,4 +1,4 @@
-"""Session-wide TeX runs shared by the tests (skipped without TeX Live)."""
+"""Session-wide TeX runs and builds shared by the tests (skipped without TeX Live)."""
 
 import shutil
 
@@ -49,3 +49,16 @@ def cmr10_gf_mp_fit(tmp_path_factory):
 
     out = tmp_path_factory.mktemp("cmr10_gf_mp_fit")
     return read_gf(run_mf("cmr10", out, ppe=2000, prelude=shrink_fit_prelude(MP_SHRINK_FIT)).gf)
+
+
+@pytest.fixture(scope="session")
+def two_master_font(tmp_path_factory):
+    """The variable TTF from masters at cmr10 and cmb10 (about 65 s)."""
+    if shutil.which("mpost") is None:
+        pytest.skip("needs MetaPost")
+    from tools.build.variable import build_variable
+    from tools.space.axes import ANCHORS, DEFAULT
+    from tools.space.masters import masters_at
+
+    out = tmp_path_factory.mktemp("two_master_font")
+    return build_variable(masters_at([DEFAULT, ANCHORS["cmb10"]]), out).ttf
