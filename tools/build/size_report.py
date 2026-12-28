@@ -127,13 +127,15 @@ def upm_markdown(rows: list[dict]) -> str:
     lines += [
         "",
         f"Each build may convert cubics to quadratics within {CUBIC_ERROR_UNITS:g} unit of its "
-        "own UPM (tools/build/variable.py). At UPM 1000 that is 2 units of UPM 2000, so the "
+        f"own UPM (tools/build/variable.py). At UPM 1000 that is {CUBIC_ERROR_UNITS * UPM / 1000:g} "
+        "units of UPM 2000, so the "
         f"plain UPM 1000 column against UPM {base['upm']} mixes the coarser grid with a looser "
         "conversion.",
     ]
     if any(r["error"] != CUBIC_ERROR_UNITS for r in others):
         lines[-1] += (
-            " The column with conversion 0.5 holds the tolerance at the same fraction of the em "
+            f" The column with conversion {CUBIC_ERROR_UNITS * 1000 / UPM:g} holds the tolerance at "
+            "the same fraction of the em "
             f"as UPM {base['upm']}: against the baseline it shows the grid alone, and against "
             "the plain UPM 1000 column the conversion alone."
         )

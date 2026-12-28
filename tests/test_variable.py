@@ -4,14 +4,16 @@ import shutil
 import time
 import warnings
 
+import numpy as np
 import pytest
+import ufoLib2
 from fontTools.designspaceLib import processRules
 from fontTools.ttLib import TTFont
 from fontTools.varLib.models import normalizeLocation
 
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.branches import BRANCHES, rule_side, switch_rule
-from tools.space.masters import Master, font_plan, masters_at
+from tools.space.masters import Master, font_plan, master_glyphs, masters_at
 from tools.build.variable import (
     AXIS_NAMES,
     INSTANCE_NAMES,
@@ -22,6 +24,8 @@ from tools.build.variable import (
     designspace_rules,
     head_created,
     location_text,
+    NO_PAINT,
+    master_deviations,
     uncovered_axis_ends,
 )
 
@@ -214,16 +218,18 @@ def test_rules_reach_gsub(two_master_font):
 
 
 @tex
-def test_build_is_reproducible(two_master_font, tmp_path):
-    """The same designspace compiled twice, a second or more apart, gives the
-    same bytes: no timestamp gets in."""
+def test_build_is_reproducible(two_masters, two_master_font, tmp_path):
+    """The same designspace and the same masters' characters (their paint,
+    which rounding is held to) compiled twice, a second or more apart, give
+    the build's bytes: no timestamp gets in."""
     ds = two_master_font.ttf.parent / "AlmostModern.designspace"
+    chars = [master_glyphs(m) for m in two_masters]
     outs = []
     for run in ("one", "two"):
         if outs:
             time.sleep(1.1)
         ttf, woff2 = tmp_path / f"{run}.ttf", tmp_path / f"{run}.woff2"
-        compile_designspace(ds, ttf, woff2)
+        compile_designspace(ds, ttf, woff2, chars=chars)
         outs.append((ttf.read_bytes(), woff2.read_bytes()))
     assert outs[0][0] == outs[1][0] == two_master_font.ttf.read_bytes()
     assert outs[0][1] == outs[1][1] == two_master_font.woff2.read_bytes()
@@ -252,3 +258,166 @@ def test_specimen_shapes_with_the_rules(two_master_font, tmp_path):
         assert a in shaped_line(font, "Hamburg a7", 600)[2]
     render(two_master_font.ttf, tmp_path / "s.png", "Hamburgefonstiv", [400, 700])
     assert (tmp_path / "s.png").stat().st_size > 0
+
+
+@tex
+def test_rounding_left_no_defect(two_master_font):
+    assert two_master_font.quantize_left == {}
+
+
+@tex
+def test_masters_exact_in_the_ttf(two_masters, two_master_font):
+    """At a master's location the font's instance has that master's quantized
+    coordinates, point for point: nothing (gvar's IUP, delta rounding) moves
+    them."""
+    ds = two_master_font.ttf.parent / "AlmostModern.designspace"
+    chars = [master_glyphs(m) for m in two_masters]
+    assert master_deviations(two_master_font.ttf, ds, chars=chars) == {}
+
+
+def test_master_deviations_finds_a_moved_point(tmp_path):
+    """A one-glyph, two-master font whose second master's instance is moved
+    by a unit after compiling: master_deviations names it. Synthetic squares
+    have no paint (NO_PAINT): rounding is held to their outlines only."""
+    from tools.build.variable import compile_designspace, designspace
+    from tools.space.masters import Master
+
+    masters = [Master(DEFAULT, {}, {}), Master(ANCHORS["cmb10"], {}, {})]
+    sources = []
+    for m, size in zip(masters, (100, 140)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        g = font.newGlyph("square")
+        g.width = 200
+        pen = g.getPen()
+        pen.moveTo((0, 0))
+        for p in ((0, size), (size, size), (size, 0)):
+            pen.lineTo(p)
+        pen.closePath()
+        path = tmp_path / f"m{size}.ufo"
+        font.save(path)
+        sources.append((m, path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ttf = tmp_path / "t.ttf"
+    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    assert master_deviations(ttf, ds, workers=1, chars=NO_PAINT) == {}
+    f = TTFont(ttf)
+    var = f["gvar"].variations["square"][0]
+    var.coordinates[0] = (var.coordinates[0][0] + 1, var.coordinates[0][1])
+    f.save(ttf)
+    assert master_deviations(ttf, ds, workers=1, chars=NO_PAINT) == {(doc.sources[1].name, "square"): 1.0}
+
+
+def _squares_font(tmp_path, locs, sizes, glyphs=12):
+    """A designspace of square glyphs, one master per location, compiled
+    without paint (NO_PAINT: synthetic glyphs have none, so rounding is held
+    to their own outlines only)."""
+    from tools.build.variable import compile_designspace, designspace
+    from tools.space.masters import Master
+
+    sources = []
+    for i, (loc, (w, h)) in enumerate(zip(locs, sizes)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        for k in range(glyphs):
+            g = font.newGlyph(f"g{k}")
+            g.width = 300
+            pen = g.getPen()
+            x0, top, right = k * 0.37 * (i + 1), h + k, w + 3 * k + k * 0.37 * (i + 1)
+            pen.moveTo((x0, 0))
+            for p in ((x0, top), (right, top), (right, 0)):
+                pen.lineTo(p)
+            pen.closePath()
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((Master(loc, {}, {}), path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ttf = tmp_path / "t.ttf"
+    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    return ttf, ds
+
+
+def test_an_interior_master_is_exact(tmp_path):
+    """A master inside the others' regions (wght 550, opsz 12, between
+    masters at wght 700 and opsz 17.28) gets fractions of their deltas
+    there: its coordinates are those fractions plus whole deltas, so that
+    the font at its location is exactly them (to F2Dot14's arithmetic), not
+    up to half a unit off (rounded deltas)."""
+    locs = [
+        Location(400, 100, 10, 0),
+        Location(700, 100, 10, 0),
+        Location(400, 100, 17.28, 0),
+        Location(550, 100, 12, 0),
+    ]
+    ttf, ds = _squares_font(tmp_path, locs, [(101, 99), (147, 133), (111, 121), (131, 117)])
+    dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
+    assert max(dev.values(), default=0.0) < 0.01, dev
+
+
+def test_compile_and_deviations_require_the_paint_or_no_paint(tmp_path):
+    """Leaving the characters out is not possible: rounding held to the
+    paint and rounding held to the outline only give different fonts."""
+    with pytest.raises(TypeError, match="chars"):
+        compile_designspace(tmp_path / "t.designspace", tmp_path / "t.ttf", tmp_path / "t.woff2")
+    with pytest.raises(TypeError, match="chars"):
+        master_deviations(tmp_path / "t.ttf", tmp_path / "t.designspace")
+
+
+def _edge_font(tmp_path):
+    """Two masters of one glyph whose right edge, at x = 100.4 and 120.4, is
+    1.9 units inside its reference ink: plain rounding (to 100, 120) takes
+    it 2.3 units off, past the tight check."""
+    from tools.build.variable import designspace
+
+    sources = []
+    for m, x in ((Master(DEFAULT, {}, {}), 100.4), (Master(ANCHORS["cmb10"], {}, {}), 120.4)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        g = font.newGlyph("edge")
+        g.width = 200
+        pen = g.getPen()
+        pen.moveTo((0, 0))
+        for p in ((0, 100), (x, 100), (x, 0)):
+            pen.lineTo(p)
+        pen.closePath()
+        path = tmp_path / f"m{x}.ufo"
+        font.save(path)
+        sources.append((m, path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ink = [
+        {"edge": [np.array([(0, 0), (x, 0), (x, 100), (0, 100)], dtype=float)]}
+        for x in (102.3, 122.3)
+    ]
+    return ds, ink
+
+
+def test_reproducing_without_the_paint_changes_the_bytes(tmp_path, monkeypatch):
+    """Where the paint pass changes the outline, a compile without it gives
+    other bytes: the reproducibility check (the same chars, the same bytes)
+    would catch a build that dropped it. The reference ink here is a
+    polygon (PolygonInk stands in for PaintInk)."""
+    import tools.build.quantize as quantize
+
+    monkeypatch.setattr(quantize, "PaintInk", quantize.PolygonInk)
+    ds, ink = _edge_font(tmp_path)
+    out = {}
+    for run, chars in (("paint", ink), ("again", ink), ("none", NO_PAINT)):
+        ttf = tmp_path / f"{run}.ttf"
+        compile_designspace(ds, ttf, tmp_path / f"{run}.woff2", workers=1, chars=chars)
+        out[run] = ttf.read_bytes()
+    assert out["paint"] == out["again"]
+    assert out["none"] != out["paint"]
+    xs = sorted({x for x, _ in TTFont(tmp_path / "paint.ttf")["glyf"]["edge"].coordinates})
+    assert xs == [0, 101]

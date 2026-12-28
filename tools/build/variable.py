@@ -13,8 +13,14 @@ other branch as `a.alt` and `seven.alt`), `AlmostModern.designspace` and
   `seven` -> `seven.alt`. varLib turns them into GSUB FeatureVariations; with
   `rulesProcessingLast` left off (the default) under the feature `rvrn`.
 - Named instances: the 21 anchors, by INSTANCE_NAMES.
-- Compile: ufo2ft.compileVariableTTF, which converts every master to
-  quadratic together (interpolatable), within CUBIC_ERROR_UNITS.
+- Coordinates: tools.build.quantize.quantize_masters converts every master
+  to quadratic together (interpolatable), within CUBIC_ERROR_UNITS, and
+  rounds it (to integers, or, at a master that takes fractions of others'
+  deltas, to those fractions plus whole numbers), repairing what rounding
+  breaks (a pinhole at a cusp, a slit at a crotch), so that each master's
+  outline keeps the engine's ink. ufo2ft.compileVariableTTF then compiles those
+  coordinates as they are, every point with its own delta (no IUP), so that
+  the font at a master's location is that master's coordinates exactly.
 - Overlaps stay: OVERLAP_SIMPLE (0x40) is set on every simple glyph's first
   flag.
 - Reproducible: head.created is SOURCE_DATE_EPOCH if set, else FIXED_EPOCH,
@@ -38,7 +44,7 @@ import re
 import sys
 import time
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -53,6 +59,7 @@ from fontTools.designspaceLib import (
 from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
+from tools.build.quantize import master_model, quantize_masters
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -66,7 +73,14 @@ FILE_STEM = "AlmostModern"
 TAGS = ("wght", "wdth", "opsz", "slnt")
 AXIS_NAMES = {"wght": "Weight", "wdth": "Width", "opsz": "Optical size", "slnt": "Slant"}
 VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
-CUBIC_ERROR_UNITS = 1.0  # font units, at any UPM
+# font units, at any UPM. At 1 unit, five cmb10 glyphs (# + 3 = m) passed
+# the tight check in float and failed it as integers, 2.06 to 2.55 units
+# (notes/evidence/phase2/rounding.md); at 0.25 none does
+CUBIC_ERROR_UNITS = 0.25
+# compile_designspace's and master_deviations' `chars` for glyphs that have
+# no paint (synthetic test fonts): rounding is then held to the masters' own
+# outlines only, a weaker guarantee than the tight check of the paint
+NO_PAINT = ("no paint",)
 OVERLAP_SIMPLE = 0x40
 FIXED_EPOCH = 1767225600  # 2026-01-01 00:00:00 UTC, without SOURCE_DATE_EPOCH
 
@@ -91,7 +105,9 @@ class BuildReport:
     gvar: int  # bytes
     woff2_bytes: int
     masters: int
-    compile_seconds: float = 0.0  # ufo2ft.compileVariableTTF alone
+    compile_seconds: float = 0.0  # quantize_masters and ufo2ft.compileVariableTTF
+    # defect pixels quantize_masters could not repair, by (master index, glyph)
+    quantize_left: dict = field(default_factory=dict)
 
 
 def location_text(loc: Location) -> str:
@@ -242,10 +258,28 @@ def set_overlap_flags(font: TTFont) -> None:
             g.flags[0] |= OVERLAP_SIMPLE
 
 
-def compile_designspace(path: Path, ttf: Path, woff2: Path, upm: int = UPM) -> float:
+def compile_designspace(
+    path: Path,
+    ttf: Path,
+    woff2: Path,
+    upm: int = UPM,
+    workers: int | None = None,
+    *,
+    chars: list[dict] | tuple,
+) -> tuple[float, dict]:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
-    `woff2`, with fixed timestamps and the overlap flags. Returns the
-    seconds ufo2ft.compileVariableTTF took."""
+    `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
+    font units, at the UFOs' units per em, else `upm`), with fixed
+    timestamps and the overlap flags. Returns the seconds that took and
+    quantize_masters' report (defects left, by master and glyph; a
+    UserWarning names them).
+
+    `chars` is required: each source's characters by glyph name
+    (tools.space.masters.master_glyphs, as build_variable passes them), whose
+    logged paint rounding is held to the tight check of; or NO_PAINT, for
+    glyphs that have none, held to their own outlines only. The UFOs and
+    the designspace alone are not the whole input: the same chars give the
+    same bytes."""
     import ufo2ft
 
     doc = DesignSpaceDocument.fromfile(path)
@@ -253,7 +287,23 @@ def compile_designspace(path: Path, ttf: Path, woff2: Path, upm: int = UPM) -> f
         s.font = ufoLib2.Font.open(s.path)
         s.font.info.openTypeHeadCreated = head_created()
     start = time.perf_counter()
-    vf = ufo2ft.compileVariableTTF(doc, cubicConversionError=CUBIC_ERROR_UNITS / upm)
+    fonts = [s.font for s in doc.sources]
+    left = quantize_masters(
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm), _paint(chars, fonts)
+    )
+    if left:
+        warnings.warn(
+            "rounding left defects: "
+            + ", ".join(f"{g} at {doc.sources[m].styleName} ({n} px)" for (m, g), n in sorted(left.items())),
+            UserWarning,
+            stacklevel=2,
+        )
+    # the outlines are quadratic, in TrueType's direction, and integers
+    # already. Every point keeps its delta: gvar's IUP would infer some within
+    # half a unit, and a master would no longer be its own coordinates
+    vf = ufo2ft.compileVariableTTF(
+        doc, convertCubics=False, reverseDirection=False, optimizeGvar=False
+    )
     seconds = time.perf_counter() - start
     set_overlap_flags(vf)
     vf.recalcTimestamp = False
@@ -261,7 +311,60 @@ def compile_designspace(path: Path, ttf: Path, woff2: Path, upm: int = UPM) -> f
     vf.save(ttf)
     vf.flavor = "woff2"
     vf.save(woff2)
-    return seconds
+    return seconds, left
+
+
+def _upm(fonts, default: int) -> int:
+    """The masters' units per em (their UFOs'), else `default`: quantize's
+    pixels and distances follow it."""
+    return int(fonts[0].info.unitsPerEm or default)
+
+
+def _paint(chars, fonts) -> list[dict] | None:
+    """quantize_masters' `chars` from compile_designspace's: None for
+    NO_PAINT; ValueError unless there is one dict per source."""
+    if chars is NO_PAINT:
+        return None
+    if not isinstance(chars, list) or len(chars) != len(fonts) or not all(isinstance(c, dict) for c in chars):
+        raise ValueError(f"chars: one dict of characters per source ({len(fonts)}), or NO_PAINT")
+    return chars
+
+
+def master_deviations(
+    ttf: Path, designspace: Path, workers: int | None = None, *, chars: list[dict] | tuple
+) -> dict[tuple[str, str], float]:
+    """At each master's location, how far the font's instance (fontTools'
+    instancer, coordinates unrounded) lies from that master's quantized
+    coordinates (quantize_masters again, from the UFOs, with the `chars`
+    the font was compiled with, required as compile_designspace's): the largest
+    coordinate difference, in units, by (source name, glyph), where it is
+    not zero. Empty when the font is exact at its masters; at a master that
+    takes fractions of others' deltas, F2Dot14's arithmetic leaves about a
+    thousandth of a unit."""
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    doc = DesignSpaceDocument.fromfile(designspace)
+    fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
+    quantize_masters(
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM), _paint(chars, fonts)
+    )
+    tags = {a.name: a.tag for a in doc.axes}
+    out = {}
+    for src, font in zip(doc.sources, fonts):
+        at = {tags[name]: v for name, v in src.location.items()}
+        glyf = instantiateVariableFont(TTFont(ttf), at)["glyf"]
+        for g in font:
+            want = [(p.x, p.y) for c in g.contours for p in c.points]
+            if not want:
+                continue
+            got = list(glyf[g.name].getCoordinates(glyf)[0])
+            if len(got) != len(want):
+                out[(src.name, g.name)] = float("inf")
+                continue
+            d = max(max(abs(a - c), abs(b - e)) for (a, b), (c, e) in zip(got, want))
+            if d:
+                out[(src.name, g.name)] = float(d)
+    return out
 
 
 def build_variable(
@@ -273,7 +376,8 @@ def build_variable(
     outline_cache: Path | None = None,
 ) -> BuildReport:
     """Write the masters' UFOs and AlmostModern.designspace to `out_dir`, then
-    the variable TTF and WOFF2 (compile_designspace). `plans` defaults to
+    the variable TTF and WOFF2 (compile_designspace, rounding held to the
+    tight check of the masters' paint). `plans` defaults to
     font_plan(masters). `outline_cache`: a directory where master_outlines
     keeps outlines by Char, plan and engine code (default: none).
 
@@ -309,7 +413,9 @@ def build_variable(
     doc.write(path)
     ttf = out_dir / f"{VF_NAME}.ttf"
     woff2 = out_dir / f"{VF_NAME}.woff2"
-    seconds = compile_designspace(path, ttf, woff2, upm)
+    seconds, left = compile_designspace(
+        path, ttf, woff2, upm, workers, chars=[master_glyphs(m) for m in masters]
+    )
 
     f = TTFont(ttf)
     return BuildReport(
@@ -321,6 +427,7 @@ def build_variable(
         woff2_bytes=woff2.stat().st_size,
         masters=len(masters),
         compile_seconds=seconds,
+        quantize_left=left,
     )
 
 
