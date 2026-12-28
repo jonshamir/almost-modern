@@ -13,6 +13,7 @@ from ufoLib2.objects import Contour, Point
 from tools.build.quantize import (
     QUANT_UNITS,
     RESOLUTIONS,
+    PolygonInk,
     _contours,
     _count,
     _polys,
@@ -259,3 +260,34 @@ def test_defects_and_repair_follow_the_upm():
     q, left = quantize_glyph(ref, floats, on, upm=1000)
     assert left == 0
     assert _count(defects(ref, _polys(q, on), upm=1000)) == 0
+
+
+# The engine's outline 1.9 units inside the paint's (x 100.4 against 102.3):
+# within the tight check, but plain rounding (to 100) takes it to 2.3 units,
+# though it moves the edge less than half a unit from the engine's.
+ENGINE_EDGE = [[(0.0, 0.0), (100.4, 0.0), (100.4, 100.0), (0.0, 100.0)]]
+PAINT_EDGE = [np.array([(0.0, 0.0), (102.3, 0.0), (102.3, 100.0), (0.0, 100.0)])]
+
+
+def test_with_the_paint_rounding_keeps_within_the_tight_check():
+    on = [[True] * 4]
+    ref = _polys(ENGINE_EDGE, on)
+    paint = PolygonInk(PAINT_EDGE)
+    rounded = _polys(plain(ENGINE_EDGE), on)
+    assert _count(defects(ref, rounded)) == 0
+    assert _count(defects(ref, rounded, reference=paint)) > 0
+    q, left = quantize_glyph(ref, ENGINE_EDGE, on, reference=paint)
+    assert left == 0
+    assert q == [[(0, 0), (101, 0), (101, 100), (0, 100)]]
+
+
+def test_a_reference_the_engine_misses_too_is_left_as_it_is():
+    """Where the engine's own outline is past the check, no rounding helps:
+    quantize counts the pixels left and keeps to the floor or ceiling."""
+    on = [[True] * 4]
+    far = [np.array([(0.0, 0.0), (106.0, 0.0), (106.0, 100.0), (0.0, 100.0)])]
+    ref = _polys(ENGINE_EDGE, on)
+    q, left = quantize_glyph(ref, ENGINE_EDGE, on, reference=PolygonInk(far))
+    assert left > 0
+    for (fx, fy), (x, y) in zip(ENGINE_EDGE[0], q[0]):
+        assert x in (math.floor(fx), math.ceil(fx)) and y in (math.floor(fy), math.ceil(fy))

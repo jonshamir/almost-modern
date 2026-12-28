@@ -35,6 +35,12 @@ up to 0.7 units, but three places magnify that:
   along its length; the points that place it can be far away, at the ends
   of the two edges.
 
+And where the engine's outline is near the tight check's tolerance already
+(cmbx5's #, %, + and /: 1.8 units from the paint), half a unit of rounding
+takes it past (2.06): given the characters (quantize_masters' `chars`, as
+the build passes them), defects() holds the rounded outline to the tight
+check of their logged paint too.
+
 Where plain rounding leaves a defect, repair() moves the points whose sides
 pass near it to another of their four neighbours (floor or ceiling in x and
 y) until none is left: no point moves more than a unit from its float place.
@@ -50,8 +56,8 @@ from fontTools.misc.roundTools import otRound
 from fontTools.pens.basePen import BasePen
 from scipy.ndimage import distance_transform_edt, label
 
-from tools.check.compare import LOOSE_RES, TIGHT_RES, _boundary
-from tools.check.raster import FLATTEN_STEPS, winding
+from tools.check.compare import LOOSE_RES, TIGHT_RES, TIGHT_UNITS, _boundary
+from tools.check.raster import FLATTEN_STEPS, paint, winding
 from tools.geom.bezier import flatten
 
 QUANT_UNITS = 1.5  # how far the rounded outline's edges may lie from the engine's
@@ -126,12 +132,34 @@ def _pixels(window, res: float) -> tuple[int, int, int, int]:
     )
 
 
+class PaintInk:
+    """A character's logged paint (the tight check's reference) as ink at
+    TIGHT_RES on a pixel box of the check's grid."""
+
+    def __init__(self, ch):
+        self.ch = ch
+
+    def __call__(self, box: tuple[int, int, int, int]) -> np.ndarray:
+        return paint(self.ch, TIGHT_RES, box).ink
+
+
+class PolygonInk:
+    """Closed polylines (UPM units) as ink at TIGHT_RES: a reference for tests."""
+
+    def __init__(self, polys: list[np.ndarray]):
+        self.polys = polys
+
+    def __call__(self, box: tuple[int, int, int, int]) -> np.ndarray:
+        return winding(self.polys, TIGHT_RES, box) != 0
+
+
 def defects(
     ref: list[np.ndarray],
     polys: list[np.ndarray],
     window=None,
     limit: float = QUANT_UNITS,
     upm: int = UPM,
+    reference=None,
 ) -> list[tuple[float, np.ndarray, tuple[int, int, int, int]]]:
     """Per resolution of RESOLUTIONS, (res, mask, box), on `window` (font
     units; default one that holds both outlines), the ink by nonzero
@@ -143,7 +171,12 @@ def defects(
       boundary_distance, both ways), which sees a cut's tip move along it;
     - at LOOSE_RES, where the check allows 6 units but a narrow tip is
       sampled a pixel to a unit, the pixels whose ink differs farther than
-      `limit` units from `ref`'s edge: a slit or a speck, not a tip."""
+      `limit` units from `ref`'s edge: a slit or a speck, not a tip.
+
+    With `reference` (the ink the tight check compares with, at TIGHT_RES
+    on a box: PaintInk), the tight check itself joins the first: boundary
+    pixels of `polys` or of the reference farther than TIGHT_UNITS from the
+    other's. Where the engine's outline is that far already, they stay."""
     if window is None:
         window = _window(ref + polys)
     out = []
@@ -155,9 +188,12 @@ def defects(
         far = limit * check_res
         if check_res == TIGHT_RES:
             ea, eb = _boundary(a), _boundary(b)
-            mask = (ea & (distance_transform_edt(~eb) > far)) | (
-                eb & (distance_transform_edt(~ea) > far)
-            )
+            to_b = distance_transform_edt(~eb)
+            mask = (ea & (to_b > far)) | (eb & (distance_transform_edt(~ea) > far))
+            if reference is not None:
+                ep = _boundary(reference(box))
+                check = TIGHT_UNITS * check_res
+                mask |= (ep & (to_b > check)) | (eb & (distance_transform_edt(~ep) > check))
         else:
             mask = (a != b) & (distance_transform_edt(~(_boundary(a) | _boundary(~a))) > far)
         out.append((res, mask, box))
@@ -214,6 +250,18 @@ def _spots(found) -> list[np.ndarray]:
     return [c for _, c in sorted(spots, key=lambda s: -s[0])]
 
 
+class _Cached:
+    """A reference's ink, painted once per box."""
+
+    def __init__(self, reference):
+        self.reference, self.boxes = reference, {}
+
+    def __call__(self, box):
+        if box not in self.boxes:
+            self.boxes[box] = self.reference(box)
+        return self.boxes[box]
+
+
 def _lattice(f: float, b: float) -> list[float]:
     """The values b + n (n whole) on either side of f."""
     lo = b + math.floor(f - b)
@@ -242,18 +290,19 @@ def repair(
     limit: float = QUANT_UNITS,
     base: Contours | None = None,
     upm: int = UPM,
+    reference=None,
 ) -> tuple[Contours, int]:
     """`q` (the rounded `floats`) with points near each defect moved to other
     neighbours of their float places, greedily, while that lowers the defect
     pixels in a window about it; each defect (by its centre) is worked on
     once. A point's neighbours are the integers either side in x and y, or,
     with `base`, its base point plus those integers. Returns the contours
-    and the number of defect pixels left. `upm`: the font's (defects())."""
+    and the number of defect pixels left. `upm`, `reference`: defects()'s."""
     k = upm / UPM  # font units per check unit
     if base is None:
         base = [[(0, 0)] * len(c) for c in floats]
     q = [list(c) for c in q]
-    found = defects(ref, _polys(q, on), limit=limit, upm=upm)
+    found = defects(ref, _polys(q, on), limit=limit, upm=upm, reference=reference)
     tried: set = set()
     while True:
         todo = [s for s in _spots(found) if tuple(np.round(s.mean(axis=0)).astype(int)) not in tried]
@@ -263,9 +312,10 @@ def repair(
         tried.add(tuple(np.round(spot.mean(axis=0)).astype(int)))
         lo, hi = spot.min(axis=0) - WINDOW * k, spot.max(axis=0) + WINDOW * k
         window = (float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1]))
+        ink = None if reference is None else _Cached(reference)
 
         def score(cs: Contours) -> int:
-            return _count(defects(ref, _polys(cs, on), window, limit, upm))
+            return _count(defects(ref, _polys(cs, on), window, limit, upm, ink))
 
         near = sorted(
             (d, ci, pi)
@@ -290,7 +340,7 @@ def repair(
                     break
             if best == 0 or not improved:
                 break
-        found = defects(ref, _polys(q, on), limit=limit, upm=upm)
+        found = defects(ref, _polys(q, on), limit=limit, upm=upm, reference=reference)
     return q, _count(found)
 
 
@@ -300,10 +350,12 @@ def quantize_glyph(
     on: list[list[bool]],
     base: Contours | None = None,
     upm: int = UPM,
+    reference=None,
 ) -> tuple[Contours, int]:
     """A glyph's quadratic contours rounded (otRound; with `base`, the base
     point plus the rounded difference), then repaired against `ref` (the
-    engine's outline as polylines): (contours, defect pixels left)."""
+    engine's outline as polylines) and `reference` (the check's ink,
+    PaintInk): (contours, defect pixels left)."""
     if base is None:
         q = [[(otRound(x), otRound(y)) for x, y in pts] for pts in floats]
     else:
@@ -313,7 +365,7 @@ def quantize_glyph(
         ]
     if not ref:
         return q, 0
-    return repair(ref, floats, on, q, base=base, upm=upm)
+    return repair(ref, floats, on, q, base=base, upm=upm, reference=reference)
 
 
 Model = tuple[list[int], list[dict[int, float]]]
@@ -325,13 +377,15 @@ def quantize_across(
     on: list[list[bool]],
     model: Model,
     upm: int = UPM,
+    references: list | None = None,
 ) -> tuple[list[Contours], list[int]]:
     """One glyph in every master, in the order of the variation model
     (master_model): where the earlier masters' whole deltas, weighted, give
     a master the base S, its coordinates are S plus whole numbers (rounded
     and repaired, quantize_glyph), so that varLib's delta for it is exactly
     those numbers and the font at its location exactly these coordinates.
-    The first (the default) gets integers. Returns the coordinates and the
+    The first (the default) gets integers. `references`: each master's
+    quantize_glyph reference, or None. Returns the coordinates and the
     defect pixels left, by master."""
     order, weights = model
     out: list = [None] * len(floats)
@@ -345,7 +399,7 @@ def quantize_across(
         if not whole:
             it = iter(base_flat.tolist())
             base = [[tuple(next(it)) for _ in c] for c in floats[i]]
-        q, left[i] = quantize_glyph(refs[i], floats[i], on, base, upm)
+        q, left[i] = quantize_glyph(refs[i], floats[i], on, base, upm, references[i] if references else None)
         q_flat = np.array([p for c in q for p in c], dtype=float).reshape(-1, 2)
         deltas.append(q_flat - base_flat)
         out[i] = q
@@ -365,6 +419,7 @@ def quantize_masters(
     workers: int | None = None,
     model: Model | None = None,
     upm: int = UPM,
+    chars: list[dict] | None = None,
 ) -> dict[tuple[int, str], int]:
     """The masters' glyphs (ufoLib2 fonts, cubic) converted to quadratic
     together, within `max_err` font units, in TrueType's direction, and
@@ -372,7 +427,10 @@ def quantize_masters(
     pool: by quantize_across with `model` (master_model), else each master
     to integers by itself (quantize_glyph; right when no master takes a
     fraction of another's deltas). Returns the defect pixels left, by
-    (master index, glyph name), for the glyphs that keep any. `workers`: the
+    (master index, glyph name), for the glyphs that keep any. `chars`: each
+    master's characters by glyph name (tools.space.masters.master_glyphs),
+    whose logged paint rounding is then held to the tight check of
+    (PaintInk); without them, to the engine's outline only. `workers`: the
     pool's size (default all cores but two); 1 runs in this process."""
     from tools.space.pool import run_parallel
 
@@ -384,7 +442,12 @@ def quantize_masters(
     jobs = []
     for name in names:
         floats, on = zip(*(_contours(font[name]) for font in fonts))
-        jobs.append((quantize_across, ([r[name] for r in refs], list(floats), on[0], model, upm), {}))
+        paints = None
+        if chars is not None:
+            paints = [PaintInk(c[name]) if name in c else None for c in chars]
+        jobs.append(
+            (quantize_across, ([r[name] for r in refs], list(floats), on[0], model, upm, paints), {})
+        )
     if workers == 1:
         results = [fn(*args, **kwargs) for fn, args, kwargs in jobs]
     else:

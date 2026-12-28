@@ -12,7 +12,7 @@ from fontTools.varLib.models import normalizeLocation
 
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.branches import BRANCHES, rule_side, switch_rule
-from tools.space.masters import Master, font_plan, masters_at
+from tools.space.masters import Master, font_plan, master_glyphs, masters_at
 from tools.build.variable import (
     AXIS_NAMES,
     INSTANCE_NAMES,
@@ -262,12 +262,13 @@ def test_rounding_left_no_defect(two_master_font):
 
 
 @tex
-def test_masters_exact_in_the_ttf(two_master_font):
+def test_masters_exact_in_the_ttf(two_masters, two_master_font):
     """At a master's location the font's instance has that master's quantized
     coordinates, point for point: nothing (gvar's IUP, delta rounding) moves
     them."""
     ds = two_master_font.ttf.parent / "AlmostModern.designspace"
-    assert master_deviations(two_master_font.ttf, ds) == {}
+    chars = [master_glyphs(m) for m in two_masters]
+    assert master_deviations(two_master_font.ttf, ds, chars=chars) == {}
 
 
 def test_master_deviations_finds_a_moved_point(tmp_path):

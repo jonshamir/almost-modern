@@ -255,11 +255,18 @@ def set_overlap_flags(font: TTFont) -> None:
 
 
 def compile_designspace(
-    path: Path, ttf: Path, woff2: Path, upm: int = UPM, workers: int | None = None
+    path: Path,
+    ttf: Path,
+    woff2: Path,
+    upm: int = UPM,
+    workers: int | None = None,
+    chars: list[dict] | None = None,
 ) -> tuple[float, dict]:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
     `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
-    font units, at the UFOs' units per em, else `upm`),
+    font units, at the UFOs' units per em, else `upm`; with `chars`, each
+    source's characters by glyph name, held to the tight check of their
+    logged paint),
     with fixed timestamps and the overlap flags. Returns the seconds that
     took and quantize_masters' report (defects left, by master and glyph;
     a UserWarning names them)."""
@@ -272,7 +279,7 @@ def compile_designspace(
     start = time.perf_counter()
     fonts = [s.font for s in doc.sources]
     left = quantize_masters(
-        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm)
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm), chars
     )
     if left:
         warnings.warn(
@@ -303,10 +310,13 @@ def _upm(fonts, default: int) -> int:
     return int(fonts[0].info.unitsPerEm or default)
 
 
-def master_deviations(ttf: Path, designspace: Path, workers: int | None = None) -> dict[tuple[str, str], float]:
+def master_deviations(
+    ttf: Path, designspace: Path, workers: int | None = None, chars: list[dict] | None = None
+) -> dict[tuple[str, str], float]:
     """At each master's location, how far the font's instance (fontTools'
     instancer, coordinates unrounded) lies from that master's quantized
-    coordinates (quantize_masters again, from the UFOs): the largest
+    coordinates (quantize_masters again, from the UFOs, with the `chars`
+    the font was compiled with): the largest
     coordinate difference, in units, by (source name, glyph), where it is
     not zero. Empty when the font is exact at its masters; at a master that
     takes fractions of others' deltas, F2Dot14's arithmetic leaves about a
@@ -315,7 +325,7 @@ def master_deviations(ttf: Path, designspace: Path, workers: int | None = None) 
 
     doc = DesignSpaceDocument.fromfile(designspace)
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
-    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM))
+    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM), chars)
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
     for src, font in zip(doc.sources, fonts):
@@ -343,7 +353,8 @@ def build_variable(
     workers: int | None = None,
 ) -> BuildReport:
     """Write the masters' UFOs and AlmostModern.designspace to `out_dir`, then
-    the variable TTF and WOFF2 (compile_designspace). `plans` defaults to
+    the variable TTF and WOFF2 (compile_designspace, rounding held to the
+    tight check of the masters' paint). `plans` defaults to
     font_plan(masters).
 
     A shipping build needs masters at the axis ends: past the outermost
@@ -378,7 +389,9 @@ def build_variable(
     doc.write(path)
     ttf = out_dir / f"{VF_NAME}.ttf"
     woff2 = out_dir / f"{VF_NAME}.woff2"
-    seconds, left = compile_designspace(path, ttf, woff2, upm, workers)
+    seconds, left = compile_designspace(
+        path, ttf, woff2, upm, workers, [master_glyphs(m) for m in masters]
+    )
 
     f = TTFont(ttf)
     return BuildReport(
