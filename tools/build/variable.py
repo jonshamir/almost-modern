@@ -77,6 +77,10 @@ VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
 # the tight check in float and failed it as integers, 2.06 to 2.55 units
 # (notes/evidence/phase2/rounding.md); at 0.25 none does
 CUBIC_ERROR_UNITS = 0.25
+# compile_designspace's and master_deviations' `chars` for glyphs that have
+# no paint (synthetic test fonts): rounding is then held to the masters' own
+# outlines only, a weaker guarantee than the tight check of the paint
+NO_PAINT = ("no paint",)
 OVERLAP_SIMPLE = 0x40
 FIXED_EPOCH = 1767225600  # 2026-01-01 00:00:00 UTC, without SOURCE_DATE_EPOCH
 
@@ -260,16 +264,22 @@ def compile_designspace(
     woff2: Path,
     upm: int = UPM,
     workers: int | None = None,
-    chars: list[dict] | None = None,
+    *,
+    chars: list[dict] | tuple,
 ) -> tuple[float, dict]:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
     `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
-    font units, at the UFOs' units per em, else `upm`; with `chars`, each
-    source's characters by glyph name, held to the tight check of their
-    logged paint),
-    with fixed timestamps and the overlap flags. Returns the seconds that
-    took and quantize_masters' report (defects left, by master and glyph;
-    a UserWarning names them)."""
+    font units, at the UFOs' units per em, else `upm`), with fixed
+    timestamps and the overlap flags. Returns the seconds that took and
+    quantize_masters' report (defects left, by master and glyph; a
+    UserWarning names them).
+
+    `chars` is required: each source's characters by glyph name
+    (tools.space.masters.master_glyphs, as build_variable passes them), whose
+    logged paint rounding is held to the tight check of; or NO_PAINT, for
+    glyphs that have none, held to their own outlines only. The UFOs and
+    the designspace alone are not the whole input: the same chars give the
+    same bytes."""
     import ufo2ft
 
     doc = DesignSpaceDocument.fromfile(path)
@@ -279,7 +289,7 @@ def compile_designspace(
     start = time.perf_counter()
     fonts = [s.font for s in doc.sources]
     left = quantize_masters(
-        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm), chars
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm), _paint(chars, fonts)
     )
     if left:
         warnings.warn(
@@ -310,13 +320,23 @@ def _upm(fonts, default: int) -> int:
     return int(fonts[0].info.unitsPerEm or default)
 
 
+def _paint(chars, fonts) -> list[dict] | None:
+    """quantize_masters' `chars` from compile_designspace's: None for
+    NO_PAINT; ValueError unless there is one dict per source."""
+    if chars is NO_PAINT:
+        return None
+    if not isinstance(chars, list) or len(chars) != len(fonts) or not all(isinstance(c, dict) for c in chars):
+        raise ValueError(f"chars: one dict of characters per source ({len(fonts)}), or NO_PAINT")
+    return chars
+
+
 def master_deviations(
-    ttf: Path, designspace: Path, workers: int | None = None, chars: list[dict] | None = None
+    ttf: Path, designspace: Path, workers: int | None = None, *, chars: list[dict] | tuple
 ) -> dict[tuple[str, str], float]:
     """At each master's location, how far the font's instance (fontTools'
     instancer, coordinates unrounded) lies from that master's quantized
     coordinates (quantize_masters again, from the UFOs, with the `chars`
-    the font was compiled with): the largest
+    the font was compiled with, required as compile_designspace's): the largest
     coordinate difference, in units, by (source name, glyph), where it is
     not zero. Empty when the font is exact at its masters; at a master that
     takes fractions of others' deltas, F2Dot14's arithmetic leaves about a
@@ -325,7 +345,9 @@ def master_deviations(
 
     doc = DesignSpaceDocument.fromfile(designspace)
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
-    quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM), chars)
+    quantize_masters(
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM), _paint(chars, fonts)
+    )
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
     for src, font in zip(doc.sources, fonts):
@@ -392,7 +414,7 @@ def build_variable(
     ttf = out_dir / f"{VF_NAME}.ttf"
     woff2 = out_dir / f"{VF_NAME}.woff2"
     seconds, left = compile_designspace(
-        path, ttf, woff2, upm, workers, [master_glyphs(m) for m in masters]
+        path, ttf, woff2, upm, workers, chars=[master_glyphs(m) for m in masters]
     )
 
     f = TTFont(ttf)
