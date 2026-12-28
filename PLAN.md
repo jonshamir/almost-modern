@@ -63,7 +63,7 @@ updated 2026-12-25.
 - **Every Knuth font in scope is a named instance** at an exact axis location
   (cmr5–cmr17, cmb10, cmbx5–cmbx12, cmsl8–cmsl12, cmbxsl10, and the italic,
   sans and typewriter sets in their own files). Knuth's Concrete Roman
-  (ccr5–ccr10, ccsl10) is a named instance of the roman too (Phase 4); ccti10
+  (ccr5–ccr10, ccsl9–ccsl10) and cmdunh10 (Dunhill) are named instances of the roman too (Phase 4); ccti10
   goes with the italic and cccsc10 with the small caps.
 - **Tolerances (targets, to be confirmed in Phase 1):**
   - Outline distance at Knuth anchors, against two references (section 8):
@@ -228,6 +228,13 @@ Key engineering points:
 | Slant | `slnt` | 0; −9.46° = cmsl (slant 1/6) | `slant` | Could extend to −14.04° (slant 1/4) |
 | Grade | `GRAD` | 0 = `blacker 0` | `blacker` | Changes stroke weight, not advance widths |
 | Contrast | `YOPQ` | default = cmr values | `hair#`, `vair#`, `cap_hair#` (and related thin strokes) | Registered parametric "thin stroke" axis |
+| Ascender height | `YTAS` | default = cmr; cmdunh10 | `asc_height#`, `body_height#` | Registered parametric axis (Jon, 2026-12-28) |
+| Uppercase height | `YTUC` | default = cmr; cmdunh10 | `cap_height#` | Registered parametric axis |
+| Figure height | `YTFI` | default = cmr; cmdunh10 | `fig_height#` | Registered parametric axis |
+
+**Dunhill** (Jon, 2026-12-28): cmdunh10 is cmr10 with only `body_height#`,
+`asc_height#`, `cap_height#` and `fig_height#` raised. With the three height
+axes it is a named instance of the roman, exact like the other Knuth fonts.
 
 **Concrete** (Jon, 2026-12-28): Knuth's Concrete Roman runs the same
 programs with different parameters (lower contrast, heavier hairlines). It is
@@ -401,8 +408,9 @@ with real CM look right.
 - [ ] `GRAD` from `blacker`; confirm advance widths do not move.
 - [ ] `YOPQ` from the thin-stroke parameters, with limits.
 - [ ] Add these as sparse masters; re-check file size.
-- [ ] Concrete: vendor Knuth's Concrete sources (ccr5–ccr10, ccsl10, ccti10,
-      cccsc10; CTAN `concrete`, pristine, with checksums), list the parameters
+- [ ] Height axes `YTAS`, `YTUC`, `YTFI` from Knuth's height parameters;
+      cmdunh10 as a named instance, exact at its anchor.
+- [ ] Concrete (sources vendored 2026-12-28 in `sources/concrete/`): list the parameters
       that differ from cmr, check they are reachable through the axes, and
       add the named instances (exact at their anchors, like Knuth's CM fonts).
 
