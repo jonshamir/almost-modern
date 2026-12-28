@@ -10,6 +10,10 @@ stroke), whose area's sign is noise, would be turned by noise. Every segment
 is a `curve`, except those of a straight element (`Element.line`), which are
 `line`s: one per cubic, without the cubic's handles.
 
+Outlines are in font units at UPM (tools.check.raster). For another `upm`
+(the size report's 1000, a measurement only) coordinates and advances are
+scaled by upm / UPM.
+
 A glyph's other branch (a, 7) is written beside it as `<name>.alt`, with no
 code point.
 """
@@ -31,7 +35,7 @@ CLOSED = 1e-6  # units; how far apart consecutive cubics' ends may be
 AREA_NOISE = 1.0  # square units; below it the sign of a contour's area is noise
 
 
-def _contour(source: outline.Contour, hole: bool, identifier: str) -> Contour:
+def _contour(source: outline.Contour, hole: bool, identifier: str, scale: float) -> Contour:
     segs = source.segs()
     if np.abs(segs[:, 3] - np.roll(segs[:, 0], -1, axis=0)).max() > CLOSED:
         raise ValueError(f"contour {identifier} is open between two cubics")
@@ -46,7 +50,7 @@ def _contour(source: outline.Contour, hole: bool, identifier: str) -> Contour:
     # a point's type is that of the segment ending on it, so the first point's
     # is the last segment's, whose off-curves (if it has any) close the list
     points = []
-    for i, (on, off1, off2, _) in enumerate(segs.tolist()):
+    for i, (on, off1, off2, _) in enumerate((segs * scale).tolist()):
         points.append(Point(*on, type="line" if straight[i - 1] else "curve"))
         if not straight[i]:
             points += [Point(*off1), Point(*off2)]
@@ -59,13 +63,13 @@ def _ordinal_id(ordinal: float) -> str:
 
 
 def _write_glyph(
-    ufo: ufoLib2.Font, name: str, code_point: int | None, o: Outline
+    ufo: ufoLib2.Font, name: str, code_point: int | None, o: Outline, scale: float
 ) -> None:
     glyph = ufo.newGlyph(name)
-    glyph.width = round(o.advance)
+    glyph.width = round(o.advance * scale)
     glyph.unicodes = [] if code_point is None else [code_point]
     glyph.contours = [
-        _contour(c, j > 0, f"p{_ordinal_id(piece.ordinal)}c{j}")
+        _contour(c, j > 0, f"p{_ordinal_id(piece.ordinal)}c{j}", scale)
         for piece in o.pieces
         for j, c in enumerate(piece.contours)
     ]
@@ -93,7 +97,7 @@ def write_ufo(
         name, code_point = glyph_identity(o.name)
         if name in ufo:
             raise ValueError(f"{font}: two characters for glyph {name!r}: {o.name!r}")
-        _write_glyph(ufo, name, code_point, o)
+        _write_glyph(ufo, name, code_point, o, upm / UPM)
     for name, o in (alternates or {}).items():
-        _write_glyph(ufo, alternate_name(name), None, o)
+        _write_glyph(ufo, alternate_name(name), None, o, upm / UPM)
     ufo.save(path, overwrite=True)

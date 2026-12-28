@@ -228,3 +228,12 @@ def test_alternates_written(tmp_path):
     assert font["a.alt"].width == 556
     assert on_points(font["a.alt"][0])[1] == (50, 0)
     assert on_points(font["a"][0])[1] == (100, 0)
+
+
+def test_write_ufo_scales_outlines_to_the_upm(tmp_path):
+    o = outline("The letter o", square(0, 100, ccw=True), advance=1001)
+    write_ufo("cmr10", [o], tmp_path / "t.ufo", upm=1000)
+    ufo = ufoLib2.Font.open(tmp_path / "t.ufo")
+    assert ufo.info.unitsPerEm == 1000
+    assert ufo["o"].width == 500
+    assert on_points(ufo["o"][0]) == [(0, 0), (50, 0), (50, 50), (0, 50)]
