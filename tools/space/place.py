@@ -18,11 +18,11 @@ The loop (spec §3):
 3. Prune: try removing each master but DEFAULT, the last added first, and
    keep the removal if every point that passed still passes.
 
-The budget is judged on pruned sets. Before a master is added to a font
-over `budget_per_glyph` (WOFF2 bytes per glyph), the set is pruned; if it
-is still over and every anchor passes, the search stops there
-(`over_budget`). While an anchor fails, masters are added for the anchors
-whatever the size (anchors win over the budget).
+The budget (`budget_per_glyph`, WOFF2 bytes per glyph). While an anchor
+fails, masters are added for the anchors whatever the size (anchors win
+over the budget). Once every anchor passes, a font over the budget is
+pruned, and if it is still over, the search stops there with the other
+points failing (`over_budget`, spec: "stop with a report").
 
 A failing point at a master's own location cannot be fixed by masters: the
 search stops with PlacementError naming it (spec: such failures go to Jon).
@@ -30,11 +30,13 @@ search stops with PlacementError naming it (spec: such failures go to Jon).
 Every time the master set changes the plans are made again, and each plan
 field that changed, per glyph, is logged (spec §1c: drift is visible).
 
-Speed. A prune trial is first screened with the current plans (a plan made
-across more masters is valid for fewer: the paint is common and every
-decision holds in a subset), which rebuilds nothing (outline cache) and
-replans nothing; a removal the screen rejects is not tried further, one it
-accepts is evaluated in full, with fresh plans. Plans are kept on disk by
+Speed. Prune trials are built with the current plans (a plan made across
+more masters is valid for fewer: the paint is common and every decision
+holds in a subset), so a trial replans and rebuilds nothing (outline
+cache); the removals accumulate, and the pruned set is planned afresh and
+measured once (if that loses a point, the pass is repeated with fresh plans
+per trial). So the plans, and their drift, are made per accepted set, not
+per trial. A master set that repeats stops the search. Plans are kept on disk by
 the digests of each glyph's Chars (cached_font_plan), outlines by Char and
 plan (masters.master_outlines), and comparisons and the logged paint by
 location (measure.PointCache).
@@ -420,14 +422,46 @@ class _Search:
             raise PlacementError("failing at a master (masters can't fix it):\n" + "\n".join(lines))
 
     def prune(self, cur: Round, masters: list[tuple[Location, str]]) -> tuple[Round, list]:
+        """Try removing each master but the first, the last added first;
+        keep a removal if every point that passes still passes.
+
+        With `screen`, every trial is built with `cur`'s plans (valid for
+        any subset, so nothing is replanned or rebuilt) and removals
+        accumulate; the pruned set is then planned afresh and measured once.
+        If that loses a point, the pass is made again without the screen,
+        one fresh plan per trial."""
+        if not self.screen:
+            return self._prune_exact(cur, masters)
+        kept = list(masters)
+        removed = []
+        for loc, reason in reversed(list(masters[1:])):
+            locs = [m for m, _ in kept if m != loc]
+            t = self.evaluate(locs, f"screen without {location_text(loc)} ({reason})", plans=cur.plans)
+            if cur.passing <= t.passing:
+                kept = [(m, r) for m, r in kept if m != loc]
+                removed.append((loc, reason))
+            else:
+                self.note(f"- kept {location_text(loc)} ({reason}): {len(cur.passing - t.passing)} points would fail")
+        if not removed:
+            return cur, masters
+        try:
+            full = self.evaluate([m for m, _ in kept], f"pruned {len(removed)}, fresh plans")
+        except PlanError as e:
+            self.note(f"- the pruned set can't be planned ({e}); pruning one by one")
+            return self._prune_exact(cur, masters)
+        if not cur.passing <= full.passing:
+            self.note(
+                f"- with fresh plans the pruned set loses {len(cur.passing - full.passing)} points; "
+                "pruning one by one"
+            )
+            return self._prune_exact(cur, masters)
+        gone = ", ".join(f"{location_text(m)} ({r})" for m, r in removed)
+        return self.accept(full, cur, f"pruned {len(removed)}: {gone}"), kept
+
+    def _prune_exact(self, cur: Round, masters: list[tuple[Location, str]]) -> tuple[Round, list]:
         for loc, reason in reversed(list(masters[1:])):
             locs = [m for m, _ in masters if m != loc]
             what = f"without {location_text(loc)} ({reason})"
-            if self.screen:
-                t = self.evaluate(locs, f"screen {what}", plans=cur.plans)
-                if not cur.passing <= t.passing:
-                    self.note(f"- kept {location_text(loc)}: screened ({len(cur.passing - t.passing)} points would fail)")
-                    continue
             try:
                 t = self.evaluate(locs, what)
             except PlanError as e:
@@ -437,7 +471,7 @@ class _Search:
                 cur = self.accept(t, cur, f"pruned {location_text(loc)} ({reason})")
                 masters = [(m, r) for m, r in masters if m != loc]
             else:
-                self.note(f"- kept {location_text(loc)}: {len(cur.passing - t.passing)} points would fail")
+                self.note(f"- kept {location_text(loc)} ({reason}): {len(cur.passing - t.passing)} points would fail")
         return cur, masters
 
 
@@ -487,28 +521,30 @@ def place(
     over = False
     if search:
         pruned = False
+        seen = {frozenset(m for m, _ in masters)}
         while cur.failing:
             s.stuck(cur)
-            if cur.per_glyph > budget_per_glyph:
+            anchors = [i for i in cur.failing if points[i][1]]
+            if cur.per_glyph > budget_per_glyph and not anchors:
                 if not pruned:
-                    s.note(f"- {cur.per_glyph:.0f} B/glyph is over {budget_per_glyph:g}: pruning first")
+                    s.note(f"- {cur.per_glyph:.0f} B/glyph is over {budget_per_glyph:g} with every anchor passing: pruning")
                     cur, masters = s.prune(cur, masters)
                     pruned = True
                     continue
-                if not any(points[i][1] for i in cur.failing):
-                    s.note(f"- stopped: {cur.per_glyph:.0f} B/glyph is over {budget_per_glyph:g} with every anchor passing")
-                    over = True
-                    break
+                s.note(f"- stopped: {cur.per_glyph:.0f} B/glyph is over {budget_per_glyph:g} with every anchor passing")
+                over = True
+                break
             if len(masters) >= max_masters:
                 raise PlacementError(f"{len(masters)} masters and {len(cur.failing)} points still fail")
-            over_now = cur.per_glyph > budget_per_glyph
-            anchors = [i for i in cur.failing if points[i][1]]
-            # anchors first; over budget, anchors only (they win)
-            pool = anchors if anchors or over_now else cur.failing
-            i = max(pool, key=lambda j: cur.results[j].worst)
+            # anchors first, whatever the size (they win over the budget)
+            i = max(anchors or cur.failing, key=lambda j: cur.results[j].worst)
             loc = points[i][0]
             reason = _reason(points[i], cur.results[i])
             masters.append((loc, reason))
+            key = frozenset(m for m, _ in masters)
+            if key in seen:
+                raise PlacementError(f"adding {_where(*points[i])} repeats an earlier master set")
+            seen.add(key)
             try:
                 t = s.evaluate([m for m, _ in masters], f"add {_where(*points[i])}")
             except PlanError as e:

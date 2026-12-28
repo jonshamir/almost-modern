@@ -229,3 +229,24 @@ def test_cached_font_plan_plans_each_glyph_once(tmp_path, monkeypatch):
     three = [*two, master(ANCHORS["cmr5"], 3.0)]
     assert P.cached_font_plan(three, cache=tmp_path)["b"].k == {(0.0, 0): 3}
     assert planned[-1] == ["b", "c"]
+
+
+def test_screened_and_exact_pruning_agree(tmp_path):
+    """Pruning with the current plans and one replan (the default) and with
+    a fresh plan per trial keep the same masters here; the screened pass
+    makes far fewer plans."""
+    calls = {"screen": 0, "exact": 0}
+
+    def counting(key):
+        def plan(masters, workers=None):
+            calls[key] += 1
+            return fake_plan(masters)
+        return plan
+
+    a = place(measure=fake_measure, build=fake_build, budget_per_glyph=10_000, generate=fake_generate,
+              plan=counting("screen"), workers=1, out_dir=tmp_path / "a")
+    b = place(measure=fake_measure, build=fake_build, budget_per_glyph=10_000, generate=fake_generate,
+              plan=counting("exact"), workers=1, out_dir=tmp_path / "b", screen=False)
+    assert a.masters == b.masters
+    assert [r.worst for r in a.results] == [r.worst for r in b.results]
+    assert calls["screen"] < calls["exact"]
