@@ -27,7 +27,7 @@ A cell is `ok (tight)` or the failures, in bold. Listed: every glyph failing at 
 
 ## Task 10's failures (T1) and their mechanisms
 
-- cmr10 B: loose 7.07 (ref 4.12). slit at (902.5, 713.5): two contours meet at a shallow angle (a crotch); the integer edges widen a sliver under a unit thick to a whole row of METAFONT's pixels.
+- cmr10 B: loose 7.07 (ref 4.12). slit at (902.2, 713.5): two contours meet at a shallow angle (a crotch); the integer edges widen a sliver under a unit thick to a whole row of METAFONT's pixels.
 - cmr10 Sigma: tight 14.92. pinhole at (619.8, 583.8): rounding beside the cusp at (620.7, 581.9), where the outline turns back tangent to itself (an inner join).
 - cmb10 equal: tight 2.12. error budget at (129.2, 676.8): the engine's own error, cu2qu's and rounding's together pass the tight tolerance.
 - cmb10 m: tight 2.06. error budget at (960.2, 714.8): the engine's own error, cu2qu's and rounding's together pass the tight tolerance.
@@ -49,6 +49,6 @@ The mechanism is the cusp's pinhole, as cmr10's Sigma, on the one contour that p
 ## The build
 
 - Failures in the built font (T): 0.
-- WOFF2: Task 10's 35684 bytes, the build's 42376 bytes (+18.8%).
+- WOFF2: Task 10's 35684 bytes, the build's 42360 bytes (+18.7%).
 
-Time: 593 s. Figure: `rounding.png`, a close-up of each of T1's failures: the paint (grey), the pixels at the failing check's resolution where T1 inks otherwise than E (red), E (black) and T (blue).
+Time: 584 s. Figure: `rounding.png`, a close-up of each of T1's failures: the paint (grey), the pixels at the failing check's resolution where T1 inks otherwise than E (red), E (black) and T (blue).
