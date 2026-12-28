@@ -85,7 +85,7 @@ from tools.space.generate import CACHE, cache_key, chars_at, reference_at
 from tools.space.masters import code_closure, write_atomic
 from tools.space.pool import default_workers, run_parallel
 
-INTERP_UNITS = 20.0  # font units at UPM 2000, away from the anchors
+INTERP_UNITS = 80.0  # font units at UPM 2000, away from the anchors (Jon, 2026-12-28; was 20)
 TAGS = ("wght", "wdth", "opsz", "slnt")
 FEATURE = "rvrn"  # where varLib puts the designspace rules
 

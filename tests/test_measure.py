@@ -33,7 +33,7 @@ def tex(f):
 
 
 def test_interp_units():
-    assert INTERP_UNITS == 20.0
+    assert INTERP_UNITS == 80.0  # Jon, 2026-12-28 (was 20)
 
 
 def test_fvar_location_rounds_to_16_16():

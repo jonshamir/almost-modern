@@ -37,7 +37,7 @@ already used by the study tools).
   - tight 2 units against MetaPost's paint (`TIGHT_UNITS`);
   - loose 6 units against METAFONT at 2000 px/em (`LOOSE_UNITS`);
   - no feature may vanish;
-  - **20 units** (UPM 2000) against direct generation away from the anchors;
+  - **80 units** (UPM 2000) against direct generation away from the anchors (Jon, 2026-12-28; was 20);
   - at the 21 anchors, advance widths exact after rounding.
 - **Anchors win over the size budget.** If they can't both hold, the anchors stay exact and the overage is reported.
 - Size budget: `BUDGET_PER_GLYPH = 2500` bytes of WOFF2 per glyph for the four-axis roman.

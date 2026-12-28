@@ -332,7 +332,7 @@ Figures go to Jon as soon as they exist.
 ## Calls made in the builder check
 
 - Jon: anchors exact at all 21 Knuth fonts, and they win over the budget.
-- Jon: the in-between tolerance is 20 units at UPM 2000.
+- Jon: the in-between tolerance is 20 units at UPM 2000. **Changed 2026-12-28 to 80 units** (4% of the em), after seeing the error figures (notes/evidence/phase2/decisions/tolerance-*.png); the anchors stay exact.
 - Mine: `a` and `7` switch by design rules that put every anchor on
   Knuth's side; between anchors they are compared with the forced branch.
 - Mine: `ligs` fixed at 2; romsub glyphs go to Phase 3.
