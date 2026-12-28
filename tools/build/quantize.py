@@ -16,9 +16,10 @@ only whole weights (two masters, or masters on a grid) S is an integer and
 so are all the coordinates.
 
 Rounding is to the nearest such value (otRound), checked against the
-engine's own outline (the cubics, before conversion): the rounded outline's ink may
-differ from it only within QUANT_UNITS of its edges (defects()). Plain
-rounding moves an edge by up to 0.7 units, but two places magnify that:
+engine's own outline (the cubics, before conversion) as the tight check
+measures against the paint: the boundaries of the two inks may lie no
+farther than QUANT_UNITS apart (defects()). Plain rounding moves an edge by
+up to 0.7 units, but three places magnify that:
 
 - a cusp, where the outline turns back on itself and the two curves leave
   a point in the same direction (the engine's join at a concave knot runs
@@ -27,11 +28,16 @@ rounding moves an edge by up to 0.7 units, but two places magnify that:
   outgoing curve turns past the incoming one the two cross a unit or so out:
   a speck of reversed winding, a pinhole in the ink (cmr10's Sigma).
 - a crotch, where two contours cross at a shallow angle (the B's bowls): the
-  crossing moves along them by the edge's move over the angle's sine.
+  crossing moves along them by the edge's move over the angle's sine, and a
+  sliver of ink under a pixel thick can open into a slit.
+- the tip of a narrow cut, the same: the white wedge between a stem and a
+  stroke leaving it at a shallow angle (an M's, a nine's) grows or shrinks
+  along its length; the points that place it can be far away, at the ends
+  of the two edges.
 
-Where plain rounding leaves a defect, repair() moves points near it to
-another of their four neighbours (floor or ceiling in x and y) until none
-is left: no point moves more than a unit from its float place.
+Where plain rounding leaves a defect, repair() moves the points whose sides
+pass near it to another of their four neighbours (floor or ceiling in x and
+y) until none is left: no point moves more than a unit from its float place.
 """
 
 from __future__ import annotations
@@ -42,13 +48,13 @@ import numpy as np
 from fontTools.cu2qu.ufo import fonts_to_quadratic
 from fontTools.misc.roundTools import otRound
 from fontTools.pens.basePen import BasePen
-from scipy.ndimage import binary_dilation, label
+from scipy.ndimage import distance_transform_edt, label
 
 from tools.check.compare import LOOSE_RES, TIGHT_RES, _boundary
 from tools.check.raster import FLATTEN_STEPS, winding
 from tools.geom.bezier import flatten
 
-QUANT_UNITS = 1.5  # the integer outline's ink may differ from the engine's this near its edges
+QUANT_UNITS = 1.5  # how far the rounded outline's edges may lie from the engine's
 # pixels per unit at which defects() compares: the tight check's and the
 # loose check's (one pixel per unit, as METAFONT's at 2000 px/em, whose pixel
 # centres an integer edge never passes through: a sliver under a unit thick
@@ -56,7 +62,7 @@ QUANT_UNITS = 1.5  # the integer outline's ink may differ from the engine's this
 # widen to a whole row of them, the B's crotch)
 RESOLUTIONS = (TIGHT_RES, LOOSE_RES)
 WINDOW = 16.0  # units around a defect that repair() looks at
-REACH = 8.0  # units from a defect within which repair() moves points
+REACH = 8.0  # units from a defect within which a point's sides pass for repair() to move it
 PASSES = 4  # greedy passes over the points near one defect
 
 
@@ -118,19 +124,18 @@ def _pixels(window, res: float) -> tuple[int, int, int, int]:
     )
 
 
-def _disc(r: float) -> np.ndarray:
-    n = int(math.floor(r))
-    y, x = np.mgrid[-n : n + 1, -n : n + 1]
-    return x * x + y * y <= r * r
-
-
 def defects(
     ref: list[np.ndarray], polys: list[np.ndarray], window=None, limit: float = QUANT_UNITS
 ) -> list[tuple[float, np.ndarray, tuple[int, int, int, int]]]:
-    """Per resolution of RESOLUTIONS, (res, mask, box): the pixels where the
-    ink of `polys` differs from that of `ref` (nonzero winding) farther than
-    `limit` units from `ref`'s edge, on `window` (units; default one that
-    holds both outlines)."""
+    """Per resolution of RESOLUTIONS, (res, mask, box), on `window` (units;
+    default one that holds both outlines), the ink by nonzero winding:
+
+    - at TIGHT_RES, the tight check's own distance: the boundary pixels of
+      either outline farther than `limit` units from the other's (compare's
+      boundary_distance, both ways), which sees a cut's tip move along it;
+    - at LOOSE_RES, where the check allows 6 units but a narrow tip is
+      sampled a pixel to a unit, the pixels whose ink differs farther than
+      `limit` units from `ref`'s edge: a slit or a speck, not a tip."""
     if window is None:
         window = _window(ref + polys)
     out = []
@@ -138,9 +143,15 @@ def defects(
         box = _pixels(window, res)
         a = winding(ref, res, box) != 0
         b = winding(polys, res, box) != 0
-        edge = _boundary(a) | _boundary(~a)
-        near = binary_dilation(edge, structure=_disc(limit * res))
-        out.append((res, (a != b) & ~near, box))
+        far = limit * res
+        if res == TIGHT_RES:
+            ea, eb = _boundary(a), _boundary(b)
+            mask = (ea & (distance_transform_edt(~eb) > far)) | (
+                eb & (distance_transform_edt(~ea) > far)
+            )
+        else:
+            mask = (a != b) & (distance_transform_edt(~(_boundary(a) | _boundary(~a))) > far)
+        out.append((res, mask, box))
     return out
 
 
@@ -200,6 +211,20 @@ def _lattice(f: float, b: float) -> list[float]:
     return [lo] if lo == f else [lo, lo + 1]
 
 
+def _reach(spot: np.ndarray, pts: list[tuple[float, float]]) -> list[float]:
+    """For each point of a closed contour, how near the spot's pixels come
+    to the two sides of the control polygon at it: a point moves the
+    outline along those sides (a long edge's crossing, far from its ends)."""
+    p = np.array(pts, dtype=float)
+    a, b = p, np.roll(p, -1, axis=0)  # side k: point k to point k + 1
+    ab = b - a
+    t = np.clip(
+        ((spot[:, None, :] - a) * ab).sum(axis=2) / np.maximum((ab * ab).sum(axis=1), 1e-12), 0, 1
+    )
+    side = np.hypot(*(spot[:, None, :] - (a + t[..., None] * ab)).transpose(2, 0, 1)).min(axis=0)
+    return np.minimum(side, np.roll(side, 1)).tolist()
+
+
 def repair(
     ref: list[np.ndarray],
     floats: Contours,
@@ -232,11 +257,11 @@ def repair(
             return _count(defects(ref, _polys(cs, on), window, limit))
 
         near = sorted(
-            (float(np.hypot(*(spot - np.array(p)).T).min()), ci, pi)
+            (d, ci, pi)
             for ci, pts in enumerate(floats)
-            for pi, p in enumerate(pts)
+            for pi, d in enumerate(_reach(spot, pts))
+            if d <= REACH
         )
-        near = [(d, ci, pi) for d, ci, pi in near if d <= REACH]
         best = score(q)
         for _ in range(PASSES):
             improved = False

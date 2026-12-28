@@ -16,6 +16,7 @@ from tools.build.quantize import (
     _contours,
     _count,
     _polys,
+    _spots,
     defects,
     glyph_polygons,
     quantize_across,
@@ -190,3 +191,45 @@ def test_quantize_across_a_fractional_weight():
     assert not np.all(c == np.round(c))  # the base has halves
     f = np.array([p for ct in floats[2] for p in ct])
     assert np.abs(c - f).max() <= 1.0
+
+
+def _notch(tip_y):
+    """A square with a narrow V cut up into it from below, its tip at (50, tip_y)."""
+    return [np.array([(0, 0), (40, 0), (50, tip_y), (60, 0), (100, 0), (100, 100), (0, 100), (0, 0)], dtype=float)]
+
+
+def test_a_retracted_wedge_tip_is_a_defect():
+    """Every changed pixel lies within half a unit of the reference's edge,
+    but the tip of the cut has moved 6 units: the tight check's distance
+    (between the two boundaries, both ways) sees it, and so must quantize.
+    At LOOSE_RES (6 units allowed) a tip is not looked for."""
+    ref, moved = _notch(80), _notch(74)
+    found = defects(ref, moved)
+    assert [res for res, mask, _ in found if mask.any()] == [TIGHT_RES]
+    assert _count(defects(ref, _notch(79.5))) == 0
+
+
+# A stem and a diagonal stroke that leaves it at a shallow angle (1 in 4),
+# as in an M: a white wedge between them above their crossing, at about
+# (20.45, 39.6). Rounded, the edges move by half a unit and the crossing by
+# 3; the points that place it are 40 units and more away.
+CROTCH = [
+    [(0.0, 0.0), (20.45, 0.0), (20.45, 400.0), (0.0, 400.0)],
+    [(10.55, 0.0), (30.55, 0.0), (130.45, 400.0), (110.45, 400.0)],
+]
+
+
+def test_repair_reaches_the_ends_of_long_edges():
+    on = [[True] * 4, [True] * 4]
+    ref = _polys(CROTCH, on)
+    plain = [[(otRound(x), otRound(y)) for x, y in c] for c in CROTCH]
+    found = defects(ref, _polys(plain, on))
+    assert _count(found) > 0
+    spot = np.vstack(_spots(found)).mean(axis=0)
+    assert min(math.dist(spot, p) for c in CROTCH for p in c) > 30
+    q, left = quantize_glyph(ref, CROTCH, on)
+    assert left == 0
+    assert _count(defects(ref, _polys(q, on))) == 0
+    for c, qc in zip(CROTCH, q):
+        for (fx, fy), (x, y) in zip(c, qc):
+            assert x in (math.floor(fx), math.ceil(fx)) and y in (math.floor(fy), math.ceil(fy))
