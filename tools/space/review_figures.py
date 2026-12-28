@@ -1,8 +1,10 @@
 """Figures for the decisions open after the 2026-12-27/28 overnight run, one
 per item of notes/overnight-2026-12-27.md's "For Jon" list.
 
-python -m tools.space.review_figures [warm | overshoot|watch|space|metrics|size|gaps|corners|upm ...]
-    ->  notes/evidence/phase2/decisions/review-*.png
+python -m tools.space.review_figures [warm | overshoot|watch|space|metrics|size|gaps|corners|upm|
+                                      overshoot_weights|apex_weights ...]
+    ->  notes/evidence/phase2/decisions/review-*.png (apex_weights also
+        review-apex-others.png)
 
 Glyphs are the engine's outlines of directly generated characters
 (tools.space.generate.chars_at), the paint is MetaPost's logged paint
@@ -519,6 +521,228 @@ def upm() -> Path:
     return _save(fig, "review-upm.png")
 
 
+# --- 1b, 2b. the overshoot and the apex across weights -------------------------
+
+WEIGHTS = (300, 400, 500, 600, 700, 800)
+OPSZ = (24, 10)
+FIG_WORKERS = 6  # the placement run uses 12 cores
+
+
+def floored_chars(loc: Location, key: str) -> dict:
+    """chars_at(loc) with Knuth's parameter `key` held at least 0, for this
+    figure only (not a register deviation): params_at is patched in the
+    generator for the one call. A pool worker."""
+    import tools.space.generate as gen
+    from tools.space.params import Params
+
+    orig = gen.params_at
+
+    def floored(loc, omit=frozenset()):
+        p = orig(loc, omit)
+        values = dict(p.values)
+        values[key] = max(values[key], 0.0)
+        return Params(values, p.design_size)
+
+    gen.params_at = floored
+    try:
+        return gen.chars_at(loc)
+    finally:
+        gen.params_at = orig
+
+
+def _locs() -> list[Location]:
+    return [Location(w, 100, s, 0) for s in OPSZ for w in WEIGHTS]
+
+
+def _warm_weights() -> None:
+    from tools.space.pool import warm
+
+    jobs = [(chars_at, _locs(), {}), (chars_at, _locs(), {"omit": frozenset({OVERSHOOT_FLOOR})}),
+            (floored_chars, _locs(), {"key": "apex_o#"}),
+            (floored_chars, [APEX_CORR_LOC], {"key": "apex_corr#"}),
+            (floored_chars, [WIDTH_ADJ_LOC], {"key": "width_adj#"}),
+            (chars_at, [APEX_CORR_LOC, WIDTH_ADJ_LOC], {})]  # fmt: skip
+    for fn, locs, kw in jobs:
+        for loc, r in warm(fn, locs, FIG_WORKERS, quiet=True, **kw).items():
+            if not r.ok:
+                print(f"{fn.__name__} {loc} {kw}: {r.error}", file=sys.stderr)
+
+
+def _extent(out) -> tuple[float, float, float, float]:
+    p = np.vstack(out.polygons(64))
+    return p[:, 0].min(), p[:, 0].max(), p[:, 1].min(), p[:, 1].max()
+
+
+def _closeup(ax, a, b, x0, y_line, above: bool, width=150, depth=40):
+    """Overlay outlines a (blue, with the floor) and b (red, without) around
+    (x0, y_line), the line in black."""
+    _outline(ax, b, RED, lw=1.6)
+    _outline(ax, a, BLUE, lw=1.2)
+    ax.axhline(y_line, color="k", lw=0.8)
+    ax.set_xlim(x0 - width / 2, x0 + width / 2)
+    ax.set_ylim(y_line - (12 if above else depth), y_line + (depth if above else 12))
+    ax.set_aspect("equal")
+    ax.tick_params(labelsize=7)
+
+
+def _weights_figure(rows, title, name):
+    """rows: (label, draw(ax, loc)) per row; columns WEIGHTS; one block of rows
+    per opsz."""
+    n = len(rows) * len(OPSZ)
+    fig, axes = plt.subplots(n, len(WEIGHTS), figsize=(3.1 * len(WEIGHTS), 2.25 * n), layout="constrained")
+    for i, s in enumerate(OPSZ):
+        for r, (label, draw) in enumerate(rows):
+            for j, w in enumerate(WEIGHTS):
+                ax = axes[i * len(rows) + r][j]
+                draw(ax, Location(w, 100, s, 0))
+                if j == 0:
+                    ax.set_ylabel(f"opsz {s}\n{label}", fontsize=9)
+    fig.suptitle(title, fontsize=12)
+    return _save(fig, name)
+
+
+def overshoot_weights() -> Path:
+    """The o and O at each weight, with the 1-unit floor (blue) and without
+    (red), at opsz 24 and 10, with the overshoot measured on each outline."""
+    _warm_weights()
+
+    def pair(loc):
+        return chars_at(loc), chars_at(loc, omit=frozenset({OVERSHOOT_FLOOR}))
+
+    def whole(ax, loc):
+        f, _ = pair(loc)
+        x = _text(ax, f, "oO", space=0)
+        v = params_at(loc).values
+        for y in (0, v["x_height#"] * UPM, v["cap_height#"] * UPM):
+            ax.axhline(y, color=RED, lw=0.6)
+        ax.set_xlim(-30, x + 30)
+        ax.set_ylim(-120, 1520)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        k = params_at(loc, frozenset({OVERSHOOT_FLOOR})).values["o#"] * UPM
+        f_ = params_at(loc).values["o#"] * UPM
+        ax.set_title(f"wght {loc.wght:g}: o# {k:.1f} u" + (f" → {f_:.1f} with floor" if f_ != k else ""),
+                     fontsize=9, color=RED if f_ != k else "k")  # fmt: skip
+
+    def bottom(ax, loc):
+        f, k = pair(loc)
+        a, b = build_outline(f[ord("o")]), build_outline(k[ord("o")])
+        x0, x1, ya, _ = _extent(a)
+        yb = _extent(b)[2]
+        _closeup(ax, a, b, (x0 + x1) / 2, 0, above=False)
+        ax.set_title(f"o below baseline: {-yb:.1f} u" + (f" → {-ya:.1f}" if abs(ya - yb) > 0.05 else ""), fontsize=8)
+
+    def top(ax, loc):
+        f, k = pair(loc)
+        a, b = build_outline(f[ord("O")]), build_outline(k[ord("O")])
+        cap = params_at(loc).values["cap_height#"] * UPM
+        x0, x1, _, ya = _extent(a)
+        yb = _extent(b)[3]
+        _closeup(ax, a, b, (x0 + x1) / 2, cap, above=True)
+        ax.set_title(f"O above cap height: {yb - cap:.1f} u" + (f" → {ya - cap:.1f}" if abs(ya - yb) > 0.05 else ""),
+                     fontsize=8)  # fmt: skip
+
+    return _weights_figure(
+        [("o and O", whole), ("o's bottom", bottom), ("O's top", top)],
+        "Overshoot across weights (wdth 100). Red: Knuth's extrapolation (no floor); blue: o# held ≥ 1 unit "
+        "(identical, hidden, wherever o# is already above 1).\nBlack lines: baseline and cap height; "
+        "numbers measured on the outlines: no floor → with floor",
+        "review-overshoot-weights.png",
+    )
+
+
+APEX_CORR_LOC = Location(300, 90, 5, 0)  # apex_corr# least in the box
+WIDTH_ADJ_LOC = Location(300, 125, 5, 0)  # width_adj# least in the box
+
+
+def apex_weights() -> Path:
+    """The A's apex and the V's vertex at each weight, with apex_o# as Knuth
+    extrapolates it (red) and held at 0 (blue); then apex_corr# and width_adj#
+    at their least, against the same held at 0."""
+    _warm_weights()
+
+    def pair(loc):
+        return floored_chars(loc, "apex_o#"), chars_at(loc)
+
+    def whole(ax, loc):
+        f, _ = pair(loc)
+        x = _text(ax, f, "AVW", space=0)
+        ax.axhline(0, color=RED, lw=0.6)
+        ax.axhline(params_at(loc).values["cap_height#"] * UPM, color=RED, lw=0.6)
+        ax.set_xlim(-30, x + 30)
+        ax.set_ylim(-120, 1520)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        k = params_at(loc).values["apex_o#"] * UPM
+        ax.set_title(f"wght {loc.wght:g}: apex_o# {k:.1f} u" + (" → 0 with floor" if k < 0 else ""),
+                     fontsize=9, color=RED if k < 0 else "k")  # fmt: skip
+
+    def apex(ax, loc):
+        f, k = pair(loc)
+        a, b = build_outline(f[ord("A")]), build_outline(k[ord("A")])
+        cap = params_at(loc).values["cap_height#"] * UPM
+        pa = np.vstack(a.polygons())
+        x0 = pa[pa[:, 1].argmax(), 0]
+        ya, yb = _extent(a)[3], _extent(b)[3]
+        _closeup(ax, a, b, x0, cap, above=True, width=220, depth=60)
+        ax.set_ylim(cap - 40, cap + 60)
+        ax.set_title(f"A's apex vs cap height: {yb - cap:+.1f} u" + (f" → {ya - cap:+.1f}" if abs(ya - yb) > 0.05 else ""),
+                     fontsize=8)  # fmt: skip
+
+    def vertex(ax, loc):
+        f, k = pair(loc)
+        a, b = build_outline(f[ord("V")]), build_outline(k[ord("V")])
+        pa = np.vstack(a.polygons())
+        x0 = pa[pa[:, 1].argmin(), 0]
+        ya, yb = _extent(a)[2], _extent(b)[2]
+        _closeup(ax, a, b, x0, 0, above=False, width=220, depth=60)
+        ax.set_ylim(-60, 40)
+        ax.set_title(f"V's vertex vs baseline: {yb:+.1f} u" + (f" → {ya:+.1f}" if abs(ya - yb) > 0.05 else ""),
+                     fontsize=8)  # fmt: skip
+
+    main = _weights_figure(
+        [("A V W", whole), ("A's apex", apex), ("V's vertex", vertex)],
+        "Apex overshoot across weights (wdth 100). Red: Knuth's extrapolation; blue: apex_o# held ≥ 0 "
+        "(figure only, not in the register). Black lines: cap height, baseline",
+        "review-apex-weights.png",
+    )
+    # apex_corr# and width_adj# where each is least, against the same held at 0
+    fig, axes = plt.subplots(1, 2, figsize=(16, 5), layout="constrained", width_ratios=(1, 2.4))
+    ax = axes[0]
+    loc = APEX_CORR_LOC
+    a, b = build_outline(floored_chars(loc, "apex_corr#")[ord("A")]), build_outline(chars_at(loc)[ord("A")])
+    cap = params_at(loc).values["cap_height#"] * UPM
+    pa = np.vstack(b.polygons())
+    _closeup(ax, a, b, pa[pa[:, 1].argmax(), 0], cap, above=True, width=300, depth=80)
+    ax.set_ylim(cap - 220, cap + 90)
+    ax.set_title(f"A at wght 300 wdth 90 opsz 5: apex_corr# "
+                 f"{params_at(loc).values['apex_corr#'] * UPM:.1f} u (red) vs 0 (blue)", fontsize=10)  # fmt: skip
+    ax = axes[1]
+    loc = WIDTH_ADJ_LOC
+    text = "EHMNOT"
+    fk, ff = chars_at(loc), floored_chars(loc, "width_adj#")
+    xk = _text(ax, fk, text, space=0, colour=RED)
+    _text(ax, ff, text, space=0)
+    for chars, y0, colour in ((fk, -150, RED), (ff, -260, BLUE)):
+        x = 0.0
+        for c in text:
+            adv = build_outline(chars[ord(c)]).advance
+            ax.plot([x, x + adv], [y0, y0], color=colour, lw=3, solid_capstyle="butt")
+            ax.text(x + adv / 2, y0 - 25, f"{adv:.0f}", ha="center", va="top", fontsize=7, color=colour)
+            x += adv + 0.0
+    ax.set_xlim(-30, xk + 200)
+    ax.set_ylim(-420, 1500)
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+    ax.set_title(f"wght 300 wdth 125 opsz 5: width_adj# {params_at(loc).values['width_adj#'] * UPM:.1f} u. "
+                 "Black: held at 0; red bars: Knuth's advances, blue: held at 0", fontsize=10)  # fmt: skip
+    fig.suptitle("apex_corr# and width_adj# where each is least in the axis box")
+    _save(fig, "review-apex-others.png")
+    return main
+
+
 def warm_all(workers: int = 8) -> None:
     """Generate every location the figures read, in parallel (pool.warm)."""
     from tools.space.branches import forced_for
@@ -536,7 +760,8 @@ def warm_all(workers: int = 8) -> None:
                 print(f"{fn.__name__} {loc}: {r.error}", file=sys.stderr)
 
 
-FIGURES = {f.__name__: f for f in (overshoot, watch, space, metrics, size, gaps, corners, upm)}
+FIGURES = {f.__name__: f for f in (overshoot, watch, space, metrics, size, gaps, corners, upm, overshoot_weights,
+                                   apex_weights)}
 
 
 def main() -> int:

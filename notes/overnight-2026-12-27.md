@@ -2,6 +2,22 @@
 
 Phase 2 work done while Jon was asleep, on branch `phase-2`. Nothing went to `main`.
 
+## Jon's decisions (2026-12-28)
+
+| # | item | decision |
+|---|---|---|
+| 1 | Overshoot floor (1 unit) | pending: figure across weights requested |
+| 2 | Negative parameters (`apex_o#` etc.) | pending: figure across weights requested |
+| 3 | Space glyph | fixed ¼ em (500 units), plus no-break space (Task 10c) |
+| 4 | Vertical metrics | TeX's strut: 1700 / −700, gap 0, all three tables; xHeight/capHeight from Knuth (Task 10c) |
+| 5 | Size over budget | accepted for now |
+| 6 | Reference-gap rule (ref_loose + 2) | ok |
+| 7 | `cut_corners` by majority | keep |
+| 8 | UPM | 2000, keep for now |
+| 9 | Remote `phase-1` branch | deleted (already in main) |
+
+Explainer: notes/evidence/phase2/decisions/review-*.png (script `tools/space/review_figures.py`).
+
 ## For Jon (morning)
 
 1. **Overshoot floor (provisional, needs your yes or no).**
