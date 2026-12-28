@@ -365,3 +365,22 @@ def test_anchor_check_is_check_glyph(two_master_font):
             if repr(got) != repr(want):
                 differ.append((a, ch.name, want, got))
         assert differ == []
+
+
+def test_blank_spaces_need_no_generation(monkeypatch):
+    """The space glyphs have no character of Knuth's behind them: blank, they
+    are not "not generated"; any other glyph, and a space with ink, is."""
+    import tools.space.measure as m
+
+    def font(*names, inked=()):
+        square = [np.array([[(0, 0), (1, 0), (1, 1), (0, 0)]], float)]
+        return {n: m.InstanceOutline(n, -1, 500, square if n in inked else []) for n in names}
+
+    monkeypatch.setattr(m, "chars_at", lambda loc, **kwargs: {})
+    for glyphs, want in (
+        (font(".notdef", "space", "uni00A0", "stray"), ["stray: not generated"]),
+        (font("space", "uni00A0", inked=("space",)), ["space: not generated"]),
+    ):
+        monkeypatch.setattr(m, "instance", lambda ttf, loc, glyphs=glyphs: glyphs)
+        r = m.measure_point(None, Location(550, 100, 10, 0), workers=1, cache=False)
+        assert r.failures == want
