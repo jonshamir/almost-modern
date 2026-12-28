@@ -191,3 +191,41 @@ def test_from_committed_measures_without_searching(tmp_path):
     assert isinstance(again, Placement)
     assert again.masters == pl.masters
     assert [r.worst for r in again.results] == [r.worst for r in pl.results]
+
+
+def test_spread_keeps_both_ends():
+    from tools.space.place import spread
+
+    pts = make_points()
+    eight = spread(pts, 8)
+    assert len(eight) == 8 and eight[0] == pts[0] and eight[-1] == pts[-1]
+    assert spread(pts, 500) == pts
+
+
+def test_cached_font_plan_plans_each_glyph_once(tmp_path, monkeypatch):
+    """Plans are kept by the glyph's Chars: a master set planned before is
+    read back; a new master replans every glyph (each glyph's Chars changed)."""
+    import tools.space.place as P
+    from tools.space.masters import Master
+    from tools.mfrun.spy import Char
+
+    names = {ord("b"): "The letter b", ord("c"): "The letter c"}
+
+    def master(loc, w):
+        chars = {c: Char(c, w, 1.0, 0.0, 0.0, w * 10, name=n) for c, n in names.items()}
+        return Master(loc, chars, dict(chars))
+
+    planned = []
+
+    def fake_plan_chars(by_name, workers=None):
+        planned.append(sorted(by_name))
+        return {n: FakePlan(k={(0.0, 0): len(chars)}) for n, chars in by_name.items()}
+
+    monkeypatch.setattr(P, "plan_chars", fake_plan_chars)
+    two = [master(DEFAULT, 1.0), master(ANCHORS["cmb10"], 2.0)]
+    first = P.cached_font_plan(two, cache=tmp_path)
+    again = P.cached_font_plan(two, cache=tmp_path)
+    assert first == again and planned == [["b", "c"], []]
+    three = [*two, master(ANCHORS["cmr5"], 3.0)]
+    assert P.cached_font_plan(three, cache=tmp_path)["b"].k == {(0.0, 0): 3}
+    assert planned[-1] == ["b", "c"]
