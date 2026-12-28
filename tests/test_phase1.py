@@ -9,7 +9,7 @@ from shapes import polygon_segs, rect_segs
 
 from tools.build.glyphs import PHASE1_SCOPE
 from tools.check import compare, phase1
-from tools.check.compare import GlyphCheck
+from tools.check.compare import LOOSE_UNITS, GlyphCheck
 from tools.check.make_reference import ROOT
 from tools.check.phase1 import (
     FONTS,
@@ -238,33 +238,33 @@ def test_report_lists_failures_flips_and_unresolved():
 
 
 def test_report_lists_loose_only_failures_and_crossing_strokes():
-    b = _check("The letter B", ok=False, tight=0.5, loose=24.02)
+    b = _check("The letter B", ok=False, tight=0.5, loose=30.0)
     b.ref_loose = 24.02
     rep = fake_report("cmr5", {}, {"The letter B": b})
     rep.gap_spots = {"The letter B": (24.02, (1200.5, 714.5), "GF edge far from paint")}
     rep.crossing = {"The letter Q": [(1, [2, 6])]}
     text = report_markdown([rep])
     loose = text.split("### Failing glyphs: loose only")[1].split("###")[0]
-    assert "| cmr5 | The letter B | 24.02 | 24.02 | = ref_loose | (1200.5, 714.5)" in loose
+    assert "| cmr5 | The letter B | 30.00 | 24.02 | 26.02 | (1200.5, 714.5)" in loose
     other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
     assert "The letter B" not in other
     assert "cmr5 The letter Q: filldraw 1, segments [2, 6]" in text
 
 
-def test_loose_only_requires_engine_loose_equal_to_ref_loose():
-    same = _check("The letter B", ok=False, loose=24.02)
-    same.ref_loose = 24.02
-    differs = _check("The letter c", ok=False, loose=8.0)
-    differs.ref_loose = 7.0
+def test_loose_only_requires_every_other_check_to_pass():
+    far = _check("The letter B", ok=False, loose=30.0)
+    far.ref_loose = 24.02
+    tight = _check("The letter c", ok=False, loose=8.0, tight=3.0)
     no_gf = _check("The letter e", ok=False, loose=float("nan"))
     no_gf.ref_loose = float("nan")
-    checks = {c.name: c for c in (same, differs, no_gf)}
+    checks = {c.name: c for c in (far, tight, no_gf)}
     text = report_markdown([fake_report("cmr5", {}, checks)])
     loose = text.split("### Failing glyphs: loose only")[1].split("###")[0]
     other = text.split("tight, topology, vanished, unresolved")[1].split("###")[0]
     assert "The letter B" in loose and "The letter B" not in other
     for name in ("The letter c", "The letter e"):
         assert name in other and name not in loose
+    assert "loose 8.00 > limit 6.00 (ref_loose 1.00)" in other
 
 
 def test_report_and_main_need_no_scope(tmp_path, monkeypatch, compat_ok):
@@ -276,6 +276,19 @@ def test_report_and_main_need_no_scope(tmp_path, monkeypatch, compat_ok):
     out = tmp_path / "data.md"
     assert phase1.main(["--fonts", "cmr10", "--out", str(out)]) == 0
     assert "Missing" not in out.read_text()
+
+
+@pytest.mark.parametrize("ref_loose, count", [(1.0, 0), (10.0, 1)])
+def test_main_summary_counts_reference_gaps(tmp_path, monkeypatch, capsys, compat_ok, ref_loose, count):
+    def one_glyph(font, cfg, tmp, out_dir, pool=None):
+        b = _check("The letter b")
+        b.ref_loose = ref_loose
+        return fake_report(font, {}, {b.name: b})
+
+    monkeypatch.setattr(phase1, "check_font", one_glyph)
+    # a gap is evidence, not a verdict: the glyph is ok and the run passes
+    assert phase1.main(["--fonts", "cmr10", "--out", str(tmp_path / "d.md")]) == 0
+    assert f"cmr10: reference gaps (ref_loose > 6): {count}\n" in capsys.readouterr().out
 
 
 def test_main_fails_on_a_code_metafont_has_and_metapost_did_not_build(tmp_path, monkeypatch, compat_ok):
@@ -395,6 +408,8 @@ def test_every_glyph_passes_through_the_overlay(font, tmp_path):
     rep = check_font(font, EngineConfig(), tmp_path, tmp_path / "ufo")
     bad = {n: phase1._why(c) for n, c in rep.checks.items() if not c.ok}
     assert bad == {}
+    # a gap would loosen the loose limit, so ok alone no longer rules it out
+    assert all(c.ref_loose <= LOOSE_UNITS for c in rep.checks.values())
     assert rep.errors == {} and rep.missing == []
     assert len(rep.checks) == rep.glyphs == 128
 

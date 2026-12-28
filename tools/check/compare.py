@@ -224,16 +224,32 @@ class GlyphCheck:
     ok: bool
 
 
+def loose_limit(ref_loose: float) -> float:
+    """How far an outline may be from METAFONT's bitmap, in units, when the
+    logged paint is `ref_loose` from it.
+
+    LOOSE_UNITS; past that the two references disagree and no outline near the
+    paint can be nearer METAFONT, so the limit is ref_loose + TIGHT_UNITS
+    (Ruling 26, notes/phase1-floor-ceiling.md §4). An infinite gap (one image
+    empty) excuses nothing, and nan (no GF) stays nan, which no distance is
+    within.
+    """
+    if np.isnan(ref_loose):
+        return ref_loose
+    if LOOSE_UNITS < ref_loose < float("inf"):
+        return ref_loose + TIGHT_UNITS
+    return LOOSE_UNITS
+
+
 def check_glyph(ch: Char, out: Outline, gf: GFChar | None) -> GlyphCheck:
     """Every check on one glyph.
 
     The outline's topology must equal the logged paint's (both at TIGHT_RES)
     and METAFONT's (both at LOOSE_RES).
 
-    The loose distance may be LOOSE_UNITS, and `ref_loose` (the logged paint
-    against the GF) may be no more either: a gap between the two references is
-    a failure. There are no exceptions: Phase 2 runs MetaPost with the pixel
-    constants at zero (Ruling 26), which closes every gap Phase 1 excused.
+    The loose distance may be loose_limit(ref_loose): LOOSE_UNITS, or more
+    where the logged paint is itself farther than that from the GF. The limit
+    is computed from the measured gap; no glyph is listed as an exception.
     Without `gf` both loose distances are nan, only the tight topology is
     compared, and the glyph is not ok.
     """
@@ -248,7 +264,7 @@ def check_glyph(ch: Char, out: Outline, gf: GFChar | None) -> GlyphCheck:
         topo_ok = topo_ok and topology(img, LOOSE_RES) == topology(mf, LOOSE_RES)
     gone = vanished(ch, out)
     # nan (no GF) fails these comparisons
-    loose_ok = bool(loose <= LOOSE_UNITS and ref_loose <= LOOSE_UNITS)
+    loose_ok = bool(loose <= loose_limit(ref_loose))
     ok = bool(
         tight <= TIGHT_UNITS
         and loose_ok

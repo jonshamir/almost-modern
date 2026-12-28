@@ -63,7 +63,6 @@ from tools.build.glyphs import glyph_identity
 from tools.build.variable import ROOT, location_text
 from tools.check.compare import (
     LOOSE_RES,
-    LOOSE_UNITS,
     TIGHT_RES,
     TIGHT_UNITS,
     GlyphCheck,
@@ -74,6 +73,7 @@ from tools.check.compare import (
     _tight_images,
     boundary_distance,
     check_glyph,
+    loose_limit,
     topology,
 )
 from tools.check.gf import GFChar
@@ -225,7 +225,10 @@ def _check_failures(name: str, c: GlyphCheck) -> list[str]:
     if not c.tight <= TIGHT_UNITS:
         out.append(f"{name}: tight {c.tight:.2f} units > {TIGHT_UNITS:g}")
     if not c.loose_ok:
-        out.append(f"{name}: loose {c.loose:.2f}, reference {c.ref_loose:.2f} units")
+        out.append(
+            f"{name}: loose {c.loose:.2f} > limit {loose_limit(c.ref_loose):.2f} "
+            f"(reference {c.ref_loose:.2f})"
+        )
     if not c.topo_ok:
         out.append(f"{name}: topology")
     if c.vanished:
@@ -356,7 +359,7 @@ def anchor_check(ch: Char, out, ref: AnchorRef) -> GlyphCheck:
         inked = int(_at(img, box, all_px).sum()) if len(all_px) else 0
         if (len(far_px) and _at(img, box, far_px).any()) or (len(all_px) >= speck and 2 * inked > len(all_px)):
             gone.append(key)
-    loose_ok = bool(loose <= LOOSE_UNITS and ref_loose <= LOOSE_UNITS)
+    loose_ok = bool(loose <= loose_limit(ref_loose))
     ok = bool(tight <= TIGHT_UNITS and loose_ok and topo_ok and not gone and not out.unresolved)
     return GlyphCheck(
         name=ch.name,
