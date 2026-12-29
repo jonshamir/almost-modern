@@ -23,3 +23,7 @@ sources/designspace/*
 
 # Generated reference output (see reference/README.md)
 reference/*/
+
+# agent workspaces (ledgers, briefs, reports)
+.superpowers/
+.claude/worktrees/
