@@ -10,7 +10,7 @@ from fontTools.ttLib import TTFont
 from tools.check.compare import boundary_distance
 from tools.check.raster import winding
 from tools.geom.outline import Contour, Element, Outline, Piece
-from tools.space.axes import ANCHORS, DEFAULT, Location
+from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.branches import switch_rule
 from tools.space.measure import (
     INTERP_UNITS,
@@ -137,8 +137,7 @@ def test_named_instance_coordinates_round_trip(two_master_font):
 def test_instance_applies_the_switch_rule(two_master_font):
     box = switch_rule("a")[0]
     loc = Location(*((getattr(box.lo, t) + getattr(box.hi, t)) / 2 for t in ("wght", "wdth", "opsz", "slnt")))
-    loc = Location(max(300, min(800, loc.wght)), max(90, min(125, loc.wdth)),
-                   max(5, min(24, loc.opsz)), max(-12, min(0, loc.slnt)))
+    loc = Location(*(max(AXES[t][0], min(AXES[t][1], getattr(loc, t))) for t in AXES))  # into the box
     assert box.contains(loc)
     glyphs = instance(two_master_font, loc)
     assert glyphs["a"].name == "a"
@@ -386,15 +385,24 @@ def test_blank_spaces_need_no_generation(monkeypatch):
         assert r.failures == want
 
 
-def test_accepted_interior_g_is_a_test_point_and_capped():
-    # Jon, 2026-12-29: g at the heaviest, narrowest, half-slanted 5 pt edge point
-    from tools.space.measure import ACCEPTED_INTERIOR, _interp_failure, accept_interior
+def test_every_accepted_interior_point_is_a_test_point():
+    # an entry whose location no longer is one (the wdth widening, Jon
+    # 2026-12-29, moved the edge midpoints) accepts nothing and goes
+    from tools.space.measure import ACCEPTED_INTERIOR
     from tools.space.place import test_points
+
+    interior = {p for p, a in test_points() if a is None}
+    assert all(loc in interior for loc, _ in ACCEPTED_INTERIOR)
+
+
+def test_accepted_interior_is_capped(monkeypatch):
+    # the g Jon accepted at 800/90/5/-6 in the 90-125 space (2026-12-29), as a stand-in
+    import tools.space.measure as m
+    from tools.space.measure import _interp_failure, accept_interior
     from tools.space.axes import Location
 
     loc = Location(800, 90, 5, -6)
-    assert (loc, "g") in ACCEPTED_INTERIOR
-    assert any(p == loc and a is None for p, a in test_points())
+    monkeypatch.setattr(m, "ACCEPTED_INTERIOR", {(loc, "g"): 97.0})
     f = [_interp_failure("g", 96.47)]
     assert accept_interior(loc, "g", 96.47, f)[0] == []
     assert accept_interior(loc, "g", 96.47, f)[1].startswith("g: 96.47")

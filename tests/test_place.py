@@ -286,7 +286,7 @@ def test_sobol_points_are_pinned_and_quiet():
         warnings.simplefilter("error")
         pts = sobol_points()
     assert len(pts) == 64
-    assert pts[0] == Location(666.32, 99.88, 7.41, -4.89)
+    assert pts[0] == Location(666.32, 95.53, 7.41, -4.89)  # wdth 80-135 (99.88 in 90-125)
 
 
 def test_drift_summary_caps_the_glyphs():
@@ -434,7 +434,7 @@ def test_grid_gives_every_axis_direction_full_weight():
         return {k: v for k, v in out.items() if v}
 
     from tools.space.axes import Location
-    pt = norm(Location(550, 125, 5, -12))
+    pt = norm(Location(550, AXES["wdth"][1], 5, -12))  # wdth max, slnt min, mid wght
     for masters, ok in (([DEFAULT, *corners()], False), (grid(), True)):
         m = VariationModel([norm(x) for x in masters], axisOrder=list(TAGS))
         sc = dict(zip(map(lambda l: tuple(sorted(l.items())), m.locations), m.getScalars(pt)))
@@ -491,9 +491,11 @@ def test_workers_reach_master_generation(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("units, code", [(96.47, 0), (97.5, 1)])
-def test_strict_passes_only_the_accepted_interior_point(tmp_path, units, code):
-    """--strict over budget: the g Jon accepted is no failure up to its
-    ceiling, and is one past it."""
+def test_strict_passes_only_the_accepted_interior_point(tmp_path, monkeypatch, units, code):
+    """--strict over budget: an accepted interior point is no failure up to its
+    ceiling, and is one past it (the g Jon accepted in the 90-125 space as a
+    stand-in: ACCEPTED_INTERIOR is empty since the widening)."""
+    import tools.space.measure as M
     import tools.space.place as P
     from tools.space.measure import _interp_failure, accept_interior
 
@@ -502,6 +504,7 @@ def test_strict_passes_only_the_accepted_interior_point(tmp_path, units, code):
     for r in pl.results:
         r.failures.clear()
     loc = Location(800, 90, 5, -6)
+    monkeypatch.setattr(M, "ACCEPTED_INTERIOR", {(loc, "g"): 97.0})
     failures, note = accept_interior(loc, "g", units, [_interp_failure("g", units)])
     pl.results.append(PointResult(loc, None, units, "g", failures, {}, [note] if note else []))
     assert P.committed_verdict(pl, P.masters_data(pl), strict=True)[0] == code

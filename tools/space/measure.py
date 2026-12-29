@@ -91,9 +91,10 @@ INTERP_UNITS = 80.0  # font units at UPM 2000, away from the anchors (Jon, 2026-
 # ceiling it may not pass (the measured value, rounded up), so a regression
 # there still fails. An accepted point is reported in PointResult.accepted.
 ACCEPTED_INTERIOR: dict[tuple[Location, str], float] = {
-    # Jon, 2026-12-29: 96.47 units in the 73-master font (heaviest, narrowest,
-    # half-slanted 5 pt corner of the space); not worth a master.
-    (Location(800, 90, 5, -6), "g"): 97.0,
+    # (Jon, 2026-12-29, accepted the g at 800/90/5/-6, 96.47 units, capped at
+    # 97; widening wdth to 80-135 the same day moved that edge midpoint to
+    # 800/80/5/-6, so the entry tests nothing and is gone. Every entry must be
+    # a test point: tests/test_measure.py.)
 }
 TAGS = ("wght", "wdth", "opsz", "slnt")
 FEATURE = "rvrn"  # where varLib puts the designspace rules
