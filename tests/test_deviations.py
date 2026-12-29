@@ -155,6 +155,13 @@ def test_probe_note():
     text = dv.probe_markdown(res, (0.0, 1.0), (0o14,))
     assert "| 0 | PlanError: The ligature fi: item 9 cuts differently |" in text
     assert "| 1 | compatible, tight ≤ 0.50 u |" in text
+    # the note names the box its corners come from (the committed ones were
+    # measured on wdth 90 to 125, before the widening, and say so)
+    box = "the 16 corners of the box wght 300 to 800, wdth 80 to 135, opsz 5 to 24, slnt −12 to 0"
+    assert box in text and box in dv.apex_probe_markdown(
+        {(None, 0o1): {"compatible": True, "tight": [0.5]}, (0.0, 0o1): {"compatible": True, "tight": [0.5]}}, (0o1,))
+    for name in ("overshoot-floor-probe.md", "apex-floor-probe.md"):
+        assert "wdth 90 to 125" in (dv.FIGURES / name).read_text()
     assert len(dv.PROBE_MASTERS) == 20 and dv.PROBE_MASTERS[0] == (400, 100, 10, 0)
 
 
