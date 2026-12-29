@@ -11,7 +11,7 @@ import pytest
 from tests.shapes import char_of, square_item
 from tests.test_engine import line_knots, ribbon, round_pen, synthetic
 from tools.check.compare import TIGHT_UNITS, tight_distance
-from tools.check.point_budget import plan_glyph, points
+from tools.check.point_budget import plan_glyph, points, zero_length
 from tools.check.raster import units_per_px
 from tools.geom.bezier import knots_to_segs
 from tools.geom.engine import build_outline
@@ -360,6 +360,59 @@ def test_a_serif_jut_going_to_zero_keeps_the_signature():
     assert a.signature() == b.signature()
     assert tight_distance(full, a) <= TIGHT_UNITS
     assert tight_distance(nojut, b) <= TIGHT_UNITS
+
+
+# --- never delete: a dish that cuts a piece in some masters only ----------------
+
+# fl and ffl at wght 800, wdth 80 opsz 10 and wdth 90 opsz 12: the f's and the
+# l's foot serifs run into one, and the l's dish erase (fl item 13, ffl item
+# 18) also cuts the f's right foot serif, which it misses at the default (Jon,
+# 2026-12-29: plan it, at zero length where it misses)
+NARROW_HEAVY = [FOUR[0], (800, 80, 10, 0), (800, 90, 12, 0)]
+SERIF_DISH = {0o15: 13, 0o17: 18}
+
+
+def _nonzero_cubics(contour):
+    """The contour's cubics without those of no length, from its first cubic
+    of the lowest point (a start that doesn't depend on the elements)."""
+    segs = np.array([s for e in contour.elements for s in e.segs
+                     if np.hypot(*(s - s[0]).T).max() > 1e-9])  # fmt: skip
+    first = int(np.lexsort((segs[:, 0, 0], segs[:, 0, 1]))[0])
+    return np.roll(segs, -first, axis=0)
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("code", sorted(SERIF_DISH))
+def test_a_dish_missing_a_piece_in_some_masters_cuts_it_at_zero_length(code):
+    chs = chars(code, NARROW_HEAVY)
+    plan = make_plan(chs)  # was PlanError: "item 13 cuts differently"
+    keys = [k for k in plan.zero_dishes if k[0] == SERIF_DISH[code]]
+    assert len(keys) == 1
+    key = keys[0]
+    outs = [build_outline(ch, plan=plan) for ch in chs]
+    assert len({o.signature() for o in outs}) == 1
+    # the default misses the piece: its dish element there has no length, the
+    # narrow heavy masters' has
+    def dish_elements(out):
+        c = out.pieces[key[1]].contours[0]
+        return [e for e in c.elements if e.kind == "cut"]
+
+    zero = [zero_length(e.segs) for e in dish_elements(outs[0])]
+    cut = [zero_length(e.segs) for e in dish_elements(outs[1])]
+    assert zero.count(True) == 1 and cut.count(True) == 0
+    for o in outs[1:]:
+        assert [zero_length(e.segs) for e in dish_elements(o)] == cut
+    # nothing else changes: the default's piece is its uncut contour exactly
+    # (lines and drops left out: their keys are the planned structure's), and
+    # every master stays within the tight tolerance of its own paint
+    raw = dataclasses.replace(plan, lines=set(), drop=set())
+    cut0 = build_outline(chs[0], plan=raw)
+    bare = build_outline(chs[0], plan=dataclasses.replace(raw, zero_dishes={}))
+    a, b = (_nonzero_cubics(o.pieces[key[1]].contours[0]) for o in (cut0, bare))
+    assert a.shape == b.shape and np.abs(a - b).max() <= 1e-9
+    for ch, out in zip(chs, outs):
+        assert tight_distance(ch, out) <= TIGHT_UNITS
+        assert not out.unresolved
 
 
 def test_the_plan_is_a_dataclass_of_the_brief():

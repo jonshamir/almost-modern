@@ -368,3 +368,18 @@ def apply_dish(
         return _snap(fit_points(pts, n), p0, p1)
 
     return splice_planned(contour, enter, leave, part, stretch)
+
+
+def zero_dish(
+    contour: Contour, where: tuple[int, float], n: int, stretch: Stretch | None
+) -> Contour:
+    """The contour of a piece a lens misses, cut at zero length at `where`
+    (element, u: an element's start or end) as the masters the lens does cut
+    are (structure plan, `zero_dishes`): the cut element is n cubics at that
+    point, and the plan's stretch keeps every element whole or at zero length,
+    so the curve is the contour's own, exactly."""
+
+    def part(p0: np.ndarray, p1: np.ndarray) -> Segs:
+        return np.tile(np.asarray(p0, float), (n, 4, 1))
+
+    return splice_planned(contour, where, where, part, stretch)
