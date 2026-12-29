@@ -375,6 +375,9 @@ def test_committed_verdict(tmp_path, monkeypatch):
     code, lines = P.committed_verdict(pl, data)
     assert code == 0 and any("over budget by design" in line for line in lines)
     within = {**data, "size": {**data["size"], "over_budget": False}}
+    # --strict (CI): any failing point fails, over budget or not
+    code, lines = P.committed_verdict(pl, data, strict=True)
+    assert code == 1 and "interior point(s) fail" in "\n".join(lines)
     pl.over_budget = False
     assert P.committed_verdict(pl, within)[0] == 1
     other = {**data, "font": {"ttf_sha256": "0" * 64}}
@@ -436,3 +439,83 @@ def test_grid_gives_every_axis_direction_full_weight():
         m = VariationModel([norm(x) for x in masters], axisOrder=list(TAGS))
         sc = dict(zip(map(lambda l: tuple(sorted(l.items())), m.locations), m.getScalars(pt)))
         assert (sc.get((("slnt", -1.0), ("wdth", 1.0)), 0.0) == 1.0) is ok
+
+
+def test_workers_reach_the_plans_and_the_build(tmp_path, monkeypatch):
+    """--workers: on a 4-core runner the default (all cores but two) is 2."""
+    import tools.space.place as P
+
+    seen = {}
+
+    def plan(ms, workers=None):
+        seen["plan"] = workers
+        return {}
+
+    def build(ms, out_dir, plans=None, outline_cache=None, workers=None):
+        seen["build"] = workers
+
+    monkeypatch.setattr(P, "build_variable", build)
+    path = tmp_path / "masters.json"
+    path.write_text(json.dumps({"masters": [
+        {"location": {"wght": 400, "wdth": 100, "opsz": 10, "slnt": 0}, "reason": "default (cmr10)"},
+    ]}))
+    P.build_committed(tmp_path / "a", path, lambda locs: locs, plan, build, workers=4)
+    assert seen == {"plan": 4, "build": 4}
+    search = P._Search([], None, build, None, plan, 3, tmp_path, False, lambda s: None)
+    assert search.build_kwargs["workers"] == 3
+
+
+def test_workers_reach_master_generation(tmp_path, monkeypatch):
+    import tools.space.masters as M
+    import tools.space.place as P
+
+    # masters_at's own pool
+    pool = {}
+    monkeypatch.setattr(M, "run_parallel", lambda jobs, workers=None, **kw: pool.update(workers=workers) or [])
+    M.masters_at([], workers=4)
+    assert pool == {"workers": 4}
+
+    # and what place hands it, from --build-only and from the search
+    seen = []
+    monkeypatch.setattr(P, "masters_at", lambda locs, workers=None: seen.append(workers) or list(locs))
+    path = tmp_path / "masters.json"
+    path.write_text(json.dumps({"masters": [
+        {"location": {"wght": 400, "wdth": 100, "opsz": 10, "slnt": 0}, "reason": "default (cmr10)"},
+    ]}))
+    P.build_committed(
+        tmp_path / "a", path, P.masters_at, lambda ms, workers=None: {}, lambda ms, out, plans: None, workers=4
+    )
+    search = P._Search([], None, fake_build, P.masters_at, fake_plan, 3, tmp_path, False, lambda s: None)
+    search.masters([DEFAULT])
+    assert seen == [4, 3]
+
+
+@pytest.mark.parametrize("units, code", [(96.47, 0), (97.5, 1)])
+def test_strict_passes_only_the_accepted_interior_point(tmp_path, units, code):
+    """--strict over budget: the g Jon accepted is no failure up to its
+    ceiling, and is one past it."""
+    import tools.space.place as P
+    from tools.space.measure import _interp_failure, accept_interior
+
+    pl = run(tmp_path, 1500)
+    assert pl.over_budget
+    for r in pl.results:
+        r.failures.clear()
+    loc = Location(800, 90, 5, -6)
+    failures, note = accept_interior(loc, "g", units, [_interp_failure("g", units)])
+    pl.results.append(PointResult(loc, None, units, "g", failures, {}, [note] if note else []))
+    assert P.committed_verdict(pl, P.masters_data(pl), strict=True)[0] == code
+
+
+@pytest.mark.parametrize("argv", [["--strict"], ["--strict", "--build-only"]])
+def test_strict_needs_from_committed(argv, monkeypatch, capsys):
+    import tools.space.place as P
+
+    def never(*a, **kw):
+        raise AssertionError("ran")
+
+    monkeypatch.setattr(P, "place", never)
+    monkeypatch.setattr(P, "build_committed", never)
+    with pytest.raises(SystemExit) as e:
+        P.main(argv)
+    assert e.value.code == 2 and "--from-committed" in capsys.readouterr().err

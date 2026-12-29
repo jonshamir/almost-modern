@@ -43,6 +43,7 @@ location (measure.PointCache).
 
     python -m tools.space.place                    # search; writes MASTERS and the notes
     python -m tools.space.place --from-committed   # MASTERS, built and measured
+    python -m tools.space.place --from-committed --strict   # CI: every point passes
     python -m tools.space.place --build-only       # MASTERS, built only (byte-identity checks)
     python -m tools.space.place --dry-run --max-points 8   # timing only
 
@@ -382,6 +383,22 @@ def _where(loc: Location, anchor: str | None) -> str:
     return location_text(loc) + (f" ({anchor})" if anchor else "")
 
 
+def _generate(generate: Callable, locs: list[Location], workers: int | None) -> list:
+    """generate(locs), with `workers` if it is masters_at (as _build_kwargs)."""
+    if generate is masters_at and workers is not None:
+        return generate(locs, workers=workers)
+    return generate(locs)
+
+
+def _build_kwargs(build: Callable, workers: int | None) -> dict:
+    """What build_variable takes besides the masters and plans: the outline
+    cache, and `workers` (its own default, all cores but two, is 2 on a
+    4-core CI runner). Nothing for a test's stand-in."""
+    if build is not build_variable:
+        return {}
+    return {"outline_cache": OUTLINE_CACHE, **({} if workers is None else {"workers": workers})}
+
+
 class _Search:
     def __init__(self, points, measure, build, generate, plan, workers, out_dir, screen, say):
         self.points = points
@@ -392,7 +409,7 @@ class _Search:
         self.log: list[str] = []
         self.rounds: list[dict] = []
         self._masters: dict[Location, object] = {}
-        self.build_kwargs = {"outline_cache": OUTLINE_CACHE} if build is build_variable else {}
+        self.build_kwargs = _build_kwargs(build, workers)
 
     def note(self, line: str) -> None:
         self.log.append(line)
@@ -401,7 +418,7 @@ class _Search:
     def masters(self, locs: list[Location]) -> list:
         missing = [loc for loc in locs if loc not in self._masters]
         if missing:
-            for loc, m in zip(missing, self.generate(missing)):
+            for loc, m in zip(missing, _generate(self.generate, missing, self.workers)):
                 self._masters[loc] = m
         return [self._masters[loc] for loc in locs]
 
@@ -884,22 +901,26 @@ def build_committed(
     generate: Callable = masters_at,
     plan: Callable = cached_font_plan,
     build: Callable = build_variable,
+    workers: int | None = None,
 ) -> BuildReport:
     """The font from the masters in `path` (default MASTERS), planned afresh,
     into `out_dir`; nothing is measured."""
     locs = [loc for loc, _ in read_masters(path or MASTERS)]
-    ms = generate(locs)
-    kwargs = {"outline_cache": OUTLINE_CACHE} if build is build_variable else {}
+    ms = _generate(generate, locs, workers)
+    kwargs = _build_kwargs(build, workers)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        return build(ms, Path(out_dir), plans=plan(ms), **kwargs)
+        plans = plan(ms) if workers is None else plan(ms, workers=workers)
+        return build(ms, Path(out_dir), plans=plans, **kwargs)
 
 
-def committed_verdict(pl: Placement, recorded: dict) -> tuple[int, list[str]]:
+def committed_verdict(pl: Placement, recorded: dict, strict: bool = False) -> tuple[int, list[str]]:
     """(exit code, lines) for the committed masters rebuilt and measured:
     non-zero if an anchor fails, or the TTF differs from the one recorded in
     MASTERS, or another point fails although the placement was within budget
-    (over budget, the search stopped with points failing by design)."""
+    (over budget, the search stopped with points failing by design).
+    `strict` (CI): any failing point is non-zero, whatever the size. A point
+    Jon accepted (measure.ACCEPTED_INTERIOR) is not a failing one."""
     lines, code = [], 0
     anchors = [r for r in pl.results if r.anchor and r.failures]
     others = [r for r in pl.results if not r.anchor and r.failures]
@@ -913,14 +934,14 @@ def committed_verdict(pl: Placement, recorded: dict) -> tuple[int, list[str]]:
         lines.append(f"FAIL: the TTF differs from the committed build ({got} != {want})")
     over = bool(recorded.get("size", {}).get("over_budget")) or pl.over_budget
     if others:
-        if over:
+        if over and not strict:
             lines.append(
                 f"note: {len(others)} interior point(s) fail; expected, the committed placement is "
                 "over budget by design (the search stopped once every anchor passed)"
             )
         else:
             code = 1
-            lines.append(f"FAIL: {len(others)} interior point(s) fail within budget")
+            lines.append(f"FAIL: {len(others)} interior point(s) fail" + ("" if over else " within budget"))
     if code == 0:
         lines.append("ok: every anchor exact" + ("" if want is None else ", the TTF as committed"))
     return code, lines
@@ -994,17 +1015,21 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--fixed", action="store_true",
                       help="no search: build and measure fixed_start() (grid + anchors), and write "
                       "the committed outputs as a search would")
+    ap.add_argument("--strict", action="store_true",
+                    help="with --from-committed: any failing point fails the run, over budget or not")
     ap.add_argument("--max-points", type=int, help="measure this many test points, spread through the list")
     ap.add_argument("--workers", type=int)
     ap.add_argument("--budget", type=float, default=BUDGET_PER_GLYPH)
     ap.add_argument("--out", type=Path, default=BUILD, help="build directory")
     args = ap.parse_args(argv)
+    if args.strict and not args.from_committed:
+        ap.error("--strict only applies with --from-committed")
 
     def say(line: str) -> None:
         print(line, flush=True)
 
     if args.build_only:
-        rep = build_committed(args.out / "committed-font", MASTERS)
+        rep = build_committed(args.out / "committed-font", MASTERS, workers=args.workers)
         print(f"{rep.ttf}\n{rep.woff2}\nttf sha256 {file_sha256(rep.ttf)}\nwoff2 sha256 {file_sha256(rep.woff2)}")
         return 0
     points = test_points()
@@ -1052,7 +1077,7 @@ def main(argv: list[str] | None = None) -> int:
         (out / "placement.md").write_text(evidence(pl, how))
         (out / "phase2-data.md").write_text(data_note(pl, how))
         save_placement(pl, PLACEMENT)
-        code, lines = committed_verdict(pl, json.loads(MASTERS.read_text()))
+        code, lines = committed_verdict(pl, json.loads(MASTERS.read_text()), args.strict)
         for line in lines:
             print(line)
         print(f"reports in {out}")

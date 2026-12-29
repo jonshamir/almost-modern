@@ -59,11 +59,11 @@ def master_at(loc: Location) -> Master:
     return masters_at([loc])[0]
 
 
-def masters_at(locs: list[Location]) -> list[Master]:
-    """The masters at `locs`. Every location's two runs go to the pool at
-    once to fill generate's cache, and are then read from it."""
+def masters_at(locs: list[Location], workers: int | None = None) -> list[Master]:
+    """The masters at `locs`. Every location's two runs go to the pool (of
+    `workers`) at once to fill generate's cache, and are then read from it."""
     jobs = [(generate.chars_at, (loc,), {"forced": sides(alt)}) for loc in locs for alt in (False, True)]
-    results = run_parallel(jobs, quiet=True, keep=False)
+    results = run_parallel(jobs, workers, quiet=True, keep=False)
     failed = [
         f"{loc} {'alt' if alt else 'default'} side: {r.error}"
         for (loc, alt), r in zip(((loc, alt) for loc in locs for alt in (False, True)), results)

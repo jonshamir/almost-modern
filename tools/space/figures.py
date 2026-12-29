@@ -1,9 +1,10 @@
 """Figures of a placement's designspace, and the size and UPM reports.
 
-    python -m tools.space.figures [--placement SPEC] [--out DIR]
+    python -m tools.space.figures [--placement SPEC] [--out DIR] [--no-upm]
 
 writes error-map.png, specimen-grid.png, masters.png, size.md and upm.md to
-DIR (notes/evidence/phase2/). SPEC is a pickled placement, or
+DIR (notes/evidence/phase2/); --no-upm leaves out upm.md, which plans the
+masters afresh and builds them twice (CI). SPEC is a pickled placement, or
 `module:function` returning one (run it only when that function is cheap).
 Loading either runs code: trusted files only.
 Without it the placement is a stand-in: the font with masters at cmr10 and
@@ -325,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--placement", help="a pickle file or module:function; both run code, so trusted files only "
                     "(default: the stand-in)")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--no-upm", action="store_true", help="skip upm.md (plans and builds the masters again)")
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.placement:
@@ -342,10 +344,11 @@ def main(argv: list[str] | None = None) -> int:
     specimen_grid(placement.report.ttf, args.out / "specimen-grid.png", note + caveat)
     size = size_markdown(placement.report, note)
     (args.out / "size.md").write_text(size)
-    upm = upm_comparison(masters_at([loc for loc, _ in placement.masters]), note=note)
-    (args.out / "upm.md").write_text(upm)
     print(size)
-    print(upm)
+    if not args.no_upm:
+        upm = upm_comparison(masters_at([loc for loc, _ in placement.masters]), note=note)
+        (args.out / "upm.md").write_text(upm)
+        print(upm)
     print("\n".join(str(args.out / n) for n in ["error-map.png", "specimen-grid.png", "masters.png"]))
     return 0
 
