@@ -221,3 +221,116 @@ Phase 2 can keep this open at no cost by building what it needs anyway:
 
 The spike's overlay patches are all branch-forcing of the kind §1b already
 does. Knuth's sans as a separate file (Phase 6) stays the exact one.
+
+## Spike re-run against the structure plan (2026-12-29)
+
+Task 16, at phase-2 14dd568, after the variable roman builds. The first
+spike above predates the structure plan (Task 7), so it made its masters
+compatible with its own padding and with floors on four serif sizes. This
+run gives the same two ends of H, n, a and e (t = 0 is cmr10; t = 1 is
+cmss10's numbers with cmr10's switches) to Phase 2's own
+`tools.geom.plan.make_plan`, in stages, and asks what is still missing.
+Script: `evidence/shared-designspace/spike/plan_spike.py`, with a throwaway
+engine rule in `spike/zero_dish.py` (monkeypatched inside the spike's own
+processes; nothing in `tools/` changes). Table: `spike/plan_spike.md`. As
+before, only a scratch copy of the overlay is patched. Every stage's t = 0
+is still cmr10 exactly (same signature, 0 units).
+
+![One structure plan from cmr10 to the sans end](evidence/shared-designspace/serif-axis-plan.png)
+
+### What the product plan now does by itself
+
+| stage (t = 0 and t = 1 as masters) | H | n | a | e |
+|---|---|---|---|---|
+| cmsxb10 (switches only) | refused | refused | refused | plans |
+| + overlay patches (serif side, erase at 0, bulb arc) | refused | refused | refused | plans |
+| + a's hook forced | refused | refused | plans | plans |
+| + floor on `dish#` only (0.2 units) | plans | plans | plans | plans |
+| + floors on `jut#`, `cap_jut#`, `tiny#` only | refused | refused | plans | plans |
+| + engine reads a zero-depth lens, no floors | refused | refused | plans | plans |
+| + ... and never as a hole, no floors | plans | plans | plans | plans |
+
+The same results hold with a third master at t = 0.5.
+
+- **Never-delete is done.** The first spike needed its own padding (the
+  n's top-left join) and floors on `jut#`, `cap_jut#` and `tiny#` (corner
+  noise, radius-0 corners). The plan's `stretches` (Task 7) now keep every
+  element any master keeps. With only `dish#` floored, all four glyphs plan.
+  At t = 1, with no floors at all, the planned outlines carry 24 (H), 21 (n),
+  2 (a) and 8 (e) zero-length elements. These are the serifs' joins and
+  edges, the dish cuts and the bulb's arc. They are the red rings in the
+  figure.
+- **The one engine gap is a zero-depth dish.** At `dish#=0` the erase
+  (forced on by `>=0`) is a lens with no area. `dish.as_dish` wants its middle
+  knot off the chord, and `negative.overlap` finds no samples inside it, so
+  the sans end makes no cut where cmr10 makes one. `make_plan` then refuses:
+  "item 5 cuts differently". This is Task 7's "never-delete at exactly 0
+  doesn't work". `zero_dish.py` tries two rules:
+  - a flat 3-segment lens is read as a lens 0.2 units deep, bulging into the ink;
+  - such a lens is never a hole.
+
+  The second rule is needed because at `jut#=0` the lens tips sit exactly on
+  the stem's corners. The whole lens then samples as ink, and the stem
+  piece would read it as a hole (H item 5, piece 0; n item 8, piece 1).
+  With both rules, all four glyphs plan with no floors. A product version
+  would also lay the cut back onto the chord, so its depth is exactly 0.
+  Phase 2 already took the other route for the same problem on the main
+  line: `o#` is floored at 1 unit (`overshoot-floor`) because "at exactly 0
+  the erase comes back but has no height". A `dish#` floor of a fraction of
+  a unit at the sans end would do the same job here with no engine change,
+  as a registered deviation.
+- **The bulb now errors at sans numbers.** The y fix (almbase.mf:128) looks
+  for the cut on the link's extension when the near-circle misses the link.
+  It stops with `bulb: no cut` if neither is found. At sans numbers
+  (`flare#` < `hair#`) neither exists, in 21 characters: a c f j y, 2 3 5 6 9,
+  ? > $ and the f-ligatures and other codes listed in `plan_spike.md`. The
+  serif axis needs that case to fall back to a cut at the arc's start, with
+  the arc kept as one zero-length segment. The spike's patch does this. It
+  touches nothing where a cut exists, so the roman box is not affected.
+- **Branch forcing is unchanged.** The a still needs its hook forced
+  (`alm_a_foot`) along the whole axis. Since Task 2b that hook also reaches
+  `adjust_fit` (romanl.mf:16), so the advance follows it. The `arm` hook is
+  still the 7's alone (`alm_seven_`, almbase.mf:110). The first spike's §2
+  needs it for every arm (E F L T Z z and the Greek caps); not re-tested
+  here.
+- **Interpolation is fine.** With masters at t = 0, 0.5 and 1, built with one
+  plan, the linear blend lies within 2–10 units of the planned direct
+  build at t = 0.25 and 0.75. That is well inside the 80-unit tolerance.
+
+### Which pieces match, and which still differ
+
+Knuth's cmss10 against cmr10 differs in pieces, not just points: H has 3
+pieces against 11, n 4 against 9, a 4 against 6 and e 4 against 3. The
+`if serifs` branches draw serifs and dish erases in the roman only. In the
+sans they draw a `term` instead of the a's bulb, a plain stem instead of
+its hook or foot, and a separate terminal stroke on the e. Turning
+cmr10's switches back on and taking the steps above makes all four
+compatible with cmr10. What remains is not structure but shape: the sans
+end is a roman-construction sans, not cmss10. Measured on the visible
+outline in the first spike: H 0 units, n 16, e 85, a 188.
+`serifs:=false` also removes the bulbs and flags. The sans end keeps them
+as small bulbs; the figure's a shows this. The sans also has its own stem
+and terminal shapes, and `stem_shift#` moves the n's stem.
+
+### Recommendation (updated)
+
+**Not in 1.0; unchanged.** The structural cost is lower than the first
+spike estimated. Phase 2 built never-delete and Task 2b's a fix. For these
+four glyphs, what is left is:
+- a zero-depth dish: two engine rules (about half a day), or a sub-unit
+  `dish#` floor at the sans end (about an hour, registered);
+- the bulb's no-cut fallback in the overlay (one line);
+- the `arm` hook made general (every arm, not only the 7's).
+
+The real costs are elsewhere. One is size: the roman is already at
+7.2 KB WOFF2 per glyph (7.6 KB with Task 15's wider width) against a 2.5 KB
+budget. A sans side adds a master
+per weight and size region, and its gvar carries every serif point. The
+other is that the sans end is not Knuth's cmss10: matching it needs
+alternates or rewritten terminals, the 1–2 days per terminal family
+estimated above. So the sans stays a separate file (Phase 6). Revisit a
+serif axis after per-glyph masters (PLAN Phase 3) bring the size down.
+It would be a "roman-construction sans" axis with a sparse sans side
+(say 10 pt regular only). The bulb fallback costs nothing in the roman and
+could go in whenever the overlay is next touched. The zero-depth dish rule
+is worth adding only with the axis.
