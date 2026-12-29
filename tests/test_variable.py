@@ -593,3 +593,54 @@ def test_varlib_deltas_are_read_by_support():
     with pytest.raises(ValueError, match="coordinates"):
         varlib_by_support([tv], supports, 4)
 
+
+def committed_ttf():
+    """The built TTF whose sha256 is the one masters.json records, if one is
+    here (`python -m tools.space.place --build-only` or --from-committed
+    leaves it under build/place/), else None."""
+    import json
+
+    from tools.space.place import BUILD, MASTERS, file_sha256
+
+    want = json.loads(MASTERS.read_text())["font"]["ttf_sha256"]
+    for d in ("committed-font", "current"):
+        for ttf in sorted((BUILD / d).glob("*.ttf")):
+            if file_sha256(ttf) == want:
+                return ttf
+    return None
+
+
+@tex
+def test_named_instance_advances_are_the_tfm_widths():
+    """At every fvar named instance of the committed font, each glyph's
+    advance (rvrn applied, as a shaper sees it) is round(TFM width) of the
+    Knuth font the instance is named for, from METAFONT running the shipped
+    design (review focus 5). Needs the build."""
+    from tools.build.glyphs import glyph_identity
+    from tools.space.generate import chars_at, reference_at
+    from tools.space.measure import fvar_location, instance
+
+    ttf = committed_ttf()
+    if ttf is None:
+        pytest.skip("needs the committed font: python -m tools.space.place --build-only")
+    font = TTFont(ttf)
+    tags = [a.axisTag for a in font["fvar"].axes]
+    by_style = {v: k for k, v in INSTANCE_NAMES.items()}
+    seen = set()
+    for inst in font["fvar"].instances:
+        style = font["name"].getDebugName(inst.subfamilyNameID)
+        anchor = by_style[style]
+        loc = Location(*(inst.coordinates[t] for t in ("wght", "wdth", "opsz", "slnt")))
+        assert tags == ["wght", "wdth", "opsz", "slnt"]
+        assert loc == fvar_location(ANCHORS[anchor]), anchor
+        glyphs = instance(ttf, loc)
+        _, widths = reference_at(ANCHORS[anchor])
+        chars = chars_at(ANCHORS[anchor])
+        bad = []
+        for code, ch in sorted(chars.items()):
+            name = glyph_identity(ch.name)[0]
+            if glyphs[name].advance != round(widths[code]):
+                bad.append(f"{name} {glyphs[name].advance} != {round(widths[code])}")
+        assert not bad, f"{anchor}: " + ", ".join(bad)
+        seen.add(anchor)
+    assert seen == set(ANCHORS)

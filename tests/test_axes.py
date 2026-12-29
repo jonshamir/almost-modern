@@ -28,7 +28,9 @@ def test_axes_and_anchors():
 
 
 def test_params_continuous_at_knuth_sizes():
-    for s in (6, 7, 8, 9, 10, 12):
+    # 17.28: cmr17's size, where the roman's last piece ends; 14.4: a bold
+    # size between 12 and 17.28, where the bold keeps its 12 pt difference
+    for s in (6, 7, 8, 9, 10, 12, 14.4, 17.28):
         for w in (400, 550, 700):
             lo, hi = params_at(Location(w, 100, s - 1e-9, 0)), params_at(Location(w, 100, s + 1e-9, 0))
             for k, v in lo.values.items():
