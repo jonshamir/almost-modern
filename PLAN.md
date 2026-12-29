@@ -399,8 +399,10 @@ WOFF2 size budget you set here.
 - [ ] Features: `onum` (old-style digits), `smcp`/`c2sc` (cmcsc10 parameters),
       stylistic sets for `variant_g` and square dots.
 - [ ] Per-glyph (sparse) masters: give each glyph only the masters it needs
-      (Jon, 2026-12-29). The 73-master roman is 7.2 KB WOFF2 per glyph, 2.9×
-      the 2.5 KB budget; accepted until then. Every anchor stays exact.
+      (Jon, 2026-12-29). The 73-master roman is 7.6 KB WOFF2 per glyph, 3.1×
+      the 2.5 KB budget; accepted until then. Every anchor stays exact, and
+      the four interior points in `measure.ACCEPTED_INTERIOR` should come
+      back under 80 units.
 - [ ] `STAT`, named instances for every Knuth font, vertical metrics, naming.
 
 **Done when** FontBakery's universal profile passes and LuaLaTeX side-by-sides
