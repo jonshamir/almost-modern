@@ -4,8 +4,11 @@ A variable-font port of Donald Knuth's Computer Modern, generated from the
 original METAFONT programs.
 
 Status: Phase 0 done; Phase 1 complete, 2026-12-24 (the outline engine at
-cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 is next. Last
-updated 2026-12-25.
+cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 is built and in
+its final review: the four-axis variable roman has 73 masters, every anchor
+is exact, and 133 of 133 test points pass, 4 of them accepted by Jon
+(`notes/phase2-data.md`). It closes when CI's designspace jobs pass on the
+committed masters. Last updated 2026-12-29.
 
 ---
 
@@ -26,14 +29,14 @@ updated 2026-12-25.
 | Reference grade | `GRAD = 0` is METAFONT's ideal shape (`blacker = 0`) |
 | Optical-size scale | Honest point sizes; revisit under "later tuning" |
 | First public pre-release | When the roman has all six axes (end of Phase 4) |
-| Units per em | 2000 (decided 2026-12-23 from the Phase 0 measurement, `notes/phase0-upm.md`). Phase 2 measures the file-size cost against 1000 and reports. |
+| Units per em | 2000 (decided 2026-12-23 from the Phase 0 measurement, `notes/phase0-upm.md`). Phase 2 measures the file-size cost against 1000 and reports (`notes/evidence/phase2/upm.md`, on the two-master test font). Not re-measured for the 73-master font (Jon, 2026-12-29): the anchors must be exact (2 units of UPM 2000), and one rounding step at UPM 1000 is already 1 of those 2, which rules out 1000 whatever it saves. Per-glyph masters (Phase 3) are the size lever. If that changes, rerun `python -m tools.space.figures --placement build/place/placement.pkl` |
 | Spacing | No raster spacing tweak: `shrink_fit = 0`, glyphs centred in their advance (Ruling 5, confirmed in the Phase 1 review, 2026-12-25) |
 | Construction switches | A glyph whose construction changes across the designspace (bold `a`, bold small `7`) may switch through feature variations instead of blending (2026-12-25) |
 | Point budget | As few points per glyph as compatibility allows: no zero-length cubics where every master has them; straight segments as lines; cubics per segment chosen per segment, not globally (2026-12-25; `notes/phase2-points.md`) |
 | Checked glyphs | From Phase 2, every glyph the fonts ship is held to the tolerances, not only the 91 names of the Phase 1 scope (2026-12-25) |
 | Evidence | Every figure and table a note relies on comes from a committed script and lives under `notes/evidence/` (2026-12-25) |
 | Pixel constants | **Zero**: every MetaPost-pixel constant the audit marks "scale" is removed, and its "drop" floors and ceilings go (2026-12-25; `notes/phase2-pixel-constants.md`) |
-| Companion files | Three files for 1.0 (roman, sans, mono). Serif-axis spike done (2026-12-26): a serif axis is feasible after 1.0 only with a "roman-construction sans", not cmss10 itself (`notes/phase2-shared-designspace.md`) |
+| Companion files | Three files for 1.0 (roman, sans, mono). Serif-axis spike done (2026-12-26): a serif axis is feasible after 1.0 only with a "roman-construction sans", not cmss10 itself (`notes/phase2-shared-designspace.md`). Re-run 2026-12-29 against the Phase 2 structure plan, recommendation unchanged: the structural cost is lower than first estimated (a zero-depth dish rule or a sub-unit `dish#` floor, a one-line bulb fallback, the `arm` hook made general), and the real cost is size (the roman is already 7.6 KB of WOFF2 per glyph against 2.5 KB; a sans side adds masters and serif points to gvar) and the sans terminals. Revisit after per-glyph masters (Phase 3) |
 | Axis ranges | wght 300–800, wdth 80–135 (widened from 90–125 by Jon, 2026-12-29, after the extrapolation specimens: both ends sound at wght 400 and 700), opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly, except that the hairlines that trip Knuth's "bad pos" check at wght 300, `hair#` and `cap_hair#`, are held at least 4 units (at 2000 UPM) wider than the `tiny` pen (Jon, 2026-12-26; narrowed from four parameters to these two in Task 6b, since `vair#` and `thin_join#` are at or below `tiny#` at Knuth's own anchors; the floor changes no anchor). A registered departure: `notes/deviations.md`, `hairline-floor`. Watch point: wght 300 × opsz 24 hairlines |
 | Departures from Knuth's shapes | Every deliberate change to what Knuth's programs draw is in one register, `tools/space/deviations.py`, measured and listed in `notes/deviations.md` for review at the end: pixel constants at zero, the hairline floor, and the `bulb` cut fix and nick fill (Jon, 2026-12-26). The anchors are exact against METAFONT running this shipped design; the a/7 switch rules and `alm_*` hooks are not departures |
 | Degenerate elements | The engine never deletes an element: a piece that shrinks to nothing stays as a zero-length element, so structure doesn't change with parameters. The structure plan still drops elements zero-length in every master (2026-12-26) |
@@ -74,9 +77,12 @@ updated 2026-12-25.
   - No feature present in a reference may vanish. The dish serifs are 1.6–3.9
     units deep, the same size as the loose tolerance, so a distance check
     alone would pass a glyph that lost them.
-  - Outline distance elsewhere in the designspace: 10 units per 1000 em or
-    better (20 at UPM 2000) against direct generation with the same
-    parameters (decided 2026-12-26).
+  - Outline distance elsewhere in the designspace: 80 units at UPM 2000
+    (4% of the em) against direct generation with the same parameters
+    (Jon, 2026-12-28, after the error figures; it was 10 per 1000 em, 20
+    at UPM 2000, decided 2026-12-26). Four interior points are accepted
+    past it, each capped at its measured distance (Jon, 2026-12-29;
+    `measure.ACCEPTED_INTERIOR`).
   - Advance widths, kerns: exact after rounding to the chosen UPM, at all
     21 Knuth roman anchors; anchors win over the size budget (2026-12-26).
 - **Not promised:** identical line breaks in TeX. This is a new family with a
@@ -385,7 +391,10 @@ removes them.
       joins the roman's designspace.
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
-WOFF2 size budget you set here.
+WOFF2 size budget you set here. The budget is about 2.5 KB of WOFF2 per
+glyph (2026-12-25). The 73-master roman is 7635 B per glyph, 3.1× that:
+Jon accepted the overage on 2026-12-29, until per-glyph masters (Phase 3),
+since exact anchors win over the budget.
 
 ### Phase 3: a real font (L)
 

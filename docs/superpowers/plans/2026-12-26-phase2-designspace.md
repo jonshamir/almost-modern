@@ -4,8 +4,9 @@
 
 **Goal:** One four-axis variable roman (wght, wdth, opsz, slnt), built from
 Knuth's `.mf` sources with one command. The 21 Knuth roman fonts come out
-exact as named instances, and every point in between is within 20 units
-of a direct MetaPost run.
+exact as named instances, and every point in between is within 80 units
+(UPM 2000; Jon, 2026-12-28, it was 20) of a direct MetaPost run, but for the
+four points Jon accepted past it (2026-12-29, `measure.ACCEPTED_INTERIOR`).
 
 **Architecture:**
 - **Overlay:** a generated `sources/overlay/alm*.mf` takes the pixel
@@ -604,7 +605,7 @@ def test_build_fails_on_missing_glyph(tmp_path):
 **Interfaces:**
 - Consumes: Tasks 5, 9 and 10; `check_glyph`, `boundary_distance`, `winding`.
 - Produces:
-  - `INTERP_UNITS = 20.0`.
+  - `INTERP_UNITS = 20.0` (80.0 since Jon, 2026-12-28).
   - `class InstanceOutline`, duck-typing `Outline` for `check_glyph`: `name`, `code`, `advance`, `polygons(steps=64)` (quadratic contours flattened), `unresolved = []`.
   - `instance(ttf: Path, loc: Location) -> dict[str, InstanceOutline]`, using `fontTools.varLib.instancer.instantiateVariableFont` and the GSUB rule applied for `a`/`seven`.
   - `@dataclass PointResult: loc: Location; anchor: str | None; worst: float; worst_glyph: str; failures: list[str]`.
@@ -756,7 +757,7 @@ def test_test_points_are_deterministic():
 - [ ] **Step 1: Check Done-when.** Verify the spec's Done-when, item by item, against `notes/phase2-data.md` and the CI run:
   - one command builds the font;
   - 21 anchors exact;
-  - every test point ≤ 20 units;
+  - every test point ≤ 80 units (Jon, 2026-12-28; it was 20), but for the four in `measure.ACCEPTED_INTERIOR` (Jon, 2026-12-29);
   - no flips beyond `a`/`7`;
   - the size within budget, or the overage reported;
   - the UPM and spike write-ups exist;

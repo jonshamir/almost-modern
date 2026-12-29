@@ -72,9 +72,11 @@ measurement says they are needed, within a file-size budget.
   - tight 2 units against MetaPost's paint;
   - loose 6 units against METAFONT at 2000 px/em;
   - no feature may vanish;
-  - away from the anchors, 20 units at UPM 2000 against direct generation:
-    PLAN's "10 units" read per 1000 em, as Phase 1 read the others (Jon,
-    2026-12-26);
+  - away from the anchors, 80 units at UPM 2000 (4% of the em) against
+    direct generation (Jon, 2026-12-28, after the error figures; it was 20,
+    PLAN's "10 units" read per 1000 em, Jon, 2026-12-26), with the four
+    interior points Jon accepted past it (2026-12-29,
+    `measure.ACCEPTED_INTERIOR`);
   - at the 21 anchors, advance widths exact after rounding (PLAN §2).
 - **Size budget: about 2.5 KB of WOFF2 per glyph** for the four-axis
   roman (decided 2026-12-25), about 320 KB at today's 128 glyphs. It is set
@@ -321,7 +323,9 @@ Figures go to Jon as soon as they exist.
   no exceptions, nothing vanishes, and advance widths are exact, against
   METAFONT running the shipped design (§2, "What anchors exact means";
   departures from Knuth in `notes/deviations.md`).
-- Every test point is within 20 units (UPM 2000) of direct generation.
+- Every test point is within 80 units (UPM 2000) of direct generation
+  (Jon, 2026-12-28; it was 20), or is one of the four Jon accepted past it
+  (2026-12-29, `measure.ACCEPTED_INTERIOR`).
 - The structure scan over the designspace finds no flips beyond the
   switched `a` and `7`.
 - The WOFF2 is within the budget (about 2.5 KB per glyph), or, if exact
@@ -333,7 +337,8 @@ Figures go to Jon as soon as they exist.
 
 - Jon: anchors exact at all 21 Knuth fonts, and they win over the budget.
 - Jon: the in-between tolerance is 20 units at UPM 2000. **Changed 2026-12-28 to 80 units** (4% of the em), after seeing the error figures (notes/evidence/phase2/decisions/tolerance-*.png); the anchors stay exact.
-- Jon, 2026-12-29: the masters are DEFAULT, the {min, default, max} grid (54) and every anchor off it (73 in all; `place.py --fixed`), placed on the wdth 80–135 box. Every anchor is exact. The size (7635 B WOFF2 per glyph, 3.1× the budget) is accepted until per-glyph masters (PLAN.md Phase 3). Four interior points are accepted past 80 units, each capped at its measured distance rounded up to the next whole unit, in `measure.ACCEPTED_INTERIOR`: percent at 550/80/5/−12 (81.51, capped at 82), percent at 550/80/5/0 (82.01, capped at 83), g at 800/80/5/−6 (99.77, capped at 100), and two at the Sobol point 722.45/92.21/5.81/−3.33 (93.69, capped at 94); with them, 133 of 133 test points pass (`place.py --from-committed --strict`). (The 90–125 placement's one accepted point, g at 800/90/5/−6 at 96.47 units, stopped being a test point with the widening and was removed.)
+- Jon, 2026-12-29: the masters are DEFAULT, the {min, default, max} grid (54) and every anchor off it (73 in all; `place.py --fixed`), placed on the wdth 80–135 box. Every anchor is exact. The size (7635 B WOFF2 per glyph, 3.1× the budget) is accepted until per-glyph masters (PLAN.md Phase 3). Four interior points are accepted past 80 units, each capped at its measured distance rounded up to the next whole unit, in `measure.ACCEPTED_INTERIOR`: percent at 550/80/5/−12 (81.51, capped at 82), percent at 550/80/5/0 (82.01, capped at 83), g at 800/80/5/−6 (99.77, capped at 100), and the glyph `two` at the Sobol point 722.45/92.21/5.81/−3.33 (93.69, capped at 94); with them, 133 of 133 test points pass (`place.py --from-committed --strict`). (The 90–125 placement's one accepted point, g at 800/90/5/−6 at 96.47 units, stopped being a test point with the widening and was removed.)
+- Jon, 2026-12-29: the UPM comparison (notes/evidence/phase2/upm.md, on the two-master test font) is not re-measured for the 73-master font. The anchors must be exact (2 units of UPM 2000), and one rounding step at UPM 1000 is already 1 of those 2, which rules out 1000 whatever it saves; per-glyph masters (PLAN.md Phase 3) are the size lever. If that changes, rerun `python -m tools.space.figures --placement build/place/placement.pkl`.
 - Jon, 2026-12-29: where a dish erase cuts a piece in some masters and misses it in others (fl and ffl, heavy and narrow), the structure plan cuts it at zero length in the masters it misses (`GlyphPlan.zero_dishes`); never delete, not a deviation.
 - Jon, 2026-12-29: `wdth` widened from 90–125 to 80–135; wght, opsz and slnt unchanged. Both new ends looked sound at wght 400 and 700 in the extrapolation specimens (notes/evidence/phase2/extrapolation/width.png).
 - Mine: `a` and `7` switch by design rules that put every anchor on
