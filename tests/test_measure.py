@@ -1,5 +1,6 @@
 """Measuring a variable font against direct generation (tools/space/measure.py)."""
 
+import dataclasses
 import shutil
 
 import numpy as np
@@ -395,19 +396,35 @@ def test_every_accepted_interior_point_is_a_test_point():
     assert all(loc in interior for loc, _ in ACCEPTED_INTERIOR)
 
 
-def test_accepted_interior_is_capped(monkeypatch):
-    # the g Jon accepted at 800/90/5/-6 in the 90-125 space (2026-12-29), as a stand-in
-    import tools.space.measure as m
+ACCEPTED = [  # Jon, 2026-12-29: (location, glyph, measured units, ceiling)
+    ((550, 80, 5, -12), "percent", 81.51, 82.0),
+    ((550, 80, 5, 0), "percent", 82.01, 83.0),
+    ((800, 80, 5, -6), "g", 99.77, 100.0),
+    ((722.45, 92.21, 5.81, -3.33), "two", 93.69, 94.0),
+]
+
+
+def test_accepted_interior_is_jons_four():
+    from tools.space.measure import ACCEPTED_INTERIOR
+    from tools.space.axes import Location
+
+    assert ACCEPTED_INTERIOR == {(Location(*loc), name): c for loc, name, _, c in ACCEPTED}
+
+
+@pytest.mark.parametrize("loc, name, d, ceiling", ACCEPTED)
+def test_accepted_interior_is_capped(loc, name, d, ceiling):
     from tools.space.measure import _interp_failure, accept_interior
     from tools.space.axes import Location
 
-    loc = Location(800, 90, 5, -6)
-    monkeypatch.setattr(m, "ACCEPTED_INTERIOR", {(loc, "g"): 97.0})
-    f = [_interp_failure("g", 96.47)]
-    assert accept_interior(loc, "g", 96.47, f)[0] == []
-    assert accept_interior(loc, "g", 96.47, f)[1].startswith("g: 96.47")
+    loc = Location(*loc)
+    f = [_interp_failure(name, d)]
+    kept, note = accept_interior(loc, name, d, f)
+    assert kept == [] and note.startswith(f"{name}: {d:.2f}")
     # past the ceiling, another glyph, another point, or another failure: not accepted
-    assert accept_interior(loc, "g", 98.0, [_interp_failure("g", 98.0)])[0]
-    assert accept_interior(loc, "y", 96.47, [_interp_failure("y", 96.47)])[0]
-    assert accept_interior(Location(800, 90, 5, 0), "g", 96.47, f)[0] == f
-    assert accept_interior(loc, "g", 96.47, ["g: not in the font"])[0]
+    over = ceiling + 0.5
+    assert accept_interior(loc, name, over, [_interp_failure(name, over)])[0]
+    other = "y" if name != "y" else "g"
+    assert accept_interior(loc, other, d, [_interp_failure(other, d)])[0]
+    moved = dataclasses.replace(loc, opsz=loc.opsz + 1)
+    assert accept_interior(moved, name, d, f)[0] == f
+    assert accept_interior(loc, name, d, [f"{name}: not in the font"])[0]

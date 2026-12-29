@@ -490,12 +490,10 @@ def test_workers_reach_master_generation(tmp_path, monkeypatch):
     assert seen == [4, 3]
 
 
-@pytest.mark.parametrize("units, code", [(96.47, 0), (97.5, 1)])
-def test_strict_passes_only_the_accepted_interior_point(tmp_path, monkeypatch, units, code):
+@pytest.mark.parametrize("units, code", [(99.77, 0), (100.5, 1)])
+def test_strict_passes_only_the_accepted_interior_point(tmp_path, units, code):
     """--strict over budget: an accepted interior point is no failure up to its
-    ceiling, and is one past it (the g Jon accepted in the 90-125 space as a
-    stand-in: ACCEPTED_INTERIOR is empty since the widening)."""
-    import tools.space.measure as M
+    ceiling, and is one past it (the g Jon accepted at 800/80/5/-6, capped at 100)."""
     import tools.space.place as P
     from tools.space.measure import _interp_failure, accept_interior
 
@@ -503,8 +501,7 @@ def test_strict_passes_only_the_accepted_interior_point(tmp_path, monkeypatch, u
     assert pl.over_budget
     for r in pl.results:
         r.failures.clear()
-    loc = Location(800, 90, 5, -6)
-    monkeypatch.setattr(M, "ACCEPTED_INTERIOR", {(loc, "g"): 97.0})
+    loc = Location(800, 80, 5, -6)
     failures, note = accept_interior(loc, "g", units, [_interp_failure("g", units)])
     pl.results.append(PointResult(loc, None, units, "g", failures, {}, [note] if note else []))
     assert P.committed_verdict(pl, P.masters_data(pl), strict=True)[0] == code
