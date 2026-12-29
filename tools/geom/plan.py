@@ -27,6 +27,12 @@ makes it:
 - stretches: never delete. Where masters' cuts cross different elements, the
   cut keeps every element any master keeps; a master that cuts one away keeps
   it at zero length where it vanished (negative.splice_planned);
+- zero_dishes: never delete, for a whole cut. Where a dish's lens cuts a
+  piece in some masters and misses it in the others (fl and ffl at wght 800
+  wdth 80: the f's and the l's foot serifs run into one, and the l's dish
+  bites the f's serif too), the masters it misses take the cut at zero
+  length, at an element boundary inside the stretch the others cut away
+  (dish.zero_dish), so their curves are exactly their own (Jon, 2026-12-29);
 - lines and drop: elements straight (within STRAIGHT, and not past their
   ends) in every master become one straight cubic written as a line, and
   elements of no length in every master go.
@@ -62,6 +68,7 @@ from tools.geom.engine import (
     paint_shape,
     snapped,
     tip_params,
+    zero_where,
 )
 from tools.geom.negative import CutError, Stretch, locate, stretch_of
 from tools.geom.stroke import _close_gaps, _directions, _orientation, crossing_segments
@@ -94,6 +101,9 @@ class GlyphPlan:
     dish_tips: dict[tuple[float, int], tuple[float, float]] = field(default_factory=dict)
     # (cutter ordinal, piece) -> the elements kept round the cut (splice_planned)
     stretches: dict[tuple[float, int], Stretch] = field(default_factory=dict)
+    # (dish ordinal, piece) -> where the masters the lens misses cut it at zero
+    # length: (element, 1) at its end, (element, 0) at its start
+    zero_dishes: dict[tuple[float, int], tuple[int, int]] = field(default_factory=dict)
     # engine.paint_shape() of every master; build_outline refuses other paint
     # (empty: not checked)
     paint: tuple = ()
@@ -198,29 +208,36 @@ def _decide_cut(
     contours: list,
     default: int,
 ) -> None:
-    """Plan one cut of one piece from every master's probe."""
+    """Plan one cut of one piece from every master's probe. Masters whose
+    action is "zero" (the lens misses the piece: zero_dishes) take no part in
+    the tips and knot snaps, and are cut at their planned place."""
     a0 = group[default]
     piece = a0.piece
     key = (ordinal, piece)
-    if a0.kind == "dish":
+    # the masters that do cut, and the one that decides ties (the default if
+    # it cuts)
+    live = [m for m, a in enumerate(group) if a.kind != "zero"]
+    tie = default if default in live else live[0]
+    if a0.kind in ("dish", "zero"):
         tips = []
         for side in (0, 1):
-            own = [(a.probe.tip_enter, a.probe.tip_leave)[side] for a in group]
-            found = [(a.probe.g_enter, a.probe.g_leave)[side] for a in group]
+            own = {m: (group[m].probe.tip_enter, group[m].probe.tip_leave)[side] for m in live}
+            found = {m: (group[m].probe.g_enter, group[m].probe.g_leave)[side] for m in live}
 
             def reach(b: float) -> int:
                 return sum(
-                    near_tip(a.probe.path, g, a.probe.lens) and tip_gap(a.probe.path, g, b) <= TIP_REACH
-                    for a, g in zip(group, found)
+                    near_tip(group[m].probe.path, g, group[m].probe.lens)
+                    and tip_gap(group[m].probe.path, g, b) <= TIP_REACH
+                    for m, g in found.items()
                 )
 
-            cands = sorted({b for b in own if b is not None})
+            cands = sorted({b for b in own.values() if b is not None})
             if cands:
-                tips.append(max(cands, key=lambda b: (reach(b), b == own[default])))
+                tips.append(max(cands, key=lambda b: (reach(b), b == own[tie])))
             else:
                 tips.append(float("nan"))
         plan.dish_tips[key] = (tips[0], tips[1])
-        gs = [tip_params(plan, key, a.probe) for a in group]
+        gs = [tip_params(plan, key, a.probe) if a.kind != "zero" else None for a in group]
     else:
         gs = [(a.probe.g_enter, a.probe.g_leave) for a in group]
         # the corner most masters keep sharp (the default's on a tie); a
@@ -232,18 +249,20 @@ def _decide_cut(
             if kept else -1
         )  # fmt: skip
     for side in (0, 1):
-        wheres = [locate(c, g[side]) for c, g in zip(contours, gs)]
-        targets = [own_target(c, w, side) for c, w in zip(contours, wheres)]
-        if all(t is None for t in targets):
+        wheres = {m: locate(contours[m], gs[m][side]) for m in live}
+        targets = {m: own_target(contours[m], w, side) for m, w in wheres.items()}
+        if all(t is None for t in targets.values()):
             continue
-        far = {w[0] for w, t in zip(wheres, targets) if t is None}
+        far = {wheres[m][0] for m, t in targets.items() if t is None}
         if len(far) == 1:
             target = far.pop()
         else:
-            target = targets[default] if targets[default] is not None else next(
-                t for t in targets if t is not None)  # fmt: skip
+            target = targets[tie] if targets[tie] is not None else next(
+                t for t in targets.values() if t is not None)  # fmt: skip
         plan.knot_snaps[crossing_key(ordinal, piece, side)] = target
-    ends = [snapped(plan, ordinal, piece, c, g) for c, g in zip(contours, gs)]
+    ends = [snapped(plan, ordinal, piece, c, g) if a.kind != "zero"
+            else (zero_where(c, a.probe),) * 2
+            for a, c, g in zip(group, contours, gs)]  # fmt: skip
     n = len(contours[default].elements)
     spans = [stretch_of(c, *e) for c, e in zip(contours, ends)]
     ref = spans[default][0]
@@ -253,6 +272,39 @@ def _decide_cut(
     a, A, B, b = ref + min(enter), ref + max(enter), ref + min(leave), ref + max(leave)
     shift = (a // n) * n
     plan.stretches[key] = (a - shift, A - shift, B - shift, b - shift)
+
+
+def _missed_dishes(actions: list[list[Action]]) -> list[int]:
+    """The pieces a dish cuts in some masters and leaves untouched in the
+    others (not even a failed cut): those take it at zero length."""
+    kinds = [{a.piece: a.kind for a in acts} for acts in actions]
+    pieces = sorted({i for k in kinds for i in k})
+    return [i for i in pieces
+            if all(k.get(i) in ("dish", None) for k in kinds)
+            and any(k.get(i) == "dish" for k in kinds) and any(i not in k for k in kinds)]  # fmt: skip
+
+
+def _zero_place(builds: list[Planned], actions: list[list[Action]], piece: int) -> tuple[int, int]:
+    """Where the masters a dish misses cut `piece` at zero length: at the end
+    of the last element any cutting master's crossing enters (its start if
+    it is the next element's and that element is a join or cap, whose
+    truncation is refitted), so that the planned stretch spans every master
+    and the uncut masters keep each element whole."""
+    cutting = [(b, a) for b, acts in zip(builds, actions) for a in acts
+               if a.piece == piece and a.kind == "dish"]  # fmt: skip
+    spans = []
+    for b, a in cutting:
+        c = b.contour_of(a)
+        spans.append(stretch_of(c, locate(c, a.probe.g_enter), locate(c, a.probe.g_leave)))
+    contour = cutting[0][0].contour_of(cutting[0][1])
+    n = len(contour.elements)
+    ref, half = spans[0][0], (n - 1) // 2
+    last = (ref + max(((E - ref + half) % n) - half for E, _ in spans)) % n
+    if contour.elements[last].kind in ("join", "cap") and contour.elements[(last + 1) % n].kind not in (
+        "join", "cap"
+    ):
+        return (last + 1) % n, 0
+    return last, 1
 
 
 def _describe(outlines: list) -> str:
@@ -281,15 +333,20 @@ def make_plan(
         items = [ch.items[index] for ch in masters]
         if _negative(first):
             actions = [b.probe(it) for b, it in zip(builds, items)]
+            missed = _missed_dishes(actions)
+            if missed:
+                for i in missed:
+                    plan.zero_dishes[(first.ordinal, i)] = _zero_place(builds, actions, i)
+                actions = [b.zeros(it, acts) for b, it, acts in zip(builds, items, actions)]
             # a cut that fails leaves its piece as it was, as does no cut
             done = [{a.piece: a for a in acts if a.kind != "fail"} for acts in actions]
-            shapes = [{i: (a.kind, getattr(a.probe, "crossed", None)) for i, a in d.items()}
-                      for d in done]  # fmt: skip
+            shapes = [{i: ("dish" if a.kind == "zero" else a.kind, getattr(a.probe, "crossed", None))
+                       for i, a in d.items()} for d in done]  # fmt: skip
             if any(sh != shapes[default] for sh in shapes):
                 raise PlanError(f"{name}: item {first.ordinal} cuts differently: "
                                 f"{[sorted(sh.items()) for sh in shapes]}")  # fmt: skip
             for i, a0 in done[default].items():
-                if a0.kind == "dish" or (a0.kind == "cut" and a0.probe.crossed is not None):
+                if a0.kind in ("dish", "zero") or (a0.kind == "cut" and a0.probe.crossed is not None):
                     group = [d[i] for d in done]
                     contours = [b.contour_of(a) for b, a in zip(builds, group)]
                     _decide_cut(plan, first.ordinal, group, contours, default)

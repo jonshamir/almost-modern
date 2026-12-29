@@ -16,7 +16,7 @@ original is recorded:
 Each measured deviation is applied alone to Knuth's design (the pixel
 constants at zero, every other deviation left out) and compared with Knuth's
 design, at the 21 anchors, at the corners of the box (wght 300/800 x wdth
-90/125 x opsz 5/24, slnt 0), at slnt -12 at the default, and at one witness
+80/135 x opsz 5/24, slnt 0), at slnt -12 at the default, and at one witness
 location where the y's bulb loses its cut. The whole shipped design is
 compared with Knuth's the same way. Outlines are built by the engine and
 rasterised on a window around what changed (`compare`).
@@ -284,9 +284,9 @@ WITNESS = Location(700, 100, 6, 0)  # the y loses its cut here (y-bulb.png)
 def locations() -> list[tuple[str, Location]]:
     """The 21 anchors, the 8 corners, slnt -12 at the default, the witness."""
     locs = list(ANCHORS.items())
-    for w in (300, 800):
-        for d in (90, 125):
-            for s in (5, 24):
+    for w in AXES["wght"]:
+        for d in AXES["wdth"]:
+            for s in AXES["opsz"]:
                 locs.append((f"wght {w} wdth {d} opsz {s}", Location(w, d, s, 0)))
     locs.append(("default, slnt -12", Location(DEFAULT.wght, DEFAULT.wdth, DEFAULT.opsz, -12)))
     locs.append(("y witness: wght 700 wdth 100 opsz 6", WITNESS))
@@ -559,6 +559,11 @@ def watch_list() -> list[Watch]:
     return out
 
 
+def _box_text() -> str:
+    """The box's corners in words: wght 300/800 × wdth 80/135 × opsz 5/24."""
+    return " × ".join(f"{t} {lo:g}/{hi:g}" for t, (lo, hi) in AXES.items() if t != "slnt")
+
+
 def _where(loc: Location) -> str:
     return f"wght {loc.wght:g} wdth {loc.wdth:g} opsz {loc.opsz:g} slnt {loc.slnt:g}"
 
@@ -567,8 +572,8 @@ def _watch_section() -> list[str]:
     out = [
         "## Watch list (not deviations)",
         "",
-        "Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth "
-        "90/125 × opsz 5/24 × slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth "
+        f"Numeric parameters whose sign at some corner of the box ({_box_text()} × "
+        "slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth "
         "100/115 × opsz 5/17.28 × slnt 0/cmsl's) is none of their signs at the 21 "
         "anchors, from Knuth's extrapolated values (the floors left out). `o#` is "
         "floored; the others are listed with what they probably do, not fixed. "
@@ -662,7 +667,7 @@ def _panel(args: tuple[str, str, Location, int, bool]) -> tuple | str:
 # a deviation's figure opens with these glyphs at this location (then the
 # rest, each where it changes most)
 FOCUS: dict[str, tuple[str, tuple[int, ...]]] = {
-    OVERSHOOT_FLOOR: ("wght 800 wdth 125 opsz 24", (0o14, ord("d"), ord("u"))),  # fi, d, u
+    OVERSHOOT_FLOOR: (f"wght 800 wdth {AXES['wdth'][1]:g} opsz 24", (0o14, ord("d"), ord("u"))),  # fi, d, u
 }
 
 
@@ -814,8 +819,8 @@ def markdown(m: Measurement, figures: dict[str, Path | None]) -> str:
         "Each measured deviation is applied alone to Knuth's design (pixel constants at "
         "zero, every other deviation left out: `chars_at(loc, omit=...)`) and compared "
         "with Knuth's design; the last section compares the whole shipped design. "
-        "Locations: the 21 anchors, the box's corners (wght 300/800 × wdth 90/125 × "
-        "opsz 5/24, slnt 0), slnt −12 at the default, and one witness, wght 700 wdth "
+        f"Locations: the 21 anchors, the box's corners ({_box_text()}, slnt 0), "
+        "slnt −12 at the default, and one witness, wght 700 wdth "
         "100 opsz 6, where Knuth's y loses its cut. Outlines come from the engine "
         "(build_outline) and are rasterised (up to 8 px per unit) on a window 40 units "
         "around the paint items that differ. *Added* and *removed* are ink areas in "

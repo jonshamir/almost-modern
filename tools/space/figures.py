@@ -48,6 +48,7 @@ COMMAND = "python -m tools.space.figures"
 STAND_IN = "two-master test font"
 
 INK, MUTED, GRID, FAIL = "#0b0b0b", "#898781", "#e1e0d9", "#d03b3b"
+ACCEPTED = "#d99a1e"  # a point Jon accepted past INTERP_UNITS (measure.ACCEPTED_INTERIOR)
 # one hue, light to dark: the error in font units (UPM 2000)
 BOUNDS = [0, 2, 6, 10, 20, 40, 80, 160, 1e9]
 BLUES = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#104281", "#0d366b"]
@@ -102,10 +103,25 @@ def _value(worst: float) -> str:
     return f"{worst:.1f}" if worst < 10 else f"{worst:.0f}"
 
 
+def ring(r: PointResult) -> str | None:
+    """The error map's ring for a point: "fail" where it fails (a failure, or
+    over INTERP_UNITS and not accepted), "accepted" where it is over but Jon
+    accepted it (measure.ACCEPTED_INTERIOR), else None."""
+    if r.failures:
+        return "fail"
+    if r.worst <= INTERP_UNITS:
+        return None
+    return "accepted" if getattr(r, "accepted", []) else "fail"
+
+
+RING = {"fail": FAIL, "accepted": ACCEPTED, None: "white"}
+
+
 def error_map(placement, path: Path, note: str = "") -> None:
     """wght x opsz panels, one per (wdth, slnt) plane of panel_keys: each
-    measured point coloured by its worst error, a red ring where it fails,
-    masters marked with a square."""
+    measured point coloured by its worst error, a red ring where it fails, an
+    amber one where Jon accepted it past INTERP_UNITS, masters marked with a
+    square."""
     keys = panel_keys(placement)
     wdths = sorted({w for w, _ in keys})
     slnts = sorted({s for _, s in keys}, reverse=True)
@@ -133,10 +149,9 @@ def error_map(placement, path: Path, note: str = "") -> None:
             for r in placement.results:
                 if _plane(r.loc) != (w, s):
                     continue
-                failed = bool(r.failures) or not r.worst <= INTERP_UNITS
                 ax.scatter(
                     r.loc.wght, r.loc.opsz, s=110, color=cmap(norm(min(r.worst, BOUNDS[-2]))),
-                    edgecolors=FAIL if failed else "white", linewidths=1.8, zorder=3,
+                    edgecolors=RING[ring(r)], linewidths=1.8, zorder=3,
                 )
                 ax.annotate(
                     _value(r.worst), (r.loc.wght, r.loc.opsz), xytext=(0, -15),
@@ -158,8 +173,10 @@ def error_map(placement, path: Path, note: str = "") -> None:
             Line2D([], [], ls="", marker="s", ms=10, mfc="none", mec=INK, label="master"),
             Line2D([], [], ls="", marker="o", ms=8, mfc="white", mec=FAIL, mew=1.8,
                    label=f"fails (over {INTERP_UNITS:g} units, or a check at an anchor)"),
+            Line2D([], [], ls="", marker="o", ms=8, mfc="white", mec=ACCEPTED, mew=1.8,
+                   label=f"over {INTERP_UNITS:g} units, accepted by Jon"),
         ],
-        loc="outside lower center", ncols=2, fontsize=8, frameon=False,
+        loc="outside lower center", ncols=3, fontsize=8, frameon=False,
     )
     fig.savefig(path, dpi=110, facecolor="white")
     plt.close(fig)
@@ -218,10 +235,10 @@ def master_figure(placement, path: Path, note: str = "") -> None:
 
 def grid_rows() -> list[list[Location]]:
     """The specimen grid: a row per wght, a column per opsz (wdth 100, slnt 0),
-    then a row at wdth 125 and one at slnt -12 (wght 400)."""
+    then a row at wdth max and one at slnt min (wght 400)."""
     rows = [[Location(w, 100, o, 0) for o in GRID_OPSZ] for w in GRID_WGHT]
-    rows.append([Location(400, 125, o, 0) for o in GRID_OPSZ])
-    rows.append([Location(400, 100, o, -12) for o in GRID_OPSZ])
+    rows.append([Location(400, AXES["wdth"][1], o, 0) for o in GRID_OPSZ])
+    rows.append([Location(400, 100, o, AXES["slnt"][0]) for o in GRID_OPSZ])
     return rows
 
 

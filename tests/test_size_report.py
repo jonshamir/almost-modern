@@ -18,6 +18,7 @@ from tools.space.figures import (
     master_figure,
     master_rows,
     panel_keys,
+    ring,
     specimen_grid,
     stand_in_points,
 )
@@ -143,7 +144,7 @@ def test_load_placement_rejects_what_is_neither(tmp_path):
 def test_panels_cover_the_axis_ends_and_the_masters_planes():
     p = fake_placement()
     keys = panel_keys(p)
-    for end in [(90, 0), (125, 0), (90, -12.0), (125, -12.0), (100, 0)]:
+    for end in [(80, 0), (135, 0), (80, -12.0), (135, -12.0), (100, 0)]:
         assert end in keys
     assert len(keys) == 5
 
@@ -154,6 +155,16 @@ def test_error_map_and_master_figure_write_pngs(tmp_path):
     master_figure(p, tmp_path / "m.png", "two-master test font")
     for name in ["e.png", "m.png"]:
         assert (tmp_path / name).read_bytes()[:4] == PNG
+
+
+def test_ring_marks_failures_and_jons_accepted_points_apart():
+    loc = Location(800, 80, 5, -6)
+    note = "g: 99.77 units, accepted to 100 (ACCEPTED_INTERIOR)"
+    assert ring(PointResult(loc, None, 99.77, "g", [], {}, [note])) == "accepted"
+    assert ring(PointResult(loc, None, 99.77, "g", ["g: 99.77 units from direct generation > 80"])) == "fail"
+    assert ring(PointResult(loc, None, 99.77, "g", [])) == "fail"  # over 80 and not accepted
+    assert ring(PointResult(loc, None, 12.0, "g", [])) is None
+    assert ring(PointResult(loc, "cmr10", 0.0, "g", ["g: off by 1 unit"])) == "fail"
 
 
 def test_stand_in_points_are_distinct_and_hold_the_anchors():
@@ -170,7 +181,7 @@ def test_grid_rows():
     assert [r[0].wght for r in rows[:5]] == [300, 400, 550, 700, 800]
     assert all([c.opsz for c in r] == [5, 10, 24] for r in rows)
     assert all((c.wdth, c.slnt) == (100, 0) for r in rows[:5] for c in r)
-    assert all(c.wdth == 125 for c in rows[5])
+    assert all(c.wdth == 135 for c in rows[5])  # wdth max
     assert all(c.slnt == -12 for c in rows[6])
 
 

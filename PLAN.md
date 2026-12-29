@@ -34,7 +34,7 @@ updated 2026-12-25.
 | Evidence | Every figure and table a note relies on comes from a committed script and lives under `notes/evidence/` (2026-12-25) |
 | Pixel constants | **Zero**: every MetaPost-pixel constant the audit marks "scale" is removed, and its "drop" floors and ceilings go (2026-12-25; `notes/phase2-pixel-constants.md`) |
 | Companion files | Three files for 1.0 (roman, sans, mono). Serif-axis spike done (2026-12-26): a serif axis is feasible after 1.0 only with a "roman-construction sans", not cmss10 itself (`notes/phase2-shared-designspace.md`) |
-| Axis ranges | wght 300–800, wdth 90–125, opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly, except that the hairlines that trip Knuth's "bad pos" check at wght 300, `hair#` and `cap_hair#`, are held at least 4 units (at 2000 UPM) wider than the `tiny` pen (Jon, 2026-12-26; narrowed from four parameters to these two in Task 6b, since `vair#` and `thin_join#` are at or below `tiny#` at Knuth's own anchors; the floor changes no anchor). A registered departure: `notes/deviations.md`, `hairline-floor`. Watch point: wght 300 × opsz 24 hairlines |
+| Axis ranges | wght 300–800, wdth 80–135 (widened from 90–125 by Jon, 2026-12-29, after the extrapolation specimens: both ends sound at wght 400 and 700), opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly, except that the hairlines that trip Knuth's "bad pos" check at wght 300, `hair#` and `cap_hair#`, are held at least 4 units (at 2000 UPM) wider than the `tiny` pen (Jon, 2026-12-26; narrowed from four parameters to these two in Task 6b, since `vair#` and `thin_join#` are at or below `tiny#` at Knuth's own anchors; the floor changes no anchor). A registered departure: `notes/deviations.md`, `hairline-floor`. Watch point: wght 300 × opsz 24 hairlines |
 | Departures from Knuth's shapes | Every deliberate change to what Knuth's programs draw is in one register, `tools/space/deviations.py`, measured and listed in `notes/deviations.md` for review at the end: pixel constants at zero, the hairline floor, and the `bulb` cut fix and nick fill (Jon, 2026-12-26). The anchors are exact against METAFONT running this shipped design; the a/7 switch rules and `alm_*` hooks are not departures |
 | Degenerate elements | The engine never deletes an element: a piece that shrinks to nothing stays as a zero-length element, so structure doesn't change with parameters. The structure plan still drops elements zero-length in every master (2026-12-26) |
 
@@ -399,8 +399,10 @@ WOFF2 size budget you set here.
 - [ ] Features: `onum` (old-style digits), `smcp`/`c2sc` (cmcsc10 parameters),
       stylistic sets for `variant_g` and square dots.
 - [ ] Per-glyph (sparse) masters: give each glyph only the masters it needs
-      (Jon, 2026-12-29). The 73-master roman is 7.2 KB WOFF2 per glyph, 2.9×
-      the 2.5 KB budget; accepted until then. Every anchor stays exact.
+      (Jon, 2026-12-29). The 73-master roman is 7.6 KB WOFF2 per glyph, 3.1×
+      the 2.5 KB budget; accepted until then. Every anchor stays exact, and
+      the four interior points in `measure.ACCEPTED_INTERIOR` should come
+      back under 80 units.
 - [ ] `STAT`, named instances for every Knuth font, vertical metrics, naming.
 
 **Done when** FontBakery's universal profile passes and LuaLaTeX side-by-sides

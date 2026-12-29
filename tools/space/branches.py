@@ -30,9 +30,10 @@ needs records for the overlaps of the a's and the 7's boxes too
 
     python -m tools.space.branches [--no-scan | --scan-all]
 
-maps Knuth's side on the grid over AXES (wght step 25, wdth step 7.5 and
-the ends, opsz at Knuth's sizes, 24 and the midpoints; slant on a subset at
-both ends, where it is checked to change neither side, then slnt 0 only),
+maps Knuth's side on the grid over AXES (wght step 25; wdth GRID_WDTH, about
+7.5 apart in 90-125 and 5 apart out to the ends; opsz at Knuth's sizes, 24 and
+the midpoints; slant on a subset at both ends, where it is checked to change
+neither side, then slnt 0 only),
 fits the boxes, writes rules.json and writes the evidence
 (notes/evidence/phase2/branches.md and branches.png). A location that fails
 to generate is recorded there and counts for neither side. It also scans
@@ -72,7 +73,11 @@ COMMAND = "python -m tools.space.branches"
 KNUTH_SIZES = (5, 6, 7, 8, 9, 10, 12, 17.28)
 GRID_OPSZ = (*KNUTH_SIZES, 24)  # with their midpoints
 GRID_WGHT = tuple(range(300, 801, 25))
-GRID_WDTH = (90, 97.5, 100, 107.5, 115, 122.5, 125)
+# 90-125 as mapped before wdth was widened to 80-135 (Jon, 2026-12-29), so the
+# old boxes compare point for point, then 5 apart out to the new ends
+GRID_WDTH = (80, 85, 90, 97.5, 100, 107.5, 115, 122.5, 125, 130, 135)
+# the slant check's subset: wdth at the ends, cmr's and cmbx's
+SUBSET_WDTH = (AXES["wdth"][0], 100, 115, AXES["wdth"][1])
 # Knuth's own range: the structure scan's default grid
 KNUTH_BOX = {"wght": (400, 700), "wdth": (100, 115), "opsz": (5, 17.28)}
 BOX_AXES = ("wght", "wdth", "opsz")  # a box spans the whole slnt axis
@@ -172,8 +177,8 @@ def _opsz_values() -> list[float]:
 
 
 def grid(slnt: float = 0.0) -> list[Location]:
-    """Over AXES: wght step 25, wdth step 7.5 (and the ends), opsz at Knuth's
-    sizes, 24 and the midpoints."""
+    """Over AXES: wght step 25, wdth GRID_WDTH, opsz at Knuth's sizes, 24 and
+    the midpoints."""
     return [
         Location(w, d, s, slnt) for w, d, s in product(GRID_WGHT, GRID_WDTH, _opsz_values())
     ]
@@ -542,7 +547,8 @@ def _report(
         f"figure, counted for neither side): {len(failures)}.",
         *(f"- {_grouped([loc])}: {err}" for loc, err in sorted(failures.items(), key=lambda x: str(x[0]))),
         "",
-        f"Slant: on the subset (wght 300/400/550/700/800 x wdth 90/100/115/125 x opsz 5/7/10/17.28/24) "
+        f"Slant: on the subset (wght 300/400/550/700/800 x wdth {'/'.join(f'{d:g}' for d in SUBSET_WDTH)} "
+        "x opsz 5/7/10/17.28/24) "
         f"at slnt 0 and slnt {AXES['slnt'][0]:.2f}, {slant[0]} of {slant[1]} "
         "(glyph, location) pairs keep their side when slanted. "
         + ("Slant enters neither test, so the grid is mapped at slnt 0 and the boxes span the slnt axis."
@@ -641,7 +647,7 @@ def main(argv: list[str] | None = None) -> int:
     subset = [
         Location(w, d, s, 0)
         for w in (300, 400, 550, 700, 800)
-        for d in (90, 100, 115, 125)
+        for d in SUBSET_WDTH
         for s in (5, 7, 10, 17.28, 24)
     ]
     subset_sl = [Location(loc.wght, loc.wdth, loc.opsz, slanted) for loc in subset]

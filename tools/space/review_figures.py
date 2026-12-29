@@ -667,8 +667,10 @@ def overshoot_weights() -> Path:
     )
 
 
-APEX_CORR_LOC = Location(300, 90, 5, 0)  # apex_corr# least in the box
-WIDTH_ADJ_LOC = Location(300, 125, 5, 0)  # width_adj# least in the box
+# least in the box as reviewed (wdth 90-125; 80-135 since Jon, 2026-12-29):
+# the figures stay those Jon saw
+APEX_CORR_LOC = Location(300, 90, 5, 0)  # apex_corr# least
+WIDTH_ADJ_LOC = Location(300, 125, 5, 0)  # width_adj# least
 
 
 def apex_weights() -> Path:

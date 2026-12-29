@@ -49,6 +49,7 @@ from tools.geom.dish import (
     near_tip,
     probe_dish,
     tip_gap,
+    zero_dish,
 )
 from tools.geom.negative import (
     CutError,
@@ -230,9 +231,12 @@ class Action:
     """What a negative does to one earlier piece: a hole, a cut along a dish
     or a cutter (with its probe), or a failure (its reason)."""
 
-    kind: str  # "hole" | "dish" | "cut" | "fail"
+    kind: str  # "hole" | "dish" | "cut" | "zero" | "fail"
     piece: int  # piece index
-    probe: Any = None  # DishProbe | CutProbe | the failure's reason
+    # DishProbe | CutProbe | the failure's reason | for "zero" (a dish that
+    # misses the piece here, cut at zero length: GlyphPlan.zero_dishes),
+    # (element, 1 at its end or 0 at its start)
+    probe: Any = None
 
 
 @dataclass
@@ -284,6 +288,13 @@ def snapped(
             where = snap_to(contour, where, target, SNAP_WINDOW) or where
         ends.append(where)
     return ends[0], ends[1]
+
+
+def zero_where(contour: Contour, place: tuple[int, int]) -> tuple[int, float]:
+    """(element, u) of a zero-length dish cut's place: (element, 1) its end,
+    (element, 0) its start."""
+    e, end = place
+    return e, float(len(contour.elements[e].segs)) if end else 0.0
 
 
 def own_target(contour: Contour, where: tuple[int, float], side: int) -> int | None:
@@ -393,11 +404,25 @@ class Planned:
                 actions.append(Action("cut", i, probe_cut(p, segs, self.cfg.n_cut)))
             except CutError as e:
                 actions.append(Action("fail", i, str(e)))
-        return actions
+        return self.zeros(item, actions)
+
+    def zeros(self, item: Item, actions: list[Action]) -> list[Action]:
+        """`actions` and the zero-length dish cuts the plan gives this item on
+        pieces it does not touch here (GlyphPlan.zero_dishes)."""
+        touched = {a.piece for a in actions}
+        out = list(actions)
+        for (ordinal, piece), place in self.plan.zero_dishes.items():
+            if ordinal != item.ordinal or piece in touched:
+                continue
+            if len(self.pieces[piece].contours) != 1:
+                out.append(Action("fail", piece, "a zero-length dish over a piece with holes"))
+            else:
+                out.append(Action("zero", piece, place))
+        return out
 
     def contour_of(self, action: Action) -> Contour:
         p = self.pieces[action.piece]
-        if action.kind == "dish":
+        if action.kind in ("dish", "zero"):
             return p.contours[0]
         return p.contours[action.probe.crossed]
 
@@ -409,6 +434,11 @@ class Planned:
                 self.unresolved.append((item.ordinal, p.ordinal, action.probe))
             elif action.kind == "hole":
                 add_hole(p, segs)
+            elif action.kind == "zero":
+                contour = p.contours[0]
+                stretch = self.plan.stretches.get((item.ordinal, action.piece))
+                p.contours = [zero_dish(contour, zero_where(contour, action.probe),
+                                        self.cfg.n_dish, stretch)]  # fmt: skip
             elif action.kind == "cut" and action.probe.crossed is None:
                 p.contours = apply_cut(p, action.probe, segs, self.cfg.n_cut, (0, 0.0), (0, 0.0), None, [])
             else:

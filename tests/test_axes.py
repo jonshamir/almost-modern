@@ -22,7 +22,7 @@ def test_anchor_params_are_knuths(font):
 
 def test_axes_and_anchors():
     assert SLNT_SL == pytest.approx(-9.462322208025617)
-    assert AXES == {"wght": (300, 800), "wdth": (90, 125), "opsz": (5, 24), "slnt": (-12.0, 0)}
+    assert AXES == {"wght": (300, 800), "wdth": (80, 135), "opsz": (5, 24), "slnt": (-12.0, 0)}  # Jon, 2026-12-29
     assert DEFAULT == Location(400, 100, 10, 0) == ANCHORS["cmr10"]
     assert len(ANCHORS) == 21
 
@@ -131,7 +131,7 @@ from tools.space.axes import (  # noqa: E402
 )
 
 NO_O_FLOOR = frozenset({OVERSHOOT_FLOOR})
-HEAVY_BIG = Location(800, 125, 24, 0)  # Task 7: o# < 0 here, the d loses its erase
+HEAVY_BIG = Location(800, AXES["wdth"][1], 24, 0)  # the heavy, large corner: o# < 0 (Task 7)
 
 
 @pytest.mark.parametrize("font", list(ANCHORS))
@@ -150,7 +150,7 @@ def test_overshoot_floor_holds_o_at_one_unit_and_nothing_else():
 
 
 def test_overshoot_floor_is_continuous():
-    for d, s in ((90, 24), (125, 24), (100, 20)):
+    for d, s in ((AXES["wdth"][0], 24), (AXES["wdth"][1], 24), (100, 20)):  # the wdth ends
         prev = None
         for w in range(700, 801, 5):
             loc = Location(w, d, s, 0)

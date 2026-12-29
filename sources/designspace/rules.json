@@ -6,43 +6,43 @@
     "boxes": [
       {
         "lo": {
-          "wght": 512.5,
-          "wdth": 90,
+          "wght": 487.5,
+          "wdth": 80,
           "opsz": 5,
           "slnt": -12.0
         },
         "hi": {
           "wght": 800,
-          "wdth": 111.25,
-          "opsz": 11.5,
-          "slnt": 0
-        }
-      },
-      {
-        "lo": {
-          "wght": 637.5,
-          "wdth": 90,
-          "opsz": 5,
-          "slnt": -12.0
-        },
-        "hi": {
-          "wght": 800,
-          "wdth": 125,
+          "wdth": 103.75,
           "opsz": 13.32,
           "slnt": 0
         }
       },
       {
         "lo": {
-          "wght": 662.5,
-          "wdth": 90,
+          "wght": 612.5,
+          "wdth": 80,
           "opsz": 5,
           "slnt": -12.0
         },
         "hi": {
           "wght": 800,
-          "wdth": 111.25,
+          "wdth": 118.75,
           "opsz": 24,
+          "slnt": 0
+        }
+      },
+      {
+        "lo": {
+          "wght": 687.5,
+          "wdth": 80,
+          "opsz": 5,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800,
+          "wdth": 135,
+          "opsz": 11.5,
           "slnt": 0
         }
       }
@@ -55,42 +55,42 @@
       {
         "lo": {
           "wght": 300,
-          "wdth": 111.25,
-          "opsz": 5,
-          "slnt": -12.0
-        },
-        "hi": {
-          "wght": 800,
-          "wdth": 125,
-          "opsz": 7.75,
-          "slnt": 0
-        }
-      },
-      {
-        "lo": {
-          "wght": 412.5,
           "wdth": 118.75,
           "opsz": 5,
           "slnt": -12.0
         },
         "hi": {
           "wght": 800,
-          "wdth": 125,
-          "opsz": 11.5,
+          "wdth": 135,
+          "opsz": 9.75,
           "slnt": 0
         }
       },
       {
         "lo": {
-          "wght": 487.5,
-          "wdth": 93.75,
+          "wght": 300,
+          "wdth": 127.5,
           "opsz": 5,
           "slnt": -12.0
         },
         "hi": {
           "wght": 800,
-          "wdth": 125,
-          "opsz": 6.25,
+          "wdth": 135,
+          "opsz": 24,
+          "slnt": 0
+        }
+      },
+      {
+        "lo": {
+          "wght": 412.5,
+          "wdth": 103.75,
+          "opsz": 5,
+          "slnt": -12.0
+        },
+        "hi": {
+          "wght": 800,
+          "wdth": 135,
+          "opsz": 7.25,
           "slnt": 0
         }
       }

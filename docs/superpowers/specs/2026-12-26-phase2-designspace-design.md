@@ -189,7 +189,7 @@ and written back in points at the location's design size.
 | axis | range (Jon, 2026-12-26) | anchors | parameters |
 |---|---|---|---|
 | `wght` | 300–800 | 400 = R(s), 700 = B(s) | linear between R(s) and B(s) |
-| `wdth` | 90–125 | 100 = as is, 115 = cmbx width | the four width parameters multiplied by ratio^t, t from 0 to 1, with ratio = cmbx10/cmb10 for each (u: 23/20 = 1.15) |
+| `wdth` | 80–135 (Jon, 2026-12-29; was 90–125) | 100 = as is, 115 = cmbx width | the four width parameters multiplied by ratio^t, t from 0 to 1, with ratio = cmbx10/cmb10 for each (u: 23/20 = 1.15) |
 | `opsz` | 5–24 | Knuth's sizes | the whole set, piecewise linear |
 | `slnt` | −12°–0 | 0 = upright, −9.46° = slant 1/6 | `slant = tan(−slnt)` |
 
@@ -333,7 +333,9 @@ Figures go to Jon as soon as they exist.
 
 - Jon: anchors exact at all 21 Knuth fonts, and they win over the budget.
 - Jon: the in-between tolerance is 20 units at UPM 2000. **Changed 2026-12-28 to 80 units** (4% of the em), after seeing the error figures (notes/evidence/phase2/decisions/tolerance-*.png); the anchors stay exact.
-- Jon, 2026-12-29: the masters are DEFAULT, the {min, default, max} grid (54) and every anchor off it (73 in all; `place.py --fixed`). One interior point is accepted past 80 units: g at wght 800 wdth 90 opsz 5 slnt −6 (96.47 units), capped at 97 in `measure.ACCEPTED_INTERIOR`. The size (7.2 KB WOFF2 per glyph, 2.9× the budget) is accepted until per-glyph masters (PLAN.md Phase 3).
+- Jon, 2026-12-29: the masters are DEFAULT, the {min, default, max} grid (54) and every anchor off it (73 in all; `place.py --fixed`), placed on the wdth 80–135 box. Every anchor is exact. The size (7635 B WOFF2 per glyph, 3.1× the budget) is accepted until per-glyph masters (PLAN.md Phase 3). Four interior points are accepted past 80 units, each capped at its measured distance rounded up to the next whole unit, in `measure.ACCEPTED_INTERIOR`: percent at 550/80/5/−12 (81.51, capped at 82), percent at 550/80/5/0 (82.01, capped at 83), g at 800/80/5/−6 (99.77, capped at 100), and two at the Sobol point 722.45/92.21/5.81/−3.33 (93.69, capped at 94); with them, 133 of 133 test points pass (`place.py --from-committed --strict`). (The 90–125 placement's one accepted point, g at 800/90/5/−6 at 96.47 units, stopped being a test point with the widening and was removed.)
+- Jon, 2026-12-29: where a dish erase cuts a piece in some masters and misses it in others (fl and ffl, heavy and narrow), the structure plan cuts it at zero length in the masters it misses (`GlyphPlan.zero_dishes`); never delete, not a deviation.
+- Jon, 2026-12-29: `wdth` widened from 90–125 to 80–135; wght, opsz and slnt unchanged. Both new ends looked sound at wght 400 and 700 in the extrapolation specimens (notes/evidence/phase2/extrapolation/width.png).
 - Mine: `a` and `7` switch by design rules that put every anchor on
   Knuth's side; between anchors they are compared with the forced branch.
 - Mine: `ligs` fixed at 2; romsub glyphs go to Phase 3.
