@@ -508,11 +508,27 @@ def variation_model(doc):
 
 def master_model(doc) -> Model:
     """The variation model varLib builds from the designspace `doc` (its
-    sources' fonts loaded or not): (the master index at each position of
-    the model's order, per position the weights of the earlier positions'
-    deltas at its location)."""
+    sources' fonts loaded or not), in the font's arithmetic: (the master
+    index at each position of the model's order, per position the weights
+    of the earlier positions' deltas at its location, as the font computes
+    them: master_scalars). Quantizing, the outline deltas and the advance
+    deltas all use these, so that the font at each master is exactly that
+    master's coordinates; the model's own weights (VariationModel's
+    deltaWeights, from unrounded locations) differ from them by up to a
+    few ten-thousandths, which moved cmbxsl10's 5 by 0.006 units and opened
+    a pinhole at a cusp that the repaired coordinates had kept shut.
+    ValueError if a later position's region reaches an earlier master, or a
+    master's own region does not weigh 1 there (neither happens in varLib's
+    model)."""
     model = variation_model(doc)
-    return list(model.reverseMapping), [dict(w) for w in model.deltaWeights]
+    scalars = master_scalars(doc)
+    order = list(model.reverseMapping)
+    weights = []
+    for k, i in enumerate(order):
+        if any(j > k for j in scalars[i]) or scalars[i].get(k) != 1.0:
+            raise ValueError(f"master {i}: the regions at its location are not the model's: {scalars[i]}")
+        weights.append({j: s for j, s in scalars[i].items() if j != k})
+    return order, weights
 
 
 # --- advances ---------------------------------------------------------------
@@ -529,7 +545,7 @@ def master_model(doc) -> Model:
 # hundredth of a unit or so (cmbx12's R: 1677.507 in the model, 1677.497 in
 # the font, which rounds to 1677 and not 1678).
 #
-# In the font's arithmetic (master_scalars) there is always exactly one
+# In the font's arithmetic (master_model) there is always exactly one
 # whole delta whose sum rounds to the width (advance_deltas). In the
 # opsz chain of anchors (cmr5 to cmr10) every base comes from other anchors
 # only, so no other master's advance could be moved to help instead.
@@ -565,18 +581,15 @@ def master_scalars(doc) -> Scalars:
     return out
 
 
-def advance_deltas(widths: list[int], model, scalars: Scalars) -> list[int]:
-    """One glyph's advance deltas, by position of `model` (variation_model),
-    from its whole `widths` by master: in the model's order, each the one
-    whole number whose sum with the earlier deltas, weighed by the font's
-    scalars at the master (`scalars`, master_scalars), rounds (otRound, as
-    the font's advance) to the master's width. ValueError if a later
-    position's region reaches an earlier master (none does in varLib's
-    model)."""
-    d = [0] * len(model.supports)
-    for k, i in enumerate(model.reverseMapping):
-        if any(j > k for j in scalars[i]) or scalars[i].get(k) != 1.0:
-            raise ValueError(f"master {i}: the regions at its location are not the model's: {scalars[i]}")
-        base = sum(s * d[j] for j, s in scalars[i].items() if j != k)
+def advance_deltas(widths: list[int], model: Model) -> list[int]:
+    """One glyph's advance deltas, by position of `model` (master_model:
+    the font's arithmetic), from its whole `widths` by master: in the
+    model's order, each the one whole number whose sum with the earlier
+    deltas, weighed, rounds (otRound, as the font's advance) to the
+    master's width."""
+    order, weights = model
+    d = [0] * len(order)
+    for k, i in enumerate(order):
+        base = sum(w * d[j] for j, w in weights[k].items())
         d[k] = math.ceil(widths[i] - 0.5 - base)
     return d

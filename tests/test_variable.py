@@ -389,8 +389,9 @@ def test_an_interior_master_is_exact(tmp_path):
     """A master inside the others' regions (wght 550, opsz 12, between
     masters at wght 700 and opsz 17.28) gets fractions of their deltas
     there: its coordinates are those fractions plus whole deltas, so that
-    the font at its location is exactly them (to F2Dot14's arithmetic), not
-    up to half a unit off (rounded deltas)."""
+    the font at its location is exactly them, in the font's own arithmetic
+    (F2Dot14 locations and regions: master_model), not up to half a unit
+    off (rounded deltas) or a thousandth (the model's unrounded weights)."""
     locs = [
         Location(400, 100, 10, 0),
         Location(700, 100, 10, 0),
@@ -399,7 +400,7 @@ def test_an_interior_master_is_exact(tmp_path):
     ]
     ttf, ds = _squares_font(tmp_path, locs, [(101, 99), (147, 133), (111, 121), (131, 117)])
     dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
-    assert max(dev.values(), default=0.0) < 0.01, dev
+    assert max(dev.values(), default=0.0) < 1e-9, dev
 
 
 def test_compile_and_deviations_require_the_paint_or_no_paint(tmp_path):
@@ -524,7 +525,7 @@ def test_an_interior_master_on_a_half_is_exact(tmp_path):
     coords, _ = _instance_glyph(ttf, HALF_LOCS[3])
     assert sorted({x for x, _ in coords}) == [10, 103.5]
     dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
-    assert max(dev.values(), default=0.0) < 0.01, dev
+    assert max(dev.values(), default=0.0) < 1e-9, dev
 
 
 def test_an_interior_master_advance_is_exact_on_a_half(tmp_path):
@@ -536,7 +537,7 @@ def test_an_interior_master_advance_is_exact_on_a_half(tmp_path):
     ttf, ds, doc = _half_font(tmp_path, [100, 110, 100, 105], [200, 201, 200, 200], [0, 3])
     assert [_instance_glyph(ttf, loc)[1] for loc in HALF_LOCS] == [200, 201, 200, 200]
     dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
-    assert max(dev.values(), default=0.0) < 0.01, dev
+    assert max(dev.values(), default=0.0) < 1e-9, dev
 
 
 def test_hvar_is_the_phantom_points(tmp_path):
