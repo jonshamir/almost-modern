@@ -64,10 +64,22 @@ jobs:
             build/phase1
           retention-days: 30
 
+  # The designspace jobs take about 8 h and 12 runner-hours a run, so they run
+  # only on main, on pull requests into main and by hand, not on phase-2
+  # pushes; a newer run of a ref cancels the older. Each job has its own
+  # concurrency group: with one group they would cancel each other.
+
   # Two builds on two runners, each with its own cache, so that neither reads
   # what the other computed. A cold build is mostly planning and takes hours on
   # 4 cores.
   designspace-build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    concurrency:
+      group: designspace-build-${{ matrix.copy }}-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:
@@ -119,6 +131,11 @@ jobs:
           mkdir -p build/place
           python -m tools.space.place --build-only --workers 4 | tee build/place/build-${{ matrix.copy }}.txt
 
+      # half-written files of a run that was stopped
+      - name: Drop temporary files from the cache
+        if: always()
+        run: if [ -d build/cache ]; then find build/cache -name '*.tmp*' -prune -exec rm -rf {} +; fi
+
       - uses: actions/cache/save@v6
         if: always()
         with:
@@ -140,10 +157,18 @@ jobs:
         with:
           name: build-cache
           path: build/cache.tar.gz
-          retention-days: 1
+          retention-days: 7
 
+  # check_builds needs only the standard library: no pip install here
   designspace-identical:
     needs: designspace-build
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    concurrency:
+      group: designspace-identical-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -162,8 +187,18 @@ jobs:
   # measures every point; no comparison is cached from an earlier run.
   designspace:
     needs: designspace-build
-    # also when only the second build failed
-    if: ${{ !cancelled() }}
+    # also when only the second build failed, not when the builds were
+    # cancelled or skipped
+    if: >-
+      !cancelled() &&
+      needs.designspace-build.result != 'cancelled' &&
+      needs.designspace-build.result != 'skipped' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    concurrency:
+      group: designspace-measure-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
