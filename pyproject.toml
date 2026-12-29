@@ -19,6 +19,11 @@ dependencies = [
 dev = ["pytest>=8"]
 evidence = ["matplotlib>=3.8", "uharfbuzz>=0.40"]
 
+# Only tools/ is code: without this, `pip install -e .` stops at the other
+# top-level directories ("Multiple top-level packages discovered").
+[tool.setuptools.packages.find]
+include = ["tools*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
