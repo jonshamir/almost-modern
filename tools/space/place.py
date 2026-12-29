@@ -166,8 +166,11 @@ def sobol_points(seed: int = SEED, n: int = SAMPLES) -> list[Location]:
     """`n` points of a scrambled Sobol sequence (d=4, `seed`) scaled into
     AXES, each coordinate rounded to SAMPLE_DIGITS decimals."""
     with warnings.catch_warnings():
-        # `seed=` is the brief's interface and fixes the points (`rng=` draws
-        # others); a deprecation warning would not change them
+        # `seed=` fixes the points and is deprecated (scipy 1.18). It can't
+        # become `rng=`: seed=2026 scrambles with RandomState(2026) (MT19937),
+        # while rng= goes through np.random.default_rng (PCG64, other points;
+        # a RandomState is refused there). scipy is pinned (variable.PINNED),
+        # so the warning is silenced, not fixed
         warnings.simplefilter("ignore", DeprecationWarning)
         sample = qmc.Sobol(d=4, seed=seed).random(n)
     lo = [AXES[t][0] for t in TAGS]

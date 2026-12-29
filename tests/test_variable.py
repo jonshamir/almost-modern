@@ -566,6 +566,8 @@ def test_build_packages_are_pinned():
     from tools.build.variable import PINNED, ROOT, check_pinned, installed_versions
 
     assert installed_versions() == PINNED
+    # the bytes also follow the engine's arithmetic and quantize's ndimage
+    assert {"numpy", "scipy"} <= set(PINNED)
     check_pinned()
     deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
     for name, v in PINNED.items():

@@ -3,13 +3,17 @@ name = "almost-modern-tools"
 version = "0.0.0"
 description = "Build tools for the Almost Modern fonts"
 license = "MIT"
-requires-python = ">=3.11"
-# fonttools, ufoLib2, ufo2ft and brotli are pinned: the build's bytes and
-# tools/build/variable.py's exact_variations depend on them (variable.PINNED).
+requires-python = ">=3.12"  # numpy 2.5 and scipy 1.18, pinned below, need 3.12
+# Every package the font's bytes depend on is pinned (variable.PINNED, which
+# check_pinned enforces): fonttools, ufoLib2, ufo2ft and brotli compile it and
+# exact_variations uses varLib's internals; numpy is the outline engine's
+# arithmetic; scipy is quantize.py's ndimage (distance_transform_edt, label)
+# and the Sobol test points (place.sobol_points). Bump them together, after a
+# --from-committed run, and re-record with `place --build-only --record`.
 dependencies = [
     "fonttools==4.69.1",
-    "numpy>=1.26",
-    "scipy>=1.13",
+    "numpy==2.5.5",
+    "scipy==1.18.1",
     "ufoLib2==0.19.1",
     "ufo2ft==3.11.0",
     "brotli==1.2.1",

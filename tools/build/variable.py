@@ -316,19 +316,23 @@ def compile_designspace(
 
 
 # exact_variations uses varLib's private _add_VHVAR and HVAR_FIELDS and rewrites
-# the gvar ufo2ft compiled; the build's bytes also depend on these. Pinned in
-# pyproject.toml; check_pinned() refuses others (bump both together, after a
-# --from-committed run).
-PINNED = {"fontTools": "4.69.1", "ufo2ft": "3.11.0", "ufoLib2": "0.19.1", "brotli": "1.2.1"}
+# the gvar ufo2ft compiled; the build's bytes also depend on these, on numpy
+# (the outline engine) and on scipy (quantize's ndimage, and the Sobol test
+# points). Pinned in pyproject.toml; check_pinned() refuses others (bump both
+# together, after a --from-committed run).
+PINNED = {"fontTools": "4.69.1", "ufo2ft": "3.11.0", "ufoLib2": "0.19.1", "brotli": "1.2.1",
+          "numpy": "2.5.5", "scipy": "1.18.1"}
 
 
 def installed_versions() -> dict[str, str]:
     import brotli
     import fontTools
+    import scipy
     import ufo2ft
 
     return {"fontTools": fontTools.version, "ufo2ft": ufo2ft.__version__,
-            "ufoLib2": ufoLib2.__version__, "brotli": brotli.__version__}
+            "ufoLib2": ufoLib2.__version__, "brotli": brotli.__version__,
+            "numpy": np.__version__, "scipy": scipy.__version__}
 
 
 def check_pinned(found: dict[str, str] | None = None) -> None:
