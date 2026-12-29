@@ -43,6 +43,7 @@ location (measure.PointCache).
 
     python -m tools.space.place                    # search; writes MASTERS and the notes
     python -m tools.space.place --from-committed   # MASTERS, built and measured
+    python -m tools.space.place --from-committed --strict   # CI: every point passes
     python -m tools.space.place --build-only       # MASTERS, built only (byte-identity checks)
     python -m tools.space.place --dry-run --max-points 8   # timing only
 
@@ -906,11 +907,13 @@ def build_committed(
         return build(ms, Path(out_dir), plans=plans, **kwargs)
 
 
-def committed_verdict(pl: Placement, recorded: dict) -> tuple[int, list[str]]:
+def committed_verdict(pl: Placement, recorded: dict, strict: bool = False) -> tuple[int, list[str]]:
     """(exit code, lines) for the committed masters rebuilt and measured:
     non-zero if an anchor fails, or the TTF differs from the one recorded in
     MASTERS, or another point fails although the placement was within budget
-    (over budget, the search stopped with points failing by design)."""
+    (over budget, the search stopped with points failing by design).
+    `strict` (CI): any failing point is non-zero, whatever the size. A point
+    Jon accepted (measure.ACCEPTED_INTERIOR) is not a failing one."""
     lines, code = [], 0
     anchors = [r for r in pl.results if r.anchor and r.failures]
     others = [r for r in pl.results if not r.anchor and r.failures]
@@ -924,14 +927,14 @@ def committed_verdict(pl: Placement, recorded: dict) -> tuple[int, list[str]]:
         lines.append(f"FAIL: the TTF differs from the committed build ({got} != {want})")
     over = bool(recorded.get("size", {}).get("over_budget")) or pl.over_budget
     if others:
-        if over:
+        if over and not strict:
             lines.append(
                 f"note: {len(others)} interior point(s) fail; expected, the committed placement is "
                 "over budget by design (the search stopped once every anchor passed)"
             )
         else:
             code = 1
-            lines.append(f"FAIL: {len(others)} interior point(s) fail within budget")
+            lines.append(f"FAIL: {len(others)} interior point(s) fail" + ("" if over else " within budget"))
     if code == 0:
         lines.append("ok: every anchor exact" + ("" if want is None else ", the TTF as committed"))
     return code, lines
@@ -1005,6 +1008,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--fixed", action="store_true",
                       help="no search: build and measure fixed_start() (grid + anchors), and write "
                       "the committed outputs as a search would")
+    ap.add_argument("--strict", action="store_true",
+                    help="with --from-committed: any failing point fails the run, over budget or not")
     ap.add_argument("--max-points", type=int, help="measure this many test points, spread through the list")
     ap.add_argument("--workers", type=int)
     ap.add_argument("--budget", type=float, default=BUDGET_PER_GLYPH)
@@ -1063,7 +1068,7 @@ def main(argv: list[str] | None = None) -> int:
         (out / "placement.md").write_text(evidence(pl, how))
         (out / "phase2-data.md").write_text(data_note(pl, how))
         save_placement(pl, PLACEMENT)
-        code, lines = committed_verdict(pl, json.loads(MASTERS.read_text()))
+        code, lines = committed_verdict(pl, json.loads(MASTERS.read_text()), args.strict)
         for line in lines:
             print(line)
         print(f"reports in {out}")

@@ -196,7 +196,7 @@ jobs:
 
       - name: Every test point passes, and the TTF is the recorded one
         timeout-minutes: 330
-        run: python -m tools.space.place --from-committed --workers 4
+        run: python -m tools.space.place --from-committed --strict --workers 4
 
       - name: Figures
         if: ${{ !cancelled() && hashFiles('build/place/placement.pkl') != '' }}

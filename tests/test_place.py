@@ -375,6 +375,9 @@ def test_committed_verdict(tmp_path, monkeypatch):
     code, lines = P.committed_verdict(pl, data)
     assert code == 0 and any("over budget by design" in line for line in lines)
     within = {**data, "size": {**data["size"], "over_budget": False}}
+    # --strict (CI): any failing point fails, over budget or not
+    code, lines = P.committed_verdict(pl, data, strict=True)
+    assert code == 1 and "interior point(s) fail" in "\n".join(lines)
     pl.over_budget = False
     assert P.committed_verdict(pl, within)[0] == 1
     other = {**data, "font": {"ttf_sha256": "0" * 64}}
