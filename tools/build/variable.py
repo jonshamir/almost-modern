@@ -315,6 +315,30 @@ def compile_designspace(
     return seconds, left
 
 
+# exact_variations uses varLib's private _add_VHVAR and HVAR_FIELDS and rewrites
+# the gvar ufo2ft compiled; the build's bytes also depend on these. Pinned in
+# pyproject.toml; check_pinned() refuses others (bump both together, after a
+# --from-committed run).
+PINNED = {"fontTools": "4.69.1", "ufo2ft": "3.11.0", "ufoLib2": "0.19.1", "brotli": "1.2.1"}
+
+
+def installed_versions() -> dict[str, str]:
+    import brotli
+    import fontTools
+    import ufo2ft
+
+    return {"fontTools": fontTools.version, "ufo2ft": ufo2ft.__version__,
+            "ufoLib2": ufoLib2.__version__, "brotli": brotli.__version__}
+
+
+def check_pinned(found: dict[str, str] | None = None) -> None:
+    """RuntimeError unless the installed packages are PINNED's versions."""
+    found = installed_versions() if found is None else found
+    bad = [f"{k} {found.get(k)} (pinned {v})" for k, v in PINNED.items() if found.get(k) != v]
+    if bad:
+        raise RuntimeError("not the pinned build packages: " + ", ".join(bad))
+
+
 def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     """gvar's deltas and HVAR, in place, so that the font at each master is
     that master exactly (`fonts`: the quantized ufoLib2 masters in the
@@ -337,11 +361,12 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     that the advance the font rounds to at each master is its width (varLib
     rounds them in the model's arithmetic, and a base on a half leaves no
     right whole delta there). HVAR is built again by varLib's own
-    _add_VHVAR from them.
+    _add_VHVAR from them. RuntimeError unless check_pinned() passes.
 
     Composites, empty glyphs and ufo2ft's own (.notdef) keep varLib's
     outline deltas (and .notdef its advances). ValueError if a glyph's
     default outline or advance is not the default master's."""
+    check_pinned()
     from fontTools import varLib
     from fontTools.ttLib.tables.TupleVariation import TupleVariation
 

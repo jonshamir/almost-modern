@@ -4,13 +4,15 @@ version = "0.0.0"
 description = "Build tools for the Almost Modern fonts"
 license = "MIT"
 requires-python = ">=3.11"
+# fonttools, ufoLib2, ufo2ft and brotli are pinned: the build's bytes and
+# tools/build/variable.py's exact_variations depend on them (variable.PINNED).
 dependencies = [
-    "fonttools>=4.50",
+    "fonttools==4.69.1",
     "numpy>=1.26",
     "scipy>=1.13",
-    "ufoLib2>=0.16",
-    "ufo2ft>=3.3",
-    "brotli>=1.1",
+    "ufoLib2==0.19.1",
+    "ufo2ft==3.11.0",
+    "brotli==1.2.1",
 ]
 
 [project.optional-dependencies]

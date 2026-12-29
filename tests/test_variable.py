@@ -558,3 +558,17 @@ def test_hvar_is_the_phantom_points(tmp_path):
         n = {t: floatToFixedToFloat(v, 14) for t, v in normalizeLocation(at, axes).items()}
         shaped = otRound(font["hmtx"]["g"][0] + VarStoreInstancer(hvar.VarStore, font["fvar"].axes, n)[index])
         assert shaped == _instance_glyph(ttf, loc)[1], loc
+
+
+def test_build_packages_are_pinned():
+    import tomllib
+
+    from tools.build.variable import PINNED, ROOT, check_pinned, installed_versions
+
+    assert installed_versions() == PINNED
+    check_pinned()
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    for name, v in PINNED.items():
+        assert f"{name.lower()}=={v}" in [d.lower() for d in deps]
+    with pytest.raises(RuntimeError, match="ufo2ft 9.9"):
+        check_pinned({**PINNED, "ufo2ft": "9.9"})
