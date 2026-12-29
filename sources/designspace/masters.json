@@ -6,8 +6,8 @@
       800
     ],
     "wdth": [
-      90,
-      125
+      80,
+      135
     ],
     "opsz": [
       5,
@@ -36,7 +36,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 5,
         "slnt": -12
       },
@@ -45,7 +45,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 5,
         "slnt": 0
       },
@@ -54,7 +54,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 10,
         "slnt": -12
       },
@@ -63,7 +63,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 10,
         "slnt": 0
       },
@@ -72,7 +72,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 24,
         "slnt": -12
       },
@@ -81,7 +81,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 24,
         "slnt": 0
       },
@@ -144,7 +144,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 5,
         "slnt": -12
       },
@@ -153,7 +153,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 5,
         "slnt": 0
       },
@@ -162,7 +162,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 10,
         "slnt": -12
       },
@@ -171,7 +171,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 10,
         "slnt": 0
       },
@@ -180,7 +180,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 24,
         "slnt": -12
       },
@@ -189,7 +189,7 @@
     {
       "location": {
         "wght": 300,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 24,
         "slnt": 0
       },
@@ -198,7 +198,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 5,
         "slnt": -12
       },
@@ -207,7 +207,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 5,
         "slnt": 0
       },
@@ -216,7 +216,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 10,
         "slnt": -12
       },
@@ -225,7 +225,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 10,
         "slnt": 0
       },
@@ -234,7 +234,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 24,
         "slnt": -12
       },
@@ -243,7 +243,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 24,
         "slnt": 0
       },
@@ -297,7 +297,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 5,
         "slnt": -12
       },
@@ -306,7 +306,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 5,
         "slnt": 0
       },
@@ -315,7 +315,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 10,
         "slnt": -12
       },
@@ -324,7 +324,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 10,
         "slnt": 0
       },
@@ -333,7 +333,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 24,
         "slnt": -12
       },
@@ -342,7 +342,7 @@
     {
       "location": {
         "wght": 400,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 24,
         "slnt": 0
       },
@@ -351,7 +351,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 5,
         "slnt": -12
       },
@@ -360,7 +360,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 5,
         "slnt": 0
       },
@@ -369,7 +369,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 10,
         "slnt": -12
       },
@@ -378,7 +378,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 10,
         "slnt": 0
       },
@@ -387,7 +387,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 24,
         "slnt": -12
       },
@@ -396,7 +396,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 90,
+        "wdth": 80,
         "opsz": 24,
         "slnt": 0
       },
@@ -459,7 +459,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 5,
         "slnt": -12
       },
@@ -468,7 +468,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 5,
         "slnt": 0
       },
@@ -477,7 +477,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 10,
         "slnt": -12
       },
@@ -486,7 +486,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 10,
         "slnt": 0
       },
@@ -495,7 +495,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 24,
         "slnt": -12
       },
@@ -504,7 +504,7 @@
     {
       "location": {
         "wght": 800,
-        "wdth": 125,
+        "wdth": 135,
         "opsz": 24,
         "slnt": 0
       },
@@ -683,13 +683,13 @@
     }
   ],
   "font": {
-    "ttf_sha256": "417e3eb7232d2c728e103a85d71b313ee149024b2c72ae6c1b2ee175788a0abb",
-    "woff2_sha256": "83384eede1a96ef2689100b9bcc63980f6cd12d5d63f0f7f1ddea9aafdd1f2eb"
+    "ttf_sha256": "be181ba29dc80ad3e059e12948a6f18e1f531f5b8cc1e39b558423a95c4796a5",
+    "woff2_sha256": "808df1d6ee4ee8ebf028cf60c54eb787649aac2039f0cb09ebf4a371fcbbd252"
   },
   "size": {
-    "woff2_bytes": 964048,
+    "woff2_bytes": 1015440,
     "glyphs": 133,
-    "per_glyph": 7248.5,
+    "per_glyph": 7634.9,
     "budget_per_glyph": 2500,
     "over_budget": true
   }
