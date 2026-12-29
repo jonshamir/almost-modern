@@ -382,6 +382,15 @@ def _where(loc: Location, anchor: str | None) -> str:
     return location_text(loc) + (f" ({anchor})" if anchor else "")
 
 
+def _build_kwargs(build: Callable, workers: int | None) -> dict:
+    """What build_variable takes besides the masters and plans: the outline
+    cache, and `workers` (its own default, all cores but two, is 2 on a
+    4-core CI runner). Nothing for a test's stand-in."""
+    if build is not build_variable:
+        return {}
+    return {"outline_cache": OUTLINE_CACHE, **({} if workers is None else {"workers": workers})}
+
+
 class _Search:
     def __init__(self, points, measure, build, generate, plan, workers, out_dir, screen, say):
         self.points = points
@@ -392,7 +401,7 @@ class _Search:
         self.log: list[str] = []
         self.rounds: list[dict] = []
         self._masters: dict[Location, object] = {}
-        self.build_kwargs = {"outline_cache": OUTLINE_CACHE} if build is build_variable else {}
+        self.build_kwargs = _build_kwargs(build, workers)
 
     def note(self, line: str) -> None:
         self.log.append(line)
@@ -884,15 +893,17 @@ def build_committed(
     generate: Callable = masters_at,
     plan: Callable = cached_font_plan,
     build: Callable = build_variable,
+    workers: int | None = None,
 ) -> BuildReport:
     """The font from the masters in `path` (default MASTERS), planned afresh,
     into `out_dir`; nothing is measured."""
     locs = [loc for loc, _ in read_masters(path or MASTERS)]
     ms = generate(locs)
-    kwargs = {"outline_cache": OUTLINE_CACHE} if build is build_variable else {}
+    kwargs = _build_kwargs(build, workers)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        return build(ms, Path(out_dir), plans=plan(ms), **kwargs)
+        plans = plan(ms) if workers is None else plan(ms, workers=workers)
+        return build(ms, Path(out_dir), plans=plans, **kwargs)
 
 
 def committed_verdict(pl: Placement, recorded: dict) -> tuple[int, list[str]]:
@@ -1004,7 +1015,7 @@ def main(argv: list[str] | None = None) -> int:
         print(line, flush=True)
 
     if args.build_only:
-        rep = build_committed(args.out / "committed-font", MASTERS)
+        rep = build_committed(args.out / "committed-font", MASTERS, workers=args.workers)
         print(f"{rep.ttf}\n{rep.woff2}\nttf sha256 {file_sha256(rep.ttf)}\nwoff2 sha256 {file_sha256(rep.woff2)}")
         return 0
     points = test_points()

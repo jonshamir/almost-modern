@@ -436,3 +436,27 @@ def test_grid_gives_every_axis_direction_full_weight():
         m = VariationModel([norm(x) for x in masters], axisOrder=list(TAGS))
         sc = dict(zip(map(lambda l: tuple(sorted(l.items())), m.locations), m.getScalars(pt)))
         assert (sc.get((("slnt", -1.0), ("wdth", 1.0)), 0.0) == 1.0) is ok
+
+
+def test_workers_reach_the_plans_and_the_build(tmp_path, monkeypatch):
+    """--workers: on a 4-core runner the default (all cores but two) is 2."""
+    import tools.space.place as P
+
+    seen = {}
+
+    def plan(ms, workers=None):
+        seen["plan"] = workers
+        return {}
+
+    def build(ms, out_dir, plans=None, outline_cache=None, workers=None):
+        seen["build"] = workers
+
+    monkeypatch.setattr(P, "build_variable", build)
+    path = tmp_path / "masters.json"
+    path.write_text(json.dumps({"masters": [
+        {"location": {"wght": 400, "wdth": 100, "opsz": 10, "slnt": 0}, "reason": "default (cmr10)"},
+    ]}))
+    P.build_committed(tmp_path / "a", path, lambda locs: locs, plan, build, workers=4)
+    assert seen == {"plan": 4, "build": 4}
+    search = P._Search([], None, build, None, plan, 3, tmp_path, False, lambda s: None)
+    assert search.build_kwargs["workers"] == 3
