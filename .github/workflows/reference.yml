@@ -4,10 +4,13 @@ name: reference
 # and TFM files) for every font in scope from the pristine sources.
 # Phase 1: check the outline engine at cmr10, cmb10, cmr5 and cmr17 against
 # both references and upload the report and UFOs.
+# Phase 2: build the variable roman from the committed masters twice, on two
+# runners (byte-identical, and as recorded in masters.json), then measure it at
+# every test point.
 
 on:
   push:
-    branches: [main]
+    branches: [main, phase-2]
   pull_request:
   workflow_dispatch:
 
@@ -17,7 +20,7 @@ permissions:
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
 
@@ -35,7 +38,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python dependencies
-        run: pip install "fonttools>=4.50" "numpy>=1.26" "scipy>=1.13" "ufoLib2>=0.16" "ufo2ft>=3.3" "brotli>=1.1" "pytest>=8"
+        run: pip install -e ".[dev,evidence]"
 
       - name: Tests
         run: pytest -q
@@ -59,4 +62,156 @@ jobs:
           path: |
             phase1-data.md
             build/phase1
+          retention-days: 30
+
+  # Two builds on two runners, each with its own cache, so that neither reads
+  # what the other computed. A cold build is mostly planning and takes hours on
+  # 4 cores.
+  designspace-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install TeX Live (METAFONT, MetaPost, tftopl)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-binaries texlive-base texlive-metapost
+          mf --version | head -1
+          mpost --version | head -1
+          kpsewhich mfplain.mp plain.mf
+
+      # 3.14: what the hashes in masters.json were recorded with
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install Python dependencies
+        run: pip install -e ".[dev,evidence]"
+
+      # build/cache entries are named by digests of their inputs, but not all of
+      # the inputs (TeX, Knuth's sources, numpy): the key names those, and
+      # nothing is restored across a change in any of them. A run that stops
+      # half way saves what it has, for the next one.
+      - name: Cache key
+        id: key
+        shell: bash
+        run: |
+          tools=$({ mf --version; mpost --version; python --version; pip freeze --exclude-editable; } | sha256sum | cut -c1-16)
+          echo "prefix=designspace-${{ matrix.copy }}-$tools-${{ hashFiles('pyproject.toml', 'sources/**', 'tools/**') }}-" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: build/cache
+          key: ${{ steps.key.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+
+      - name: Build from the committed masters
+        # shorter than the job's, so that the cache is still saved
+        timeout-minutes: 330
+        shell: bash
+        run: |
+          mkdir -p build/place
+          python -m tools.space.place --build-only --workers 4 | tee build/place/build-${{ matrix.copy }}.txt
+
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: build/cache
+          key: ${{ steps.key.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-hashes-${{ matrix.copy }}
+          path: build/place/build-${{ matrix.copy }}.txt
+          retention-days: 30
+
+      - name: Pack the cache for the measurement
+        if: matrix.copy == 1
+        run: tar -czf build/cache.tar.gz --exclude=build/cache/measure --exclude='*.tmp-*' build/cache
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.copy == 1
+        with:
+          name: build-cache
+          path: build/cache.tar.gz
+          retention-days: 1
+
+  designspace-identical:
+    needs: designspace-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: build-hashes-*
+          merge-multiple: true
+          path: build/hashes
+
+      - name: The two builds are byte-identical and as recorded
+        run: python3 -m tools.space.check_builds build/hashes/build-1.txt build/hashes/build-2.txt
+
+  # --from-committed plans and outlines from build 1's cache, compiles again and
+  # measures every point; no comparison is cached from an earlier run.
+  designspace:
+    needs: designspace-build
+    # also when only the second build failed
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install TeX Live (METAFONT, MetaPost, tftopl)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-binaries texlive-base texlive-metapost
+          mf --version | head -1
+          mpost --version | head -1
+          kpsewhich mfplain.mp plain.mf
+
+      # 3.14: what the hashes in masters.json were recorded with
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install Python dependencies
+        run: pip install -e ".[dev,evidence]"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-cache
+          path: build
+
+      - name: Unpack build 1's cache
+        run: tar -xzf build/cache.tar.gz
+
+      - name: Every test point passes, and the TTF is the recorded one
+        timeout-minutes: 330
+        run: python -m tools.space.place --from-committed --workers 4
+
+      - name: Figures
+        if: ${{ !cancelled() && hashFiles('build/place/placement.pkl') != '' }}
+        # not upm.md: it plans and builds the masters all over again
+        run: python -m tools.space.figures --placement build/place/placement.pkl --out build/place/figures --no-upm
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: designspace
+          # phase2-data.md twice: the committed one, and this run's in committed/
+          path: |
+            build/place/current/*.ttf
+            build/place/current/*.woff2
+            notes/phase2-data.md
+            build/place/committed/
+            build/place/figures/
           retention-days: 30
