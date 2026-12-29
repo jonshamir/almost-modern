@@ -495,15 +495,101 @@ def _tidy(v):
     return int(v) if float(v).is_integer() else float(v)
 
 
-def master_model(doc) -> Model:
-    """The variation model varLib builds from the designspace `doc` (its
-    sources' fonts loaded or not): (the master index at each position of
-    the model's order, per position the weights of the earlier positions'
-    deltas at its location)."""
+def variation_model(doc):
+    """The fontTools VariationModel varLib builds from the designspace `doc`
+    (its sources' fonts loaded or not), over the sources in their order."""
     from fontTools.varLib import load_designspace
     from fontTools.varLib.models import VariationModel
 
     ds = load_designspace(doc, require_sources=False)
     locs = [{ds.axes[k].tag: v for k, v in loc.items()} for loc in ds.normalized_master_locs]
-    model = VariationModel(locs, axisOrder=[a.tag for a in ds.axes.values()])
-    return list(model.reverseMapping), [dict(w) for w in model.deltaWeights]
+    return VariationModel(locs, axisOrder=[a.tag for a in ds.axes.values()])
+
+
+def master_model(doc) -> Model:
+    """The variation model varLib builds from the designspace `doc` (its
+    sources' fonts loaded or not), in the font's arithmetic: (the master
+    index at each position of the model's order, per position the weights
+    of the earlier positions' deltas at its location, as the font computes
+    them: master_scalars). Quantizing, the outline deltas and the advance
+    deltas all use these, so that the font at each master is exactly that
+    master's coordinates; the model's own weights (VariationModel's
+    deltaWeights, from unrounded locations) differ from them by up to a
+    few ten-thousandths, which moved cmbxsl10's 5 by 0.006 units and opened
+    a pinhole at a cusp that the repaired coordinates had kept shut.
+    ValueError if a later position's region reaches an earlier master, or a
+    master's own region does not weigh 1 there (neither happens in varLib's
+    model)."""
+    model = variation_model(doc)
+    scalars = master_scalars(doc)
+    order = list(model.reverseMapping)
+    weights = []
+    for k, i in enumerate(order):
+        if any(j > k for j in scalars[i]) or scalars[i].get(k) != 1.0:
+            raise ValueError(f"master {i}: the regions at its location are not the model's: {scalars[i]}")
+        weights.append({j: s for j, s in scalars[i].items() if j != k})
+    return order, weights
+
+
+# --- advances ---------------------------------------------------------------
+#
+# An advance is a whole number at every master, and the font's advance at a
+# location is the rounded sum of whole deltas (gvar's phantom points, HVAR),
+# each weighed by its region's scalar there. varLib takes each delta as
+# round(width - S), S the base the earlier deltas give the master in the
+# variation model's arithmetic. At a master that takes fractions of other
+# masters' deltas S can sit on a half (weights of 0.5 and 0.75 times an odd
+# delta): then the advance is left on a half and rounds a unit off (cmr7's
+# Gamma: S 1301.5, 1413.5 rounds to 1414). Near a half, the font's own
+# arithmetic decides: it evaluates at F2Dot14 coordinates, which move S by a
+# hundredth of a unit or so (cmbx12's R: 1677.507 in the model, 1677.497 in
+# the font, which rounds to 1677 and not 1678).
+#
+# In the font's arithmetic (master_model) there is always exactly one
+# whole delta whose sum rounds to the width (advance_deltas). In the
+# opsz chain of anchors (cmr5 to cmr10) every base comes from other anchors
+# only, so no other master's advance could be moved to help instead.
+
+
+Scalars = list[dict[int, float]]
+
+
+def master_scalars(doc) -> Scalars:
+    """Per source of `doc` (in its order), the scalar of each support of
+    variation_model(doc) (by position) at the source's location, as the
+    font computes it: the location as fvar holds it (16.16), normalized
+    and then rounded to F2Dot14, as are the supports' regions in gvar and
+    HVAR. Zero scalars are left out."""
+    from fontTools.misc.fixedTools import floatToFixedToFloat
+    from fontTools.varLib.models import normalizeValue, supportScalar
+
+    model = variation_model(doc)
+    axes = {a.name: a for a in doc.axes}
+    regions = [
+        {t: tuple(floatToFixedToFloat(v, 14) for v in triple) for t, triple in sup.items()}
+        for sup in model.supports
+    ]
+    out = []
+    for src in doc.sources:
+        loc = {}
+        for name, v in src.getFullDesignLocation(doc).items():
+            a = axes[name]
+            n = normalizeValue(floatToFixedToFloat(v, 16), (a.minimum, a.default, a.maximum))
+            loc[a.tag] = floatToFixedToFloat(n, 14)
+        scalars = {j: supportScalar(loc, r) for j, r in enumerate(regions)}
+        out.append({j: s for j, s in scalars.items() if s})
+    return out
+
+
+def advance_deltas(widths: list[int], model: Model) -> list[int]:
+    """One glyph's advance deltas, by position of `model` (master_model:
+    the font's arithmetic), from its whole `widths` by master: in the
+    model's order, each the one whole number whose sum with the earlier
+    deltas, weighed, rounds (otRound, as the font's advance) to the
+    master's width."""
+    order, weights = model
+    d = [0] * len(order)
+    for k, i in enumerate(order):
+        base = sum(w * d[j] for j, w in weights[k].items())
+        d[k] = math.ceil(widths[i] - 0.5 - base)
+    return d

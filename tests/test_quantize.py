@@ -332,3 +332,73 @@ def test_the_slit_of_a_slanted_crotch_is_repaired():
     q, left = quantize_glyph(ref, floats, on)
     assert left == 0
     assert _loose_distance(ref, _polys(q, on)) <= QUANT_UNITS
+
+
+def _half_model():
+    """The model order and weights (master_model's Model) of DEFAULT, a
+    wght master, an opsz master and a master inside both regions (the
+    HALF_LOCS of test_variable): the wght master's delta weighs 0.5 at the
+    interior master, the opsz master's 0.2747."""
+    return [0, 1, 2, 3], [{}, {0: 1.0}, {0: 1.0}, {0: 1.0, 1: 0.5, 2: 0.2747}]
+
+
+def _advance_at(i, deltas, model):
+    order, weights = model
+    k = order.index(i)
+    return otRound(deltas[k] + sum(w * deltas[j] for j, w in weights[k].items()))
+
+
+def test_advance_deltas_round_to_the_widths_on_a_half():
+    """200 + 0.5 * 1 at the interior master: varLib's delta, round(-0.5) =
+    0, leaves 200.5 (rounds to 201); advance_deltas takes -1 (199.5, which
+    rounds to 200)."""
+    from tools.build.quantize import advance_deltas
+
+    model = _half_model()
+    widths = [200, 201, 200, 200]
+    assert _advance_at(3, [200, 1, 0, round(200 - 200.5)], model) == 201
+    d = advance_deltas(widths, model)
+    assert d[3] == -1
+    assert [_advance_at(i, d, model) for i in range(4)] == widths
+
+
+def test_advance_deltas_follow_the_models_weights():
+    """With the opsz master's share at 0.6 (as the font's arithmetic might
+    have it), 200 + 0.5 * 2 + 0.6 * 1 = 201.6: the delta is taken with
+    that weight, not with the 0.2747 that would leave 201.27."""
+    from tools.build.quantize import advance_deltas
+
+    order, weights = _half_model()
+    model = (order, weights[:3] + [{0: 1.0, 1: 0.5, 2: 0.6}])
+    widths = [200, 202, 201, 201]
+    d = advance_deltas(widths, model)
+    assert d[3] == -1
+    assert [_advance_at(i, d, model) for i in range(4)] == widths
+
+
+def test_master_model_is_the_fonts_arithmetic(tmp_path):
+    """At wght 550 opsz 12 (opsz normalized 1/7, not a multiple of 2**-14)
+    the font's weight of the opsz 17.28 master's delta is not
+    VariationModel's: it is the scalar at the F2Dot14 location against the
+    F2Dot14 region. The wght master's (0.375 of 0.75) is exactly 0.5 in both."""
+    from fontTools.misc.fixedTools import floatToFixedToFloat as f2
+    from tools.build.quantize import master_model, variation_model
+    from tools.build.variable import designspace
+    from tools.space.axes import Location
+    from tools.space.masters import Master
+
+    locs = [Location(400, 100, 10, 0), Location(700, 100, 10, 0), Location(400, 100, 17.28, 0), Location(550, 100, 12, 0)]
+    sources = []
+    for i, loc in enumerate(locs):
+        font = ufoLib2.Font()
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((Master(loc, {}, {}), path))
+    doc = designspace(sources)
+    order, weights = master_model(doc)
+    vm = variation_model(doc)
+    k, w, o = order.index(3), order.index(1), order.index(2)
+    assert weights[k][w] == vm.deltaWeights[k][w] == pytest.approx(0.5)
+    assert vm.deltaWeights[k][o] == pytest.approx(2 / 7.28)
+    assert weights[k][o] == f2(2 / 14, 14) / f2(7.28 / 14, 14)
+    assert weights[k][o] != vm.deltaWeights[k][o]

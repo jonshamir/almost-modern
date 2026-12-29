@@ -389,8 +389,9 @@ def test_an_interior_master_is_exact(tmp_path):
     """A master inside the others' regions (wght 550, opsz 12, between
     masters at wght 700 and opsz 17.28) gets fractions of their deltas
     there: its coordinates are those fractions plus whole deltas, so that
-    the font at its location is exactly them (to F2Dot14's arithmetic), not
-    up to half a unit off (rounded deltas)."""
+    the font at its location is exactly them, in the font's own arithmetic
+    (F2Dot14 locations and regions: master_model), not up to half a unit
+    off (rounded deltas) or a thousandth (the model's unrounded weights)."""
     locs = [
         Location(400, 100, 10, 0),
         Location(700, 100, 10, 0),
@@ -399,7 +400,7 @@ def test_an_interior_master_is_exact(tmp_path):
     ]
     ttf, ds = _squares_font(tmp_path, locs, [(101, 99), (147, 133), (111, 121), (131, 117)])
     dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
-    assert max(dev.values(), default=0.0) < 0.01, dev
+    assert max(dev.values(), default=0.0) < 1e-9, dev
 
 
 def test_compile_and_deviations_require_the_paint_or_no_paint(tmp_path):
@@ -461,3 +462,99 @@ def test_reproducing_without_the_paint_changes_the_bytes(tmp_path, monkeypatch):
     assert out["none"] != out["paint"]
     xs = sorted({x for x, _ in TTFont(tmp_path / "paint.ttf")["glyf"]["edge"].coordinates})
     assert xs == [0, 101]
+
+
+# DEFAULT, wght 700 (normalized 0.75), opsz 17.28 and an interior master at
+# wght 550 (0.375) opsz 12: there the wght master's delta weighs exactly 0.5
+HALF_LOCS = [
+    Location(400, 100, 10, 0),
+    Location(700, 100, 10, 0),
+    Location(400, 100, 17.28, 0),
+    Location(550, 100, 12, 0),
+]
+
+
+def _half_font(tmp_path, rights, widths, instances):
+    """One square glyph `g`, its right edge at `rights` and its advance
+    `widths` per HALF_LOCS master, with named instances at the masters
+    `instances` (indexes), compiled without paint."""
+    from fontTools.designspaceLib import InstanceDescriptor
+    from tools.build.variable import _named, designspace
+
+    sources = []
+    for i, (loc, right, width) in enumerate(zip(HALF_LOCS, rights, widths)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        g = font.newGlyph("g")
+        g.width = width
+        pen = g.getPen()
+        pen.moveTo((10, 0))
+        for p in ((10, 100), (right, 100), (right, 0)):
+            pen.lineTo(p)
+        pen.closePath()
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((Master(loc, {}, {}), path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = [
+        InstanceDescriptor(familyName="T", styleName=f"i{i}", designLocation=_named(HALF_LOCS[i]))
+        for i in instances
+    ]
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ttf = tmp_path / "t.ttf"
+    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    return ttf, ds, doc
+
+
+def _instance_glyph(ttf, loc):
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    f = instantiateVariableFont(TTFont(ttf), {t: getattr(loc, t) for t in ("wght", "wdth", "opsz", "slnt")})
+    return f["glyf"]["g"].getCoordinates(f["glyf"])[0], f["hmtx"]["g"][0]
+
+
+def test_an_interior_master_on_a_half_is_exact(tmp_path):
+    """The interior master's base is 100.5 in x (the wght master's delta
+    of 1, weighed 0.5), so its right edge is 100.5 plus whole numbers:
+    103.5. varLib reads each master rounded (otRound: 104) before taking
+    deltas, which would make that delta round(3.5) = 4 and the font 104.5
+    there; the font is the master's coordinates exactly."""
+    ttf, ds, _ = _half_font(tmp_path, [100, 101, 100, 103.2], [300] * 4, [0, 3])
+    coords, _ = _instance_glyph(ttf, HALF_LOCS[3])
+    assert sorted({x for x, _ in coords}) == [10, 103.5]
+    dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
+    assert max(dev.values(), default=0.0) < 1e-9, dev
+
+
+def test_an_interior_master_advance_is_exact_on_a_half(tmp_path):
+    """Advances are whole: at the interior master the base is 200.5 (the
+    wght master's 201, weighed 0.5), and varLib's delta, round(200 - 200.5)
+    = 0, leaves its advance at 200.5, which rounds to 201. The delta is
+    chosen in the font's arithmetic instead (-1: 199.5, which rounds to
+    200), and every master's advance is its own."""
+    ttf, ds, doc = _half_font(tmp_path, [100, 110, 100, 105], [200, 201, 200, 200], [0, 3])
+    assert [_instance_glyph(ttf, loc)[1] for loc in HALF_LOCS] == [200, 201, 200, 200]
+    dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
+    assert max(dev.values(), default=0.0) < 1e-9, dev
+
+
+def test_hvar_is_the_phantom_points(tmp_path):
+    """HVAR (what shapers read) gives the advances gvar's phantom points
+    give (what the instancer reads), at the masters and between them."""
+    from fontTools.misc.fixedTools import floatToFixedToFloat
+    from fontTools.misc.roundTools import otRound
+    from fontTools.varLib.varStore import VarStoreInstancer
+
+    ttf, _, _ = _half_font(tmp_path, [100, 110, 100, 105], [200, 201, 200, 200], [0, 3])
+    font = TTFont(ttf)
+    hvar = font["HVAR"].table
+    axes = {a.axisTag: (a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes}
+    gid = font.getGlyphID("g")
+    index = hvar.AdvWidthMap.mapping["g"] if hvar.AdvWidthMap else gid
+    for loc in HALF_LOCS + [Location(500, 100, 14, 0), Location(650, 100, 20, 0)]:
+        at = {t: getattr(loc, t) for t in ("wght", "wdth", "opsz", "slnt")}
+        n = {t: floatToFixedToFloat(v, 14) for t, v in normalizeLocation(at, axes).items()}
+        shaped = otRound(font["hmtx"]["g"][0] + VarStoreInstancer(hvar.VarStore, font["fvar"].axes, n)[index])
+        assert shaped == _instance_glyph(ttf, loc)[1], loc

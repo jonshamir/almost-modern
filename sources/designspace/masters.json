@@ -683,13 +683,13 @@
     }
   ],
   "font": {
-    "ttf_sha256": "4bb8acb8cae5e4e9805b8efe1c87376b5195f2bec7c9febe8577f60add336880",
-    "woff2_sha256": "7af3978d9f0d6b4394a35e00ce3feecc36a994a418d20651a92b41addc7921fb"
+    "ttf_sha256": "417e3eb7232d2c728e103a85d71b313ee149024b2c72ae6c1b2ee175788a0abb",
+    "woff2_sha256": "83384eede1a96ef2689100b9bcc63980f6cd12d5d63f0f7f1ddea9aafdd1f2eb"
   },
   "size": {
-    "woff2_bytes": 970328,
+    "woff2_bytes": 964048,
     "glyphs": 133,
-    "per_glyph": 7295.7,
+    "per_glyph": 7248.5,
     "budget_per_glyph": 2500,
     "over_budget": true
   }
