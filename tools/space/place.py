@@ -45,6 +45,8 @@ location (measure.PointCache).
     python -m tools.space.place --from-committed   # MASTERS, built and measured
     python -m tools.space.place --from-committed --strict   # CI: every point passes
     python -m tools.space.place --build-only       # MASTERS, built only (byte-identity checks)
+    python -m tools.space.place --build-only --record   # ... and its sha256 recorded in MASTERS
+    python -m tools.space.place --notes            # the committed notes, from --from-committed's run
     python -m tools.space.place --dry-run --max-points 8   # timing only
 
 The search writes MASTERS (with the TTF's sha256), DATA_NOTE and EVIDENCE;
@@ -53,9 +55,15 @@ touches those: it writes its reports under build/place/committed/ and fails
 (exit 1) only if an anchor fails, the TTF differs from the recorded one, or
 another point fails although the placement was within budget (over budget,
 the search stopped with points failing by design; it says so). --build-only
-writes build/place/committed-font/. --dry-run measures the starting set at
---max-points points, three times (cold, with the references cached, all
-cached), and writes build/place/dry-run.md only.
+writes build/place/committed-font/ and prints the sha256 and whether they are
+the ones in MASTERS; it exits 0 either way (CI's check_builds and --strict
+judge them). With --record it writes them, and the toolchain, into MASTERS'
+"font" and changes nothing else there. --notes writes DATA_NOTE and EVIDENCE
+from the placement --from-committed saved (build/place/placement.pkl), saying
+so in their first lines. --fixed writes what a search does, with no search.
+--dry-run measures the starting set at --max-points points, three times
+(cold, with the references cached, all cached), and writes
+build/place/dry-run.md only.
 """
 
 from __future__ import annotations
@@ -66,17 +74,20 @@ import hashlib
 import itertools
 import json
 import pickle
+import platform
 import shutil
+import subprocess
 import sys
 import time
 import warnings
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from scipy.stats import qmc
 
-from tools.build.variable import ROOT, BuildReport, build_variable, location_text
+from tools.build.variable import ROOT, BuildReport, build_variable, installed_versions, location_text
 from tools.geom.plan import GlyphPlan, PlanError
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.generate import CACHE
@@ -382,6 +393,26 @@ def measure_all(
     return [v[0] for v in values], [v[1] for v in values]
 
 
+AXIS_ENDS = "no master at "  # build_variable's warning: the axis ends a master set leaves out
+
+
+@contextmanager
+def axis_ends_quiet():
+    """Around a build: build_variable's AXIS_ENDS warning is dropped (the
+    axis ends are measured, not warned of), and every other warning, such
+    as quantize's "rounding left defects", is printed to stderr, even if
+    it repeats."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", UserWarning)
+        try:
+            yield
+        finally:
+            for w in caught:
+                if issubclass(w.category, UserWarning) and str(w.message).startswith(AXIS_ENDS):
+                    continue
+                print(f"warning: {w.category.__name__}: {w.message}", file=sys.stderr, flush=True)
+
+
 def _where(loc: Location, anchor: str | None) -> str:
     return location_text(loc) + (f" ({anchor})" if anchor else "")
 
@@ -439,8 +470,7 @@ class _Search:
         if trial.exists():
             shutil.rmtree(trial)
         t = time.perf_counter()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)  # axis ends: measured, not warned
+        with axis_ends_quiet():  # axis ends: measured, not warned
             report = self.build(ms, trial, plans=plans, **self.build_kwargs)
         seconds["build"] = time.perf_counter() - t
         t = time.perf_counter()
@@ -679,16 +709,39 @@ def file_sha256(path: Path) -> str | None:
         return None
 
 
-def masters_data(pl: Placement) -> dict:
+def tool_version(cmd: str) -> str | None:
+    """The first line of `cmd --version`, or None if `cmd` is not on PATH."""
+    if shutil.which(cmd) is None:
+        return None
+    out = subprocess.run([cmd, "--version"], capture_output=True, text=True, check=False).stdout
+    return out.splitlines()[0].strip() if out.strip() else None
+
+
+def toolchain() -> dict[str, str | None]:
+    """What the font's bytes depend on besides the sources: TeX's mf and
+    mpost, Python, and the pinned packages (variable.PINNED). Recorded in
+    MASTERS next to the hashes; nothing checks it, it says what built them."""
+    return {"python": platform.python_version(), "mf": tool_version("mf"),
+            "mpost": tool_version("mpost"), **installed_versions()}
+
+
+def font_record(ttf: Path, woff2: Path) -> dict:
+    """MASTERS' "font": the TTF's and WOFF2's sha256, and the toolchain."""
+    return {"ttf_sha256": file_sha256(ttf), "woff2_sha256": file_sha256(woff2), "toolchain": toolchain()}
+
+
+def masters_data(pl: Placement, how: str = "") -> dict:
+    """MASTERS' contents for `pl`, made by `COMMAND + how` (" --fixed" for
+    the grid and anchors, "" for the search)."""
     return {
-        "generated_by": COMMAND,
+        "generated_by": COMMAND + how,
         "axes": {t: [_num(a) for a in AXES[t]] for t in TAGS},
         "test_points": {"seed": SEED, "samples": SAMPLES, "count": len(pl.points)},
         "masters": [
             {"location": {t: _num(getattr(loc, t)) for t in TAGS}, "reason": reason}
             for loc, reason in pl.masters
         ],
-        "font": {"ttf_sha256": file_sha256(pl.report.ttf), "woff2_sha256": file_sha256(pl.report.woff2)},
+        "font": font_record(pl.report.ttf, pl.report.woff2),
         "size": {
             "woff2_bytes": pl.report.woff2_bytes,
             "glyphs": pl.report.glyphs,
@@ -699,9 +752,47 @@ def masters_data(pl: Placement) -> dict:
     }
 
 
-def write_masters(pl: Placement, path: Path = MASTERS) -> None:
+def write_masters(pl: Placement, path: Path = MASTERS, how: str = "") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(masters_data(pl), indent=2) + "\n")
+    path.write_text(json.dumps(masters_data(pl, how), indent=2) + "\n")
+
+
+def record_font(rep: BuildReport, path: Path = MASTERS) -> None:
+    """`--build-only --record`: MASTERS' "font" (the two sha256 and the
+    toolchain) set to `rep`'s; every other field, the masters and the
+    measurements, kept as they are, in their order."""
+    path = Path(path)
+    data = json.loads(path.read_text())
+    data["font"] = {**data.get("font", {}), **font_record(rep.ttf, rep.woff2)}
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def build_only_lines(ttf, woff2, got: dict[str, str | None], recorded: dict, tools: dict) -> list[str]:
+    """What --build-only prints: the two files, their sha256 as
+    check_builds.read_hashes reads them (`got`: by "ttf" and "woff2"), then
+    how they compare with `recorded` (MASTERS) and, if they differ, which
+    of the toolchain `tools` differs from the recorded one. No other line
+    starts "ttf sha256" or "woff2 sha256"."""
+    lines = [str(ttf), str(woff2), f"ttf sha256 {got['ttf']}", f"woff2 sha256 {got['woff2']}"]
+    font = recorded.get("font", {})
+    bad = []
+    for kind in ("ttf", "woff2"):
+        want = font.get(f"{kind}_sha256")
+        if want is None:
+            bad.append(f"note: masters.json records no {kind} sha256")
+        elif got[kind] != want:
+            bad.append(f"MISMATCH: the {kind} differs from masters.json: built {got[kind]}, recorded {want}")
+    if not bad:
+        return [*lines, "ok: the TTF and WOFF2 are the ones recorded in masters.json"]
+    was = font.get("toolchain")
+    if was is None:
+        bad.append("note: masters.json records no toolchain")
+    else:
+        moved = [f"{k} {tools.get(k)} (recorded {was.get(k)})" for k in sorted(set(was) | set(tools))
+                 if was.get(k) != tools.get(k)]
+        bad.append("toolchain differs: " + ", ".join(moved) if moved else "toolchain as recorded")
+    bad.append(f"if these bytes are right, record them: {COMMAND} --build-only --record")
+    return [*lines, *bad]
 
 
 def read_masters(path: Path = MASTERS) -> list[tuple[Location, str]]:
@@ -781,24 +872,51 @@ def _size_line(pl: Placement) -> str:
     )
 
 
+def _searched(pl: Placement) -> bool:
+    """Whether a search ran (more than the starting set was evaluated)."""
+    return any(r["what"] != "start" for r in pl.rounds)
+
+
 def _over_budget_lines(pl: Placement) -> list[str]:
     if not pl.over_budget:
         return []
-    lines = ["", "The search stopped over the budget with every anchor passing (anchors win); "
-             "the other failing points are reported, not fixed."]
+    searched = _searched(pl)
+    failing = sum(bool(r.failures) for r in pl.results if not r.anchor)
+    if searched:
+        why = "The search stopped over the budget with every anchor passing (anchors win)"
+    else:
+        why = "No search ran: these masters were built and measured as they are, over the budget"
+    accepted = sum(bool(getattr(r, "accepted", [])) for r in pl.results)
+    if failing:
+        tail = f"; {failing} failing interior point(s) are reported, not fixed."
+    elif accepted:
+        tail = (f"; every test point passes, {accepted} of them past {INTERP_UNITS:g} units as Jon "
+                "accepted (measure.ACCEPTED_INTERIOR).")
+    else:
+        tail = "; every test point passes."
+    lines = ["", why + tail]
     last = _interior_last(pl.masters)
     if last:
         lines.append(f"The kept font's last master was added for an interior point: {last}.")
     return lines
 
 
-def data_note(pl: Placement, how: str) -> str:
+def _generated(how: str, measured: str | None) -> str:
+    """"Generated by ..." for a note: `COMMAND + how`, and with `measured`
+    the run (`COMMAND + measured`) whose saved placement it was written from."""
+    text = f"Generated by `{COMMAND}{how}`"
+    if measured is not None:
+        text += f" from the placement `{COMMAND}{measured}` built, measured and saved (`build/place/placement.pkl`)"
+    return text
+
+
+def data_note(pl: Placement, how: str, measured: str | None = None) -> str:
     """notes/phase2-data.md: the placement's outcome."""
     passing = sum(not r.failures for r in pl.results)
     lines = [
         "# Phase 2 data: the four-axis variable roman",
         "",
-        f"Generated by `{COMMAND}{how}`; the details are in "
+        f"{_generated(how, measured)}; the details are in "
         "`notes/evidence/phase2/placement.md`.",
         "",
         "## Masters",
@@ -824,12 +942,12 @@ def data_note(pl: Placement, how: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def evidence(pl: Placement, how: str) -> str:
+def evidence(pl: Placement, how: str, measured: str | None = None) -> str:
     """notes/evidence/phase2/placement.md: the search, the drift, every point."""
     lines = [
         "# Master placement",
         "",
-        f"Generated by `{COMMAND}{how}`. Test points: the {len(ANCHORS)} anchors, the 16 corners "
+        f"{_generated(how, measured)}. Test points: the {len(ANCHORS)} anchors, the 16 corners "
         f"and 32 edge midpoints of the axis box, and {SAMPLES} Sobol points (seed {SEED}).",
         "",
         "## Masters",
@@ -840,9 +958,9 @@ def evidence(pl: Placement, how: str) -> str:
         "",
         _size_line(pl),
         "",
-        "## The search",
-        "",
-        "Each step, then the plan fields that changed with it, per glyph (spec §1c).",
+        *(["## The search", "", "Each step, then the plan fields that changed with it, per glyph (spec §1c)."]
+          if _searched(pl) else
+          ["## The run", "", "No search: the masters were built and measured once, as they are."]),
         "",
         *pl.log,
         "",
@@ -911,8 +1029,7 @@ def build_committed(
     locs = [loc for loc, _ in read_masters(path or MASTERS)]
     ms = _generate(generate, locs, workers)
     kwargs = _build_kwargs(build, workers)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
+    with axis_ends_quiet():
         plans = plan(ms) if workers is None else plan(ms, workers=workers)
         return build(ms, Path(out_dir), plans=plans, **kwargs)
 
@@ -948,6 +1065,30 @@ def committed_verdict(pl: Placement, recorded: dict, strict: bool = False) -> tu
     if code == 0:
         lines.append("ok: every anchor exact" + ("" if want is None else ", the TTF as committed"))
     return code, lines
+
+
+def write_notes(say: Callable[[str], None] = print, measured: str = " --from-committed") -> int:
+    """--notes: DATA_NOTE and EVIDENCE from PLACEMENT, which a --from-committed
+    run saves; 1 (nothing written) unless it is of MASTERS' masters at
+    every test point and, where its TTF is still there, of the recorded TTF."""
+    try:
+        pl = load_placement(PLACEMENT)
+    except (OSError, EOFError, pickle.UnpicklingError, AttributeError) as e:
+        say(f"no saved placement ({e}): run {COMMAND} --from-committed first")
+        return 1
+    if pl.masters != read_masters(MASTERS) or pl.points != test_points():
+        say(f"{PLACEMENT} is not of the committed masters at every test point: run {COMMAND} --from-committed")
+        return 1
+    want = json.loads(MASTERS.read_text()).get("font", {}).get("ttf_sha256")
+    got = file_sha256(pl.report.ttf)
+    if got is not None and want is not None and got != want:
+        say(f"{PLACEMENT}'s TTF is not the recorded one ({got} != {want})")
+        return 1
+    DATA_NOTE.write_text(data_note(pl, " --notes", measured))
+    EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
+    EVIDENCE.write_text(evidence(pl, " --notes", measured))
+    say(f"wrote {DATA_NOTE} and {EVIDENCE}")
+    return 0
 
 
 # --- the dry run -------------------------------------------------------------
@@ -1013,11 +1154,18 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--from-committed", action="store_true",
                       help="build and measure MASTERS, no search; reports under --out/committed")
     mode.add_argument("--build-only", action="store_true",
-                      help="build the font from MASTERS into --out/committed-font; nothing measured")
+                      help="build the font from MASTERS into --out/committed-font; nothing measured. "
+                      "Prints the sha256 and whether they are the recorded ones; exits 0 either way")
+    mode.add_argument("--notes", action="store_true",
+                      help="write the committed notes (DATA_NOTE, EVIDENCE) from the placement a "
+                      "--from-committed run saved for MASTERS; nothing built or measured")
     mode.add_argument("--dry-run", action="store_true", help="timings only; writes --out/dry-run.md")
     mode.add_argument("--fixed", action="store_true",
                       help="no search: build and measure fixed_start() (grid + anchors), and write "
                       "the committed outputs as a search would")
+    ap.add_argument("--record", action="store_true",
+                    help="with --build-only: write the built font's sha256 and the toolchain into MASTERS "
+                    "(nothing else in it changes)")
     ap.add_argument("--strict", action="store_true",
                     help="with --from-committed: any failing point fails the run, over budget or not")
     ap.add_argument("--max-points", type=int, help="measure this many test points, spread through the list")
@@ -1027,14 +1175,26 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.strict and not args.from_committed:
         ap.error("--strict only applies with --from-committed")
+    if args.record and not args.build_only:
+        ap.error("--record only applies with --build-only")
 
     def say(line: str) -> None:
         print(line, flush=True)
 
     if args.build_only:
+        # 0 whenever the font was built, its bytes recorded or not: CI tees
+        # this under pipefail and must still upload the hashes, for
+        # check_builds (and --from-committed --strict) to fail on
         rep = build_committed(args.out / "committed-font", MASTERS, workers=args.workers)
-        print(f"{rep.ttf}\n{rep.woff2}\nttf sha256 {file_sha256(rep.ttf)}\nwoff2 sha256 {file_sha256(rep.woff2)}")
+        got = {"ttf": file_sha256(rep.ttf), "woff2": file_sha256(rep.woff2)}
+        for line in build_only_lines(rep.ttf, rep.woff2, got, json.loads(MASTERS.read_text()), toolchain()):
+            print(line, flush=True)
+        if args.record:
+            record_font(rep, MASTERS)
+            print(f"recorded in {MASTERS}: the two sha256 and the toolchain")
         return 0
+    if args.notes:
+        return write_notes(say)
     points = test_points()
     if args.max_points:
         points = spread(points, args.max_points)
@@ -1085,13 +1245,14 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         print(f"reports in {out}")
         return code
-    write_masters(pl, MASTERS)
+    write_masters(pl, MASTERS, how)
     save_placement(pl, PLACEMENT)
     DATA_NOTE.write_text(data_note(pl, how))
     EVIDENCE.parent.mkdir(parents=True, exist_ok=True)
     EVIDENCE.write_text(evidence(pl, how))
     if pl.over_budget:
-        print("over budget: the search stopped once every anchor passed; see the notes")
+        print("over budget" + (": the search stopped once every anchor passed" if _searched(pl) else "")
+              + "; see the notes")
         return 1 if any(r.failures for r in pl.results if r.anchor) else 0
     return 1 if failing else 0
 
