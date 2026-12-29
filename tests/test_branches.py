@@ -96,10 +96,12 @@ def test_forced_for_names_both_hooks():
 
 def test_grid():
     locs = grid()
-    assert len(locs) == 21 * 7 * 17
+    assert len(locs) == 21 * 11 * 17
     assert {loc.slnt for loc in locs} == {0}
     assert {loc.wght for loc in locs} == set(range(300, 801, 25))
-    assert {loc.wdth for loc in locs} == {90, 97.5, 100, 107.5, 115, 122.5, 125}
+    # 90-125 as before the widening (Jon, 2026-12-29), then 5 apart to the new ends
+    assert {loc.wdth for loc in locs} == {80, 85, 90, 97.5, 100, 107.5, 115, 122.5, 125, 130, 135}
+    assert (min(loc.wdth for loc in locs), max(loc.wdth for loc in locs)) == AXES["wdth"]
     opsz = sorted({loc.opsz for loc in locs})
     assert opsz[:3] == [5, 5.5, 6] and opsz[-3:] == [17.28, 20.64, 24]
     for loc in ANCHORS.values():
