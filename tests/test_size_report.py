@@ -143,7 +143,7 @@ def test_load_placement_rejects_what_is_neither(tmp_path):
 def test_panels_cover_the_axis_ends_and_the_masters_planes():
     p = fake_placement()
     keys = panel_keys(p)
-    for end in [(90, 0), (125, 0), (90, -12.0), (125, -12.0), (100, 0)]:
+    for end in [(80, 0), (135, 0), (80, -12.0), (135, -12.0), (100, 0)]:
         assert end in keys
     assert len(keys) == 5
 
@@ -170,7 +170,7 @@ def test_grid_rows():
     assert [r[0].wght for r in rows[:5]] == [300, 400, 550, 700, 800]
     assert all([c.opsz for c in r] == [5, 10, 24] for r in rows)
     assert all((c.wdth, c.slnt) == (100, 0) for r in rows[:5] for c in r)
-    assert all(c.wdth == 125 for c in rows[5])
+    assert all(c.wdth == 135 for c in rows[5])  # wdth max
     assert all(c.slnt == -12 for c in rows[6])
 
 

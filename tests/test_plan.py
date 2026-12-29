@@ -29,8 +29,9 @@ from tools.mfrun.spy import Item
 
 # the default, cmb10, and the optical size axis' ends (controller, 2026-12-27)
 FOUR = [(400, 100, 10, 0), (700, 100, 10, 0), (400, 100, 5, 0), (400, 100, 24, 0)]
-# the box's corners, where Task 6's scan saw structures change
-CORNERS = list(itertools.product((300, 800), (90, 125), (5, 24), (0, -12)))
+# the box's corners, where Task 6's scan saw structures change (wdth 80-135
+# since Jon widened it, 2026-12-29)
+CORNERS = list(itertools.product((300, 800), (80, 135), (5, 24), (0, -12)))
 # glyphs whose structure changes between locations (notes/evidence/phase2/branches.md,
 # the 6b register), and a spread of others
 CHANGING = {"Q": "Q", "q": "q", "5": "5", "fl": 0o15, "ffl": 0o17, "fi": 0o14,

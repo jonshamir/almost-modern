@@ -218,10 +218,10 @@ def master_figure(placement, path: Path, note: str = "") -> None:
 
 def grid_rows() -> list[list[Location]]:
     """The specimen grid: a row per wght, a column per opsz (wdth 100, slnt 0),
-    then a row at wdth 125 and one at slnt -12 (wght 400)."""
+    then a row at wdth max and one at slnt min (wght 400)."""
     rows = [[Location(w, 100, o, 0) for o in GRID_OPSZ] for w in GRID_WGHT]
-    rows.append([Location(400, 125, o, 0) for o in GRID_OPSZ])
-    rows.append([Location(400, 100, o, -12) for o in GRID_OPSZ])
+    rows.append([Location(400, AXES["wdth"][1], o, 0) for o in GRID_OPSZ])
+    rows.append([Location(400, 100, o, AXES["slnt"][0]) for o in GRID_OPSZ])
     return rows
 
 

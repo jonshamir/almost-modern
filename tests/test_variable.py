@@ -68,7 +68,7 @@ def test_designspace_rules_are_the_switch_rule():
                 assert c.get("minimum", lo) >= lo and c.get("maximum", hi) <= hi
     # the designspace's own evaluation agrees with the rule on a grid
     for wght in range(300, 801, 50):
-        for wdth in (90, 100, 110, 115, 120, 125):
+        for wdth in (80, 90, 100, 110, 115, 120, 125, 135):  # the ends (80, 135) too
             for opsz in (5, 6, 7.5, 9, 10, 11.5, 12, 14, 17.28, 24):
                 for slnt in (0, -9.46, -12):
                     loc = Location(wght, wdth, opsz, slnt)
@@ -108,10 +108,10 @@ def test_build_refuses_bad_master_lists(tmp_path):
 def test_uncovered_axis_ends():
     ends = uncovered_axis_ends([_stand_in(DEFAULT, ()), _stand_in(ANCHORS["cmb10"], ())])
     assert ends == [
-        "wght=300 (min)", "wght=800 (max)", "wdth=90 (min)", "wdth=125 (max)",
+        "wght=300 (min)", "wght=800 (max)", "wdth=80 (min)", "wdth=135 (max)",
         "opsz=5 (min)", "opsz=24 (max)", "slnt=-12 (min)",
     ]
-    corners = [DEFAULT, Location(300, 90, 5, -12), Location(800, 125, 24, 0)]
+    corners = [DEFAULT, Location(300, 80, 5, -12), Location(800, 135, 24, 0)]
     assert uncovered_axis_ends([_stand_in(loc, ()) for loc in corners]) == []
 
 
@@ -200,7 +200,7 @@ def test_spaces(two_master_font):
 
     cmap = TTFont(two_master_font.ttf).getBestCmap()
     assert (cmap[0x20], cmap[0xA0]) == ("space", "uni00A0")
-    for loc in (DEFAULT, ANCHORS["cmb10"], Location(550, 100, 10, 0), Location(800, 125, 24, -12)):
+    for loc in (DEFAULT, ANCHORS["cmb10"], Location(550, 100, 10, 0), Location(800, 135, 24, -12)):  # a corner
         f = instantiateVariableFont(TTFont(two_master_font.ttf), vars(loc))
         for name in ("space", "uni00A0"):
             assert f["glyf"][name].numberOfContours == 0, (name, loc)
@@ -251,7 +251,7 @@ def test_rules_reach_gsub(two_master_font):
     gsub = f["GSUB"].table
     tags = {fr.FeatureTag for fr in gsub.FeatureList.FeatureRecord}
     assert tags == {"rvrn"}
-    for loc in (DEFAULT, *ANCHORS.values(), Location(600, 100, 8, 0), Location(800, 125, 5, -12)):
+    for loc in (DEFAULT, *ANCHORS.values(), Location(600, 100, 8, 0), Location(800, 135, 5, -12)):  # a corner
         subs = _substitutions(f, loc)
         want = {g: f"{g}.alt" for g in BRANCHES if rule_side(g, loc)}
         assert subs == want, loc

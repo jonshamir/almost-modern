@@ -171,7 +171,7 @@ def test_overlay_variant_is_the_faithful_almbase():
     assert DEVIATIONS == {HAIRLINE_FLOOR, OVERSHOOT_FLOOR, APEX_FLOOR, *BULB_DEVIATIONS}
 
 
-HEAVY_BIG = Location(800, 125, 24, 0)  # o# < 0 before the overshoot floor (Task 7)
+HEAVY_BIG = Location(800, 135, 24, 0)  # the heavy, large corner: o# < 0 before the overshoot floor (Task 7)
 NO_O_FLOOR = frozenset({OVERSHOOT_FLOOR})
 
 
@@ -211,7 +211,7 @@ def test_omit_gives_knuths_bulb_in_both_runs():
 
 
 # Task 6's failure list (notes/evidence/phase2/branches.md, before the floor):
-# Knuth's "bad pos" at every wdth of the grid
+# Knuth's "bad pos" at every wdth of the grid as it was then (wdth 90-125)
 FAILED_BEFORE_FLOOR = [
     Location(w, d, s, 0)
     for d in (90, 97.5, 100, 107.5, 115, 122.5, 125)
