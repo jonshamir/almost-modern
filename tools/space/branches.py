@@ -12,7 +12,7 @@ The variable font carries both forms and swaps them by feature-variation
 rules: a union of at most MAX_BOXES axis-aligned boxes per glyph
 (`switch_rule`), read from sources/designspace/rules.json. Inside any of its
 boxes the glyph takes the side other than its side at DEFAULT. The rule puts
-every Knuth anchor on Knuth's side; between anchors it may differ from Knuth's test, and there the 20-unit check
+every Knuth anchor on Knuth's side; between anchors it may differ from Knuth's test, and there the 80-unit check
 compares against direct generation forced the way the rule says
 (`forced_for`).
 
@@ -602,7 +602,7 @@ def _report(
         "",
         "## Where the rule differs from Knuth's test (slnt 0 grid)",
         "",
-        "Not failures: between anchors the 20-unit check compares against direct "
+        "Not failures: between anchors the 80-unit check compares against direct "
         "generation with the branch forced the way the rule says.",
         "",
     ]
