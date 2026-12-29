@@ -662,7 +662,7 @@ def report(ttf: Path, anchors: list[str], results: list[PointResult], seconds: f
         "At an anchor every check_glyph check and exact advances are also run "
         "(failures column).",
         "",
-        "| location | worst (units) | glyph | glyphs over 20 | failures |",
+        f"| location | worst (units) | glyph | glyphs over {INTERP_UNITS:g} | failures |",
         "|---|---:|---|---:|---:|",
         *(_row(r) for r in results),
         "",
