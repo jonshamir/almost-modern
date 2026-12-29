@@ -402,3 +402,23 @@ def test_master_model_is_the_fonts_arithmetic(tmp_path):
     assert vm.deltaWeights[k][o] == pytest.approx(2 / 7.28)
     assert weights[k][o] == f2(2 / 14, 14) / f2(7.28 / 14, 14)
     assert weights[k][o] != vm.deltaWeights[k][o]
+
+
+def test_master_scalars_refuse_an_axis_map(tmp_path):
+    """The scalars normalize each location without avar: a designspace axis
+    with a map would be read wrong, so it is refused."""
+    from tools.build.quantize import master_scalars
+    from tools.build.variable import designspace
+    from tools.space.axes import Location
+    from tools.space.masters import Master
+
+    sources = []
+    for i, loc in enumerate([Location(400, 100, 10, 0), Location(700, 100, 10, 0)]):
+        path = tmp_path / f"m{i}.ufo"
+        ufoLib2.Font().save(path)
+        sources.append((Master(loc, {}, {}), path))
+    doc = designspace(sources)
+    assert master_scalars(doc)  # no map: fine
+    doc.axes[0].map = [(300, 300), (400, 450), (800, 800)]
+    with pytest.raises(ValueError, match="map"):
+        master_scalars(doc)

@@ -559,10 +559,14 @@ def master_scalars(doc) -> Scalars:
     variation_model(doc) (by position) at the source's location, as the
     font computes it: the location as fvar holds it (16.16), normalized
     and then rounded to F2Dot14, as are the supports' regions in gvar and
-    HVAR. Zero scalars are left out."""
+    HVAR. Zero scalars are left out. ValueError if an axis has a map
+    (avar): the normalization here is the plain one."""
     from fontTools.misc.fixedTools import floatToFixedToFloat
     from fontTools.varLib.models import normalizeValue, supportScalar
 
+    mapped = [a.name for a in doc.axes if getattr(a, "map", None)]
+    if mapped:
+        raise ValueError(f"axis map (avar) on {', '.join(mapped)}: master_scalars normalizes without one")
     model = variation_model(doc)
     axes = {a.name: a for a in doc.axes}
     regions = [

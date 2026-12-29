@@ -574,3 +574,22 @@ def test_build_packages_are_pinned():
         assert f"{name.lower()}=={v}" in [d.lower() for d in deps]
     with pytest.raises(RuntimeError, match="ufo2ft 9.9"):
         check_pinned({**PINNED, "ufo2ft": "9.9"})
+
+
+def test_varlib_deltas_are_read_by_support():
+    """exact_variations reads varLib's deltas by region: a region varLib left
+    out (all its deltas zero) is zeros; a region that is none of the model's
+    supports, or a delta list of the wrong length, is an error, not zeros."""
+    from fontTools.ttLib.tables.TupleVariation import TupleVariation
+
+    from tools.build.variable import varlib_by_support
+
+    supports = [{}, {"wght": (0.0, 1.0, 1.0)}, {"opsz": (0.0, 1.0, 1.0)}]
+    tv = TupleVariation({"opsz": (0.0, 1.0, 1.0)}, [(1, 2), None, (3, 4)])
+    assert varlib_by_support([tv], supports, 3) == [[(0, 0)] * 3, [(0, 0)] * 3, [(1, 2), (0, 0), (3, 4)]]
+    other = TupleVariation({"wdth": (0.0, 1.0, 1.0)}, [(1, 2), (0, 0), (3, 4)])
+    with pytest.raises(ValueError, match="wdth"):
+        varlib_by_support([tv, other], supports, 3)
+    with pytest.raises(ValueError, match="coordinates"):
+        varlib_by_support([tv], supports, 4)
+

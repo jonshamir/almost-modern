@@ -343,6 +343,32 @@ def check_pinned(found: dict[str, str] | None = None) -> None:
         raise RuntimeError("not the pinned build packages: " + ", ".join(bad))
 
 
+def _region_key(support) -> tuple:
+    return tuple(sorted((t, tuple(v)) for t, v in support.items()))
+
+
+def varlib_by_support(variations, supports, length: int) -> list[list[tuple]]:
+    """One glyph's gvar deltas as varLib wrote them, by position of
+    `supports` (the default's, first, is zeros): each TupleVariation's
+    coordinates, None read as (0, 0), and zeros for a support with none
+    (varLib leaves out a region whose deltas are all zero). ValueError if a
+    variation's region is none of `supports`, or two share one, or one has
+    other than `length` coordinates: the regions and supports disagree, and
+    zeros would be wrong."""
+    keys = [_region_key(sup) for sup in supports]
+    old: dict[tuple, list] = {}
+    for tv in variations:
+        k = _region_key(tv.axes)
+        if k not in keys:
+            raise ValueError(f"gvar region {dict(tv.axes)} is none of the model's supports")
+        if k in old:
+            raise ValueError(f"gvar region {dict(tv.axes)} twice")
+        if len(tv.coordinates) != length:
+            raise ValueError(f"gvar region {dict(tv.axes)}: {len(tv.coordinates)} coordinates, not {length}")
+        old[k] = [c if c is not None else (0, 0) for c in tv.coordinates]
+    return [old.get(k, [(0, 0)] * length) for k in keys]
+
+
 def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     """gvar's deltas and HVAR, in place, so that the font at each master is
     that master exactly (`fonts`: the quantized ufoLib2 masters in the
@@ -374,19 +400,16 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     from fontTools import varLib
     from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-    def key(support) -> tuple:
-        return tuple(sorted((t, tuple(v)) for t, v in support.items()))
-
     order, weights = model
     gvar, glyf, hmtx = vf["gvar"], vf["glyf"], vf["hmtx"]
     advances = {}
     for name in vf.getGlyphOrder():
         g = glyf[name]
         n = 0 if g.numberOfContours == 0 else len(g.components) if g.isComposite() else len(g.coordinates)
-        old = {}
-        for tv in gvar.variations.get(name, []):
-            old[key(tv.axes)] = [c if c is not None else (0, 0) for c in tv.coordinates]
-        was = [old.get(key(sup), [(0, 0)] * (n + 4)) for sup in supports]  # varLib's, by position
+        try:
+            was = varlib_by_support(gvar.variations.get(name, []), supports, n + 4)  # varLib's, by position
+        except ValueError as e:
+            raise ValueError(f"{name}: {e}") from e
         if name not in fonts[0]:
             # varLib's: the right phantom point's x less the left's
             advances[name] = ([hmtx[name][0]] + [w[n + 1][0] - w[n][0] for w in was[1:]], supports)
