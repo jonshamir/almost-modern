@@ -333,6 +333,7 @@ Figures go to Jon as soon as they exist.
 
 - Jon: anchors exact at all 21 Knuth fonts, and they win over the budget.
 - Jon: the in-between tolerance is 20 units at UPM 2000. **Changed 2026-12-28 to 80 units** (4% of the em), after seeing the error figures (notes/evidence/phase2/decisions/tolerance-*.png); the anchors stay exact.
+- Jon, 2026-12-29: the masters are DEFAULT, the {min, default, max} grid (54) and every anchor off it (73 in all; `place.py --fixed`). One interior point is accepted past 80 units: g at wght 800 wdth 90 opsz 5 slnt −6 (96.47 units), capped at 97 in `measure.ACCEPTED_INTERIOR`. The size (7.2 KB WOFF2 per glyph, 2.9× the budget) is accepted until per-glyph masters (PLAN.md Phase 3).
 - Mine: `a` and `7` switch by design rules that put every anchor on
   Knuth's side; between anchors they are compared with the forced branch.
 - Mine: `ligs` fixed at 2; romsub glyphs go to Phase 3.

@@ -847,6 +847,9 @@ def evidence(pl: Placement, how: str) -> str:
     ]
     for i, r in enumerate(pl.results):
         fails = "; ".join(r.failures[:3]) + (f" (+{len(r.failures) - 3})" if len(r.failures) > 3 else "")
+        acc = getattr(r, "accepted", [])  # results pickled before ACCEPTED_INTERIOR have none
+        if acc:
+            fails = "; ".join([fails, *(f"accepted by Jon: {a}" for a in acc)]).lstrip("; ")
         lines.append(
             f"| {i} | {_kind(r)} | {_where(r.loc, r.anchor)} | {r.worst:.2f} | {r.worst_glyph} | {fails} |"
         )

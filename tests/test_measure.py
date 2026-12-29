@@ -384,3 +384,22 @@ def test_blank_spaces_need_no_generation(monkeypatch):
         monkeypatch.setattr(m, "instance", lambda ttf, loc, glyphs=glyphs: glyphs)
         r = m.measure_point(None, Location(550, 100, 10, 0), workers=1, cache=False)
         assert r.failures == want
+
+
+def test_accepted_interior_g_is_a_test_point_and_capped():
+    # Jon, 2026-12-29: g at the heaviest, narrowest, half-slanted 5 pt edge point
+    from tools.space.measure import ACCEPTED_INTERIOR, _interp_failure, accept_interior
+    from tools.space.place import test_points
+    from tools.space.axes import Location
+
+    loc = Location(800, 90, 5, -6)
+    assert (loc, "g") in ACCEPTED_INTERIOR
+    assert any(p == loc and a is None for p, a in test_points())
+    f = [_interp_failure("g", 96.47)]
+    assert accept_interior(loc, "g", 96.47, f)[0] == []
+    assert accept_interior(loc, "g", 96.47, f)[1].startswith("g: 96.47")
+    # past the ceiling, another glyph, another point, or another failure: not accepted
+    assert accept_interior(loc, "g", 98.0, [_interp_failure("g", 98.0)])[0]
+    assert accept_interior(loc, "y", 96.47, [_interp_failure("y", 96.47)])[0]
+    assert accept_interior(Location(800, 90, 5, 0), "g", 96.47, f)[0] == f
+    assert accept_interior(loc, "g", 96.47, ["g: not in the font"])[0]

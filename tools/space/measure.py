@@ -86,6 +86,15 @@ from tools.space.masters import code_closure, write_atomic
 from tools.space.pool import default_workers, run_parallel
 
 INTERP_UNITS = 80.0  # font units at UPM 2000, away from the anchors (Jon, 2026-12-28; was 20)
+
+# Interior points Jon accepted past INTERP_UNITS: (location, glyph) -> the
+# ceiling it may not pass (the measured value, rounded up), so a regression
+# there still fails. An accepted point is reported in PointResult.accepted.
+ACCEPTED_INTERIOR: dict[tuple[Location, str], float] = {
+    # Jon, 2026-12-29: 96.47 units in the 73-master font (heaviest, narrowest,
+    # half-slanted 5 pt corner of the space); not worth a master.
+    (Location(800, 90, 5, -6), "g"): 97.0,
+}
 TAGS = ("wght", "wdth", "opsz", "slnt")
 FEATURE = "rvrn"  # where varLib puts the designspace rules
 
@@ -218,6 +227,21 @@ class PointResult:
     worst_glyph: str
     failures: list[str]
     distances: dict[str, float] = field(default_factory=dict)  # per glyph, units
+    accepted: list[str] = field(default_factory=list)  # ACCEPTED_INTERIOR entries that applied
+
+
+def accept_interior(loc: Location, name: str, d: float, failures: list[str]) -> tuple[list[str], str | None]:
+    """`failures` for glyph `name` at interior point `loc`, without the
+    INTERP_UNITS one if ACCEPTED_INTERIOR accepts `d` there; the note for
+    PointResult.accepted, or None."""
+    ceiling = ACCEPTED_INTERIOR.get((loc, name))
+    if ceiling is None or not d <= ceiling or failures != [_interp_failure(name, d)]:
+        return failures, None
+    return [], f"{name}: {d:.2f} units, accepted to {ceiling:g} (ACCEPTED_INTERIOR)"
+
+
+def _interp_failure(name: str, d: float) -> str:
+    return f"{name}: {d:.2f} units from direct generation > {INTERP_UNITS:g}"
 
 
 def _check_failures(name: str, c: GlyphCheck) -> list[str]:
@@ -405,7 +429,7 @@ def _interior_job(
         ref = new = ref_edge(ch)
     d = edge_distance(ref, out_edge(ch, out), TIGHT_RES)
     if not d <= INTERP_UNITS:
-        return d, [f"{out.name}: {d:.2f} units from direct generation > {INTERP_UNITS:g}"], new
+        return d, [_interp_failure(out.name, d)], new
     return d, [], new
 
 
@@ -458,7 +482,7 @@ def point_key(loc: Location, anchor: str | None = None) -> str:
         parts = ["interior", cache_key(params, "overlay", forced_for(loc))]
     else:
         parts = ["anchor", anchor, cache_key(params, "overlay", {}), cache_key(params, "knuth", {})]
-    text = "\0".join([*parts, f"{INTERP_UNITS!r} {TIGHT_UNITS!r} {TIGHT_RES!r}", _code_digest()])
+    text = "\0".join([*parts, f"{INTERP_UNITS!r} {TIGHT_UNITS!r} {TIGHT_RES!r}", _code_digest()])  # accepted: applied after the cache
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
@@ -574,14 +598,18 @@ def measure_point(
                 store.new_refs[name] = new_ref
     if store is not None:
         store.save()
-    worst, worst_glyph, distances = 0.0, "", {}
+    worst, worst_glyph, distances, accepted = 0.0, "", {}, []
     for name in names:
         d, f = found[name]
+        if anchor is None:
+            f, note = accept_interior(loc, name, d, f)
+            if note:
+                accepted.append(note)
         failures += f
         distances[name] = d
         if d > worst or not worst_glyph:
             worst, worst_glyph = d, name
-    return PointResult(loc, anchor, worst, worst_glyph, failures, distances)
+    return PointResult(loc, anchor, worst, worst_glyph, failures, distances, accepted)
 
 
 def measure_points(
