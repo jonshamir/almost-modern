@@ -33,7 +33,7 @@ What the font has and Knuth's fonts do not. No shape of his changes.
 
 ## How the effects are measured
 
-Each measured deviation is applied alone to Knuth's design (pixel constants at zero, every other deviation left out: `chars_at(loc, omit=...)`) and compared with Knuth's design; the last section compares the whole shipped design. Locations: the 21 anchors, the box's corners (wght 300/800 × wdth 90/125 × opsz 5/24, slnt 0), slnt −12 at the default, and one witness, wght 700 wdth 100 opsz 6, where Knuth's y loses its cut. Outlines come from the engine (build_outline) and are rasterised (up to 8 px per unit) on a window 40 units around the paint items that differ. *Added* and *removed* are ink areas in font units² (UPM 2000); the boundary distance is the Hausdorff distance between the two outlines' boundaries. A (glyph, location) pair is listed when its ink changes by at least 0.5 u² or Knuth's own pieces change their knot counts; bulb-nick's extra piece, painted at every location, is not counted by itself. Every comparison runs in a pool of worker processes, and outlines are built only for glyphs whose logged paint differs.
+Each measured deviation is applied alone to Knuth's design (pixel constants at zero, every other deviation left out: `chars_at(loc, omit=...)`) and compared with Knuth's design; the last section compares the whole shipped design. Locations: the 21 anchors, the box's corners (wght 300/800 × wdth 80/135 × opsz 5/24, slnt 0), slnt −12 at the default, and one witness, wght 700 wdth 100 opsz 6, where Knuth's y loses its cut. Outlines come from the engine (build_outline) and are rasterised (up to 8 px per unit) on a window 40 units around the paint items that differ. *Added* and *removed* are ink areas in font units² (UPM 2000); the boundary distance is the Hausdorff distance between the two outlines' boundaries. A (glyph, location) pair is listed when its ink changes by at least 0.5 u² or Knuth's own pieces change their knot counts; bulb-nick's extra piece, painted at every location, is not counted by itself. Every comparison runs in a pool of worker processes, and outlines are built only for glyphs whose logged paint differs.
 
 ## `pixel-constants-zero`: MetaPost-pixel constants at zero
 
@@ -61,7 +61,7 @@ Not measured here: it is the base every other comparison starts from (see the ev
 
 **Evidence.** [notes/evidence/phase2/decisions/light-end.png](evidence/phase2/decisions/light-end.png), [notes/evidence/phase2/decisions/light-clamp.png](evidence/phase2/decisions/light-clamp.png), [notes/evidence/phase2/branches.md](evidence/phase2/branches.md)
 
-**Measured.** 83 glyphs change at 2 of 31 locations; anchors changed: none. Largest ink added 13682.9 u², largest removed 2528.5 u², largest boundary distance 11.2 u.
+**Measured.** 83 glyphs change at 2 of 31 locations; anchors changed: none. Largest ink added 14101.5 u², largest removed 2614.5 u², largest boundary distance 10.0 u.
 
 ![hairline-floor](evidence/phase2/deviations/hairline-floor.png)
 
@@ -90,14 +90,14 @@ By location:
 | cmsl10 | 0 | 0 | 0 | 0 | — |
 | cmsl12 | 0 | 0 | 0 | 0 | — |
 | cmbxsl10 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 90 opsz 5 | 82 | 244972.4 | 19494.5 | 11.2 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
-| wght 300 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 5 | 83 | 266646.8 | 21624.3 | 9.2 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q r s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
-| wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 80 opsz 5 | 82 | 240373.0 | 18937.3 | 9.6 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
+| wght 300 wdth 80 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 5 | 83 | 271951.1 | 21904.3 | 10.0 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q r s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
+| wght 300 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 135 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
 | default, slnt -12 | 0 | 0 | 0 | 0 | — |
 | y witness: wght 700 wdth 100 opsz 6 | 0 | 0 | 0 | 0 | — |
 
@@ -105,89 +105,89 @@ By glyph:
 
 | glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
 |---|---|---|---|---|---|---|
-| Uppercase Greek Gamma (`#0`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1625.9 | 0.0 | 4.0 | same |
-| Uppercase Greek Delta (`#1`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7899.5 | 1630.0 | 4.8 | same |
-| Uppercase Greek Theta (`#2`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1101.3 | 0.0 | 4.0 | same |
-| Uppercase Greek Lambda (`#3`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7493.5 | 1323.1 | 4.4 | same |
-| Uppercase Greek Xi (`#4`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5493.8 | 0.0 | 4.3 | same |
-| Uppercase Greek Sigma (`#6`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6399.6 | 0.4 | 5.9 | same |
-| Uppercase Greek Upsilon (`#7`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2502.1 | 1171.1 | 4.1 | same |
-| Uppercase Greek Omega (`#10`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3623.8 | 1292.1 | 4.0 | same |
-| The ligature ff (`#11`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 148.0 | 0.1 | 2.9 | same |
-| The ligature fi (`#12`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 256.0 | 0.1 | 3.9 | same |
-| The ligature fl (`#13`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 43.9 | 0.0 | 1.0 | same |
-| The ligature ffi (`#14`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 510.3 | 0.1 | 4.0 | same |
-| The ligature ffl (`#15`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 159.7 | 0.1 | 2.8 | same |
-| Dotless letter j (`#17`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 76.2 | 0.4 | 2.1 | same |
-| Grave accent (`#18`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1123.3 | 66.1 | 2.0 | same |
-| Acute accent (`#19`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1123.3 | 66.1 | 2.0 | same |
-| Hachek (check) accent (`#20`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1721.3 | 0.0 | 2.0 | same |
-| Scandinavian circle accent (`#23`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1800.6 | 0.1 | 2.0 | same |
-| German letter es-zet (sharp s) (`#25`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 143.9 | 0.1 | 3.0 | same |
-| The ligature ae (`#26`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1047.3 | 0.1 | 3.9 | same |
-| The ligature oe (`#27`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 855.9 | 0.0 | 3.9 | same |
-| The ligature AE (`#29`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 11825.4 | 29.3 | 4.4 | same |
-| The ligature OE (`#30`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6448.6 | 0.0 | 4.1 | same |
-| Exclamation point (`!`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1968.1 | 8.1 | 2.0 | same |
-| Dollar sign (`$`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1632.5 | 0.3 | 4.5 | same |
-| Per cent sign (`%`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5456.6 | 459.4 | 4.4 | same |
-| Ampersand (`&`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6126.4 | 1213.4 | 4.2 | same |
-| Left parenthesis (`(`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1345.0 | 0.1 | 1.2 | same |
-| Right parenthesis (`)`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1343.5 | 0.1 | 1.2 | same |
-| Hyphen (`-`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 839.1 | 0.0 | 0.5 | same |
-| The numeral 1 (`1`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 97.8 | 43.5 | 0.7 | same |
-| The numeral 2 (`2`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1829.8 | 21.2 | 4.6 | same |
-| The numeral 3 (`3`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1147.1 | 0.2 | 4.7 | same |
-| The numeral 4 (`4`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2081.2 | 6.8 | 2.2 | same |
-| The numeral 5 (`5`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3188.5 | 170.4 | 4.5 | same |
-| The numeral 6 (`6`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 268.6 | 0.1 | 4.2 | same |
-| The numeral 7 (`7`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3631.6 | 0.0 | 4.2 | same |
-| The numeral 8 (`8`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3443.1 | 77.7 | 2.1 | same |
-| The numeral 9 (`9`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 198.3 | 0.1 | 3.9 | same |
-| Spanish open exclamation point (`<`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1968.2 | 8.0 | 2.0 | same |
-| Spanish open question mark (`>`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2197.5 | 0.2 | 4.2 | same |
-| Question mark (`?`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2183.8 | 0.0 | 4.5 | same |
-| At sign (`@`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 8578.2 | 214.9 | 4.2 | same |
-| The letter A (`A`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7399.8 | 1695.1 | 4.6 | same |
-| The letter C (`C`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4212.1 | 573.1 | 4.3 | same |
-| The letter E (`E`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5786.4 | 0.0 | 4.2 | same |
-| The letter F (`F`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3844.7 | 0.0 | 4.0 | same |
-| The letter G (`G`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2964.5 | 425.0 | 4.4 | same |
-| The letter J (`J`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 472.8 | 105.1 | 4.5 | same |
-| The letter K (`K`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6349.5 | 56.1 | 8.1 | same |
-| The letter L (`L`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1875.6 | 0.0 | 4.1 | same |
-| The letter M (`M`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 11975.6 | 1290.7 | 6.7 | same |
-| The letter N (`N`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 12720.8 | 2196.2 | 5.8 | same |
-| The letter R (`R`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 708.5 | 0.0 | 4.1 | same |
-| The letter S (`S`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3540.9 | 0.0 | 4.3 | same |
-| The letter T (`T`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3280.5 | 0.0 | 4.1 | same |
-| The letter U (`U`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5335.8 | 233.2 | 4.4 | same |
-| The letter V (`V`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 7724.8 | 1426.2 | 4.6 | same |
-| The letter W (`W`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 13682.9 | 2528.5 | 4.3 | same |
-| The letter X (`X`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6940.8 | 50.4 | 4.4 | same |
-| The letter Y (`Y`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4272.1 | 37.3 | 5.7 | same |
-| The letter Z (`Z`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3551.3 | 0.0 | 4.2 | same |
-| Circumflex (hat) accent (`^`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1846.6 | 0.0 | 2.0 | same |
-| The letter a (`a`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1144.6 | 58.7 | 4.2 | same |
-| The letter b (`b`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1270.6 | 0.0 | 3.6 | same |
-| The letter c (`c`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 989.1 | 14.8 | 3.9 | same |
-| The letter d (`d`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 864.3 | 0.0 | 3.7 | same |
-| The letter e (`e`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 878.7 | 0.0 | 3.8 | same |
-| The letter f (`f`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 33.1 | 0.0 | 1.3 | same |
-| The letter g (`g`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 453.7 | 105.3 | 2.5 | same |
-| The letter j (`j`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 76.2 | 0.4 | 2.1 | same |
-| The letter k (`k`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3893.7 | 60.8 | 9.2 | same |
-| The letter p (`p`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 860.5 | 0.0 | 3.9 | same |
-| The letter q (`q`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1513.4 | 0.0 | 4.2 | same |
-| The letter r (`r`) | — | wght 300 wdth 125 opsz 5 | 10.4 | 0.0 | 0.5 | same |
-| The letter s (`s`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2275.0 | 0.0 | 4.1 | same |
-| The letter t (`t`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2603.1 | 209.5 | 4.1 | same |
-| The letter v (`v`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4933.4 | 935.5 | 4.9 | same |
-| The letter w (`w`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 8493.4 | 1587.8 | 4.4 | same |
-| The letter x (`x`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4806.9 | 59.0 | 4.8 | same |
-| The letter y (`y`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6555.6 | 636.3 | 11.2 | same |
-| The letter z (`z`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2515.7 | 0.0 | 4.1 | same |
-| Long Hungarian umlaut accent (`}`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1584.9 | 176.6 | 2.0 | same |
+| Uppercase Greek Gamma (`#0`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1640.7 | 0.0 | 4.0 | same |
+| Uppercase Greek Delta (`#1`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 8240.3 | 1738.6 | 5.0 | same |
+| Uppercase Greek Theta (`#2`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1093.0 | 0.0 | 4.1 | same |
+| Uppercase Greek Lambda (`#3`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 7752.2 | 1441.4 | 4.6 | same |
+| Uppercase Greek Xi (`#4`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5689.2 | 0.0 | 4.3 | same |
+| Uppercase Greek Sigma (`#6`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 6606.1 | 0.0 | 6.2 | same |
+| Uppercase Greek Upsilon (`#7`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2525.3 | 1240.7 | 4.2 | same |
+| Uppercase Greek Omega (`#10`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3629.8 | 1295.6 | 4.1 | same |
+| The ligature ff (`#11`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 131.2 | 0.1 | 2.6 | same |
+| The ligature fi (`#12`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 173.3 | 0.1 | 3.4 | same |
+| The ligature fl (`#13`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 48.9 | 0.0 | 0.9 | same |
+| The ligature ffi (`#14`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 346.1 | 0.2 | 3.3 | same |
+| The ligature ffl (`#15`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 142.1 | 0.2 | 2.6 | same |
+| Dotless letter j (`#17`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 86.0 | 0.5 | 2.1 | same |
+| Grave accent (`#18`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1222.8 | 71.3 | 2.0 | same |
+| Acute accent (`#19`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1223.0 | 71.4 | 2.0 | same |
+| Hachek (check) accent (`#20`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1863.2 | 0.0 | 2.0 | same |
+| Scandinavian circle accent (`#23`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1809.6 | 0.1 | 2.1 | same |
+| German letter es-zet (sharp s) (`#25`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 83.3 | 0.0 | 2.4 | same |
+| The ligature ae (`#26`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 995.7 | 0.1 | 3.9 | same |
+| The ligature oe (`#27`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 872.8 | 0.0 | 3.9 | same |
+| The ligature AE (`#29`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 12043.0 | 30.8 | 4.7 | same |
+| The ligature OE (`#30`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 6515.3 | 0.0 | 4.0 | same |
+| Exclamation point (`!`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1962.8 | 7.9 | 2.0 | same |
+| Dollar sign (`$`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1736.7 | 0.1 | 4.8 | same |
+| Per cent sign (`%`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5475.9 | 449.0 | 4.4 | same |
+| Ampersand (`&`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 6202.8 | 1246.7 | 4.3 | same |
+| Left parenthesis (`(`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1352.8 | 0.3 | 1.3 | same |
+| Right parenthesis (`)`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1364.2 | 0.1 | 1.3 | same |
+| Hyphen (`-`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 921.0 | 0.0 | 0.5 | same |
+| The numeral 1 (`1`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 97.8 | 46.5 | 0.8 | same |
+| The numeral 2 (`2`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1855.6 | 24.9 | 4.8 | same |
+| The numeral 3 (`3`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 813.8 | 0.1 | 4.7 | same |
+| The numeral 4 (`4`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2184.7 | 6.2 | 2.3 | same |
+| The numeral 5 (`5`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3206.6 | 171.8 | 4.5 | same |
+| The numeral 6 (`6`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 176.5 | 0.1 | 3.8 | same |
+| The numeral 7 (`7`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3595.7 | 0.0 | 4.1 | same |
+| The numeral 8 (`8`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3499.7 | 66.8 | 2.3 | same |
+| The numeral 9 (`9`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 180.7 | 0.1 | 3.8 | same |
+| Spanish open exclamation point (`<`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1962.8 | 8.0 | 2.0 | same |
+| Spanish open question mark (`>`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2078.6 | 0.1 | 4.2 | same |
+| Question mark (`?`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2280.8 | 0.1 | 4.4 | same |
+| At sign (`@`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 8650.3 | 222.8 | 4.2 | same |
+| The letter A (`A`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 8045.5 | 1384.2 | 4.8 | same |
+| The letter C (`C`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 4295.6 | 589.9 | 4.2 | same |
+| The letter E (`E`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5786.9 | 0.0 | 4.0 | same |
+| The letter F (`F`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3792.6 | 0.0 | 4.1 | same |
+| The letter G (`G`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3020.7 | 428.0 | 4.2 | same |
+| The letter J (`J`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 488.0 | 110.5 | 4.4 | same |
+| The letter K (`K`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 6872.1 | 59.2 | 8.5 | same |
+| The letter L (`L`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1873.0 | 0.0 | 4.0 | same |
+| The letter M (`M`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 12100.0 | 1280.7 | 7.5 | same |
+| The letter N (`N`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 12232.7 | 2240.9 | 6.1 | same |
+| The letter R (`R`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 723.1 | 0.0 | 4.1 | same |
+| The letter S (`S`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3660.9 | 0.0 | 4.1 | same |
+| The letter T (`T`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3270.0 | 0.0 | 4.1 | same |
+| The letter U (`U`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5157.9 | 233.4 | 4.2 | same |
+| The letter V (`V`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 7991.8 | 1543.8 | 4.8 | same |
+| The letter W (`W`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 14101.5 | 2614.5 | 4.5 | same |
+| The letter X (`X`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 7377.7 | 53.0 | 4.6 | same |
+| The letter Y (`Y`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 4508.0 | 37.9 | 6.4 | same |
+| The letter Z (`Z`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3543.5 | 0.0 | 4.1 | same |
+| Circumflex (hat) accent (`^`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1978.4 | 0.0 | 2.1 | same |
+| The letter a (`a`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1199.4 | 65.9 | 4.1 | same |
+| The letter b (`b`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1356.8 | 0.0 | 3.7 | same |
+| The letter c (`c`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1015.7 | 15.3 | 3.9 | same |
+| The letter d (`d`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 945.4 | 0.0 | 3.9 | same |
+| The letter e (`e`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 898.8 | 0.0 | 3.9 | same |
+| The letter f (`f`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 39.5 | 0.0 | 1.4 | same |
+| The letter g (`g`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 457.5 | 106.9 | 2.5 | same |
+| The letter j (`j`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 86.0 | 0.5 | 2.1 | same |
+| The letter k (`k`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 4303.5 | 61.3 | 10.0 | same |
+| The letter p (`p`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 945.9 | 0.0 | 3.7 | same |
+| The letter q (`q`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1612.9 | 0.0 | 4.1 | same |
+| The letter r (`r`) | — | wght 300 wdth 135 opsz 5 | 16.2 | 0.1 | 0.7 | same |
+| The letter s (`s`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2342.7 | 0.0 | 4.2 | same |
+| The letter t (`t`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2618.0 | 218.2 | 4.1 | same |
+| The letter v (`v`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5143.9 | 1011.0 | 4.8 | same |
+| The letter w (`w`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 8791.8 | 1720.4 | 4.6 | same |
+| The letter x (`x`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5254.5 | 66.1 | 5.4 | same |
+| The letter y (`y`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 6823.6 | 680.6 | 9.6 | same |
+| The letter z (`z`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2529.5 | 0.0 | 4.1 | same |
+| Long Hungarian umlaut accent (`}`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1682.1 | 185.2 | 2.0 | same |
 
 ## `overshoot-floor`: Overshoot floor: o# is at least 1 unit
 
@@ -201,7 +201,7 @@ By glyph:
 
 **Evidence.** [notes/evidence/phase2/deviations/overshoot-floor.png](evidence/phase2/deviations/overshoot-floor.png), [notes/evidence/phase2/deviations/overshoot-floor-probe.md](evidence/phase2/deviations/overshoot-floor-probe.md)
 
-**Measured.** 63 glyphs change at 2 of 31 locations; anchors changed: none. Largest ink added 13803.2 u², largest removed 9829.1 u², largest boundary distance 7.2 u.
+**Measured.** 63 glyphs change at 2 of 31 locations; anchors changed: none. Largest ink added 15143.7 u², largest removed 11168.5 u², largest boundary distance 6.5 u.
 
 ![overshoot-floor](evidence/phase2/deviations/overshoot-floor.png)
 
@@ -230,14 +230,14 @@ By location:
 | cmsl10 | 0 | 0 | 0 | 0 | — |
 | cmsl12 | 0 | 0 | 0 | 0 | — |
 | cmbxsl10 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 24 | 63 | 263591.1 | 155380.8 | 7.2 | `C G J O Q R S U a b c d e f g h i j m n o p q r s t u y #2 #7 #10 0 1 2 3 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #24 #11 #12 #13 #14 #15` |
-| wght 800 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 125 opsz 24 | 63 | 350121.9 | 242498.9 | 5.9 | `C G J O Q R S U a b c d e f g h i j m n o p q r s t u y #2 #7 #10 0 1 2 3 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #24 #11 #12 #13 #14 #15` |
+| wght 300 wdth 80 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 80 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 24 | 63 | 243463.8 | 134744.0 | 6.5 | `C G J O Q R S U a b c d e f g h i j m n o p q r s t u y #2 #7 #10 0 1 2 3 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #24 #11 #12 #13 #14 #15` |
+| wght 800 wdth 135 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 135 opsz 24 | 63 | 380204.8 | 273271.3 | 6.2 | `C G J O Q R S U a b c d e f g h i j m n o p q r s t u y #2 #7 #10 0 1 2 3 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #24 #11 #12 #13 #14 #15` |
 | default, slnt -12 | 0 | 0 | 0 | 0 | — |
 | y witness: wght 700 wdth 100 opsz 6 | 0 | 0 | 0 | 0 | — |
 
@@ -245,69 +245,69 @@ By glyph:
 
 | glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
 |---|---|---|---|---|---|---|
-| Uppercase Greek Theta (`#2`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13803.2 | 9829.1 | 5.8 | same |
-| Uppercase Greek Upsilon (`#7`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 7148.8 | 4974.9 | 5.8 | same |
-| Uppercase Greek Omega (`#10`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6294.9 | 4191.9 | 5.7 | same |
-| The ligature ff (`#11`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3159.4 | 2202.8 | 3.0 | same |
-| The ligature fi (`#12`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2387.5 | 1560.2 | 3.0 | same |
-| The ligature fl (`#13`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1546.6 | 1046.2 | 2.9 | same |
-| The ligature ffi (`#14`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4071.9 | 2715.0 | 3.1 | same |
-| The ligature ffl (`#15`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3202.1 | 2150.3 | 2.9 | same |
-| Dotless letter i (`#16`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 777.5 | 253.0 | 2.9 | same |
-| Dotless letter j (`#17`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2017.9 | 865.5 | 3.4 | same |
-| Breve accent (`#21`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2499.7 | 3108.7 | 5.8 | same |
-| Macron (bar) accent (`#22`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4562.6 | 4562.6 | 5.6 | same |
-| Cedilla accent (`#24`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4270.7 | 4249.3 | 5.8 | same |
-| German letter es-zet (sharp s) (`#25`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3369.6 | 1774.6 | 3.0 | same |
-| The ligature ae (`#26`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8534.2 | 5760.3 | 4.5 | same |
-| The ligature oe (`#27`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 9716.2 | 6420.1 | 4.4 | same |
-| Scandinavian letter o/slash (`#28`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5409.2 | 3383.7 | 4.4 | same |
-| The ligature OE (`#30`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8835.4 | 7299.9 | 5.9 | same |
-| Scandinavian letter O/slash (`#31`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13264.6 | 9414.3 | 5.8 | same |
-| Exclamation point (`!`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1406.9 | 486.2 | 5.7 | same |
-| Dollar sign (`$`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4468.6 | 3679.9 | 3.0 | same |
-| Ampersand (`&`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 11452.9 | 7924.9 | 5.8 | same |
-| The numeral 0 (`0`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 9072.8 | 5117.7 | 5.9 | same |
-| The numeral 1 (`1`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2788.5 | 1657.8 | 5.8 | same |
-| The numeral 2 (`2`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3776.8 | 2544.7 | 5.8 | same |
-| The numeral 3 (`3`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8255.8 | 5517.1 | 5.8 | same |
-| The numeral 5 (`5`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 11212.7 | 8254.1 | 5.8 | same |
-| The numeral 6 (`6`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12674.9 | 8663.3 | 7.2 | same |
-| The numeral 7 (`7`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2027.5 | 1285.3 | 5.7 | same |
-| The numeral 8 (`8`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 9049.1 | 6583.7 | 5.8 | same |
-| The numeral 9 (`9`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12690.0 | 8670.2 | 6.7 | same |
-| Spanish open exclamation point (`<`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1406.9 | 486.4 | 5.7 | same |
-| Spanish open question mark (`>`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2603.4 | 2179.8 | 2.8 | same |
-| Question mark (`?`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2699.7 | 2275.5 | 2.8 | same |
-| At sign (`@`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10202.3 | 8431.3 | 3.0 | same |
-| The letter C (`C`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12653.2 | 9610.2 | 5.8 | same |
-| The letter G (`G`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 11839.6 | 8844.7 | 5.8 | same |
-| The letter J (`J`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3344.5 | 1904.7 | 5.9 | same |
-| The letter O (`O`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13019.0 | 8783.3 | 5.9 | same |
-| The letter Q (`Q`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12732.6 | 8426.1 | 5.9 | same |
-| The letter R (`R`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2478.1 | 1270.4 | 5.8 | same |
-| The letter S (`S`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10147.9 | 7375.2 | 5.8 | same |
-| The letter U (`U`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5263.3 | 3920.7 | 5.9 | same |
-| The letter a (`a`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4546.8 | 2864.2 | 4.4 | same |
-| The letter b (`b`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3782.7 | 2658.1 | 3.0 | same |
-| The letter c (`c`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4593.1 | 2973.9 | 4.4 | same |
-| The letter d (`d`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4062.5 | 2656.2 | 3.0 | same |
-| The letter e (`e`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5015.6 | 3113.8 | 4.4 | same |
-| The letter f (`f`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1533.2 | 1101.2 | 2.9 | same |
-| The letter g (`g`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6583.3 | 4867.7 | 5.9 | same |
-| The letter h (`h`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1524.9 | 990.7 | 2.9 | same |
-| The letter i (`i`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 777.5 | 253.0 | 2.9 | same |
-| The letter j (`j`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2017.9 | 865.5 | 3.4 | same |
-| The letter m (`m`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3816.7 | 2250.7 | 3.1 | same |
-| The letter n (`n`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2299.9 | 1252.8 | 2.9 | same |
-| The letter o (`o`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5750.8 | 3388.3 | 4.4 | same |
-| The letter p (`p`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4448.1 | 2880.1 | 3.1 | same |
-| The letter q (`q`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4153.3 | 2656.1 | 3.1 | same |
-| The letter r (`r`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2062.8 | 1496.5 | 3.4 | same |
-| The letter s (`s`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5209.7 | 3820.7 | 4.3 | same |
-| The letter t (`t`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1227.4 | 613.7 | 3.0 | same |
-| The letter u (`u`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3541.7 | 1548.7 | 2.8 | same |
-| The letter y (`y`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1034.9 | 591.7 | 5.3 | same |
+| Uppercase Greek Theta (`#2`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 15143.7 | 11168.5 | 5.9 | same |
+| Uppercase Greek Upsilon (`#7`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 7664.8 | 5950.8 | 5.8 | same |
+| Uppercase Greek Omega (`#10`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 6893.1 | 4817.4 | 5.9 | same |
+| The ligature ff (`#11`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3367.4 | 2412.8 | 3.0 | same |
+| The ligature fi (`#12`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2529.8 | 1698.7 | 3.1 | same |
+| The ligature fl (`#13`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1681.6 | 1198.1 | 3.0 | same |
+| The ligature ffi (`#14`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4361.9 | 2992.0 | 2.9 | same |
+| The ligature ffl (`#15`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3484.9 | 2447.3 | 3.0 | same |
+| Dotless letter i (`#16`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 777.8 | 253.3 | 2.9 | same |
+| Dotless letter j (`#17`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2061.6 | 920.0 | 3.6 | same |
+| Breve accent (`#21`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2709.9 | 3318.9 | 5.7 | same |
+| Macron (bar) accent (`#22`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5009.1 | 5009.1 | 5.6 | same |
+| Cedilla accent (`#24`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4574.8 | 4564.5 | 5.8 | same |
+| German letter es-zet (sharp s) (`#25`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3691.3 | 2102.8 | 3.0 | same |
+| The ligature ae (`#26`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9235.2 | 6493.1 | 4.5 | same |
+| The ligature oe (`#27`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 10626.4 | 7328.7 | 4.4 | same |
+| Scandinavian letter o/slash (`#28`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5892.3 | 3862.6 | 4.3 | same |
+| The ligature OE (`#30`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9654.9 | 8206.0 | 5.8 | same |
+| Scandinavian letter O/slash (`#31`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14596.6 | 10732.5 | 5.9 | same |
+| Exclamation point (`!`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1406.8 | 486.3 | 5.7 | same |
+| Dollar sign (`$`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4901.9 | 4126.4 | 3.0 | same |
+| Ampersand (`&`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 12292.1 | 8849.1 | 6.0 | same |
+| The numeral 0 (`0`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9956.0 | 5987.1 | 5.9 | same |
+| The numeral 1 (`1`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2954.8 | 1820.5 | 5.8 | same |
+| The numeral 2 (`2`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4068.4 | 2850.9 | 5.8 | same |
+| The numeral 3 (`3`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9019.4 | 6318.1 | 5.7 | same |
+| The numeral 5 (`5`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 12240.6 | 9300.5 | 5.8 | same |
+| The numeral 6 (`6`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 13896.4 | 9894.7 | 5.7 | same |
+| The numeral 7 (`7`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2249.0 | 1398.7 | 5.8 | same |
+| The numeral 8 (`8`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9879.7 | 7194.0 | 5.7 | same |
+| The numeral 9 (`9`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 13914.3 | 9892.9 | 5.7 | same |
+| Spanish open exclamation point (`<`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1407.1 | 486.5 | 5.7 | same |
+| Spanish open question mark (`>`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2853.4 | 2433.0 | 3.0 | same |
+| Question mark (`?`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2962.1 | 2537.1 | 3.0 | same |
+| At sign (`@`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 11146.4 | 9420.5 | 3.1 | same |
+| The letter C (`C`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 13785.8 | 10745.6 | 6.0 | same |
+| The letter G (`G`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 12949.0 | 9950.9 | 6.0 | same |
+| The letter J (`J`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3542.3 | 2125.0 | 5.8 | same |
+| The letter O (`O`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14300.8 | 10063.9 | 5.8 | same |
+| The letter Q (`Q`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14004.2 | 9697.9 | 6.2 | same |
+| The letter R (`R`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2586.7 | 1401.3 | 5.8 | same |
+| The letter S (`S`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 11079.6 | 8245.6 | 5.8 | same |
+| The letter U (`U`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5663.7 | 4331.1 | 5.9 | same |
+| The letter a (`a`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4850.3 | 3211.3 | 4.3 | same |
+| The letter b (`b`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4137.2 | 3022.5 | 3.1 | same |
+| The letter c (`c`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5007.1 | 3417.3 | 4.4 | same |
+| The letter d (`d`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4426.0 | 3027.1 | 3.0 | same |
+| The letter e (`e`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5435.5 | 3547.8 | 4.4 | same |
+| The letter f (`f`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1596.7 | 1165.7 | 2.9 | same |
+| The letter g (`g`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 7212.5 | 5517.8 | 6.2 | same |
+| The letter h (`h`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1653.7 | 1121.4 | 2.9 | same |
+| The letter i (`i`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 777.8 | 253.3 | 2.9 | same |
+| The letter j (`j`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2061.6 | 920.0 | 3.6 | same |
+| The letter m (`m`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4079.5 | 2509.8 | 2.9 | same |
+| The letter n (`n`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2431.8 | 1389.4 | 3.0 | same |
+| The letter o (`o`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 6312.5 | 3981.1 | 4.3 | same |
+| The letter p (`p`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4812.3 | 3239.3 | 2.9 | same |
+| The letter q (`q`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4516.9 | 3021.0 | 3.2 | same |
+| The letter r (`r`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2113.5 | 1549.2 | 3.0 | same |
+| The letter s (`s`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5670.7 | 4281.9 | 4.3 | same |
+| The letter t (`t`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1306.7 | 704.7 | 2.9 | same |
+| The letter u (`u`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3672.5 | 1682.4 | 3.0 | same |
+| The letter y (`y`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1113.6 | 674.1 | 6.5 | same |
 
 ## `apex-floor`: Apex floor: apex_o# is at least 0 units
 
@@ -321,7 +321,7 @@ By glyph:
 
 **Evidence.** [notes/evidence/phase2/decisions/review-apex-weights.png](evidence/phase2/decisions/review-apex-weights.png), [notes/evidence/phase2/deviations/apex-floor.png](evidence/phase2/deviations/apex-floor.png), [notes/evidence/phase2/deviations/apex-floor-probe.md](evidence/phase2/deviations/apex-floor-probe.md)
 
-**Measured.** 9 glyphs change at 2 of 31 locations; anchors changed: none. Largest ink added 14630.2 u², largest removed 10113.2 u², largest boundary distance 16.4 u.
+**Measured.** 9 glyphs change at 2 of 31 locations; anchors changed: none. Largest ink added 16278.2 u², largest removed 11785.2 u², largest boundary distance 16.4 u.
 
 ![apex-floor](evidence/phase2/deviations/apex-floor.png)
 
@@ -350,14 +350,14 @@ By location:
 | cmsl10 | 0 | 0 | 0 | 0 | — |
 | cmsl12 | 0 | 0 | 0 | 0 | — |
 | cmbxsl10 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 24 | 9 | 60992.5 | 32638.0 | 16.4 | `A V W v w #1 #3 4 #23` |
-| wght 800 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 125 opsz 24 | 9 | 83130.1 | 54171.0 | 16.3 | `A V W v w #1 #3 4 #23` |
+| wght 300 wdth 80 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 80 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 24 | 9 | 55969.0 | 27613.8 | 16.4 | `A V W v w #1 #3 4 #23` |
+| wght 800 wdth 135 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 135 opsz 24 | 9 | 90948.8 | 62053.1 | 16.4 | `A V W v w #1 #3 4 #23` |
 | default, slnt -12 | 0 | 0 | 0 | 0 | — |
 | y witness: wght 700 wdth 100 opsz 6 | 0 | 0 | 0 | 0 | — |
 
@@ -365,15 +365,15 @@ By glyph:
 
 | glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
 |---|---|---|---|---|---|---|
-| Uppercase Greek Delta (`#1`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14229.4 | 9592.1 | 16.4 | same |
-| Uppercase Greek Lambda (`#3`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10705.8 | 6352.6 | 16.3 | same |
-| Scandinavian circle accent (`#23`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8107.8 | 8105.2 | 10.9 | same |
-| The numeral 4 (`4`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6854.7 | 3263.6 | 16.3 | same |
-| The letter A (`A`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14630.2 | 10113.2 | 16.2 | same |
-| The letter V (`V`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8106.0 | 5243.1 | 11.0 | same |
-| The letter W (`W`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12986.0 | 7495.1 | 11.0 | same |
-| The letter v (`v`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2832.5 | 1616.8 | 5.5 | same |
-| The letter w (`w`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4677.8 | 2389.3 | 5.4 | same |
+| Uppercase Greek Delta (`#1`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 15567.6 | 10928.6 | 16.3 | same |
+| Uppercase Greek Lambda (`#3`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 11685.7 | 7386.6 | 16.4 | same |
+| Scandinavian circle accent (`#23`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 8899.4 | 8897.6 | 10.9 | same |
+| The numeral 4 (`4`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 7394.8 | 3784.6 | 16.4 | same |
+| The letter A (`A`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 16278.2 | 11785.2 | 16.2 | same |
+| The letter V (`V`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 8808.3 | 6004.7 | 10.9 | same |
+| The letter W (`W`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14113.3 | 8559.4 | 11.1 | same |
+| The letter v (`v`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3141.2 | 1935.1 | 5.5 | same |
+| The letter w (`w`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5060.2 | 2771.4 | 5.6 | same |
 
 ## `bulb-cut`: Bulb cut: the ball is always cut where the link's edge meets it
 
@@ -389,7 +389,7 @@ By glyph:
 
 `bulb` is a cmbase macro, so the fix (and the nick fill) reaches every caller: cmbase.mf:251 (f_stroke: f and the f ligatures); romanl.mf:21, 95, 218, 264, 333, 520, 784; romand.mf:57, 97, 100, 164, 208, 317; romanp.mf:26, 27, 97, 118; romanu.mf:262; romspl.mf:36, 71, 114.
 
-**Measured.** 2 glyphs change at 3 of 31 locations; anchors changed: none. Largest ink added 9917.8 u², largest removed 0.0 u², largest boundary distance 81.0 u.
+**Measured.** 2 glyphs change at 3 of 31 locations; anchors changed: none. Largest ink added 10360.2 u², largest removed 0.0 u², largest boundary distance 81.0 u.
 
 ![bulb-cut](evidence/phase2/deviations/bulb-cut.png)
 
@@ -418,14 +418,14 @@ By location:
 | cmsl10 | 0 | 0 | 0 | 0 | — |
 | cmsl12 | 0 | 0 | 0 | 0 | — |
 | cmbxsl10 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 90 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 5 | 1 | 9782.0 | 0.0 | 80.9 | `y` |
-| wght 800 wdth 90 opsz 24 | 1 | 997.2 | 0.0 | 62.2 | `g` |
-| wght 800 wdth 125 opsz 5 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 80 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 80 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 5 | 1 | 10360.2 | 0.0 | 81.0 | `y` |
+| wght 800 wdth 80 opsz 24 | 1 | 873.7 | 0.0 | 63.3 | `g` |
+| wght 800 wdth 135 opsz 5 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
 | default, slnt -12 | 0 | 0 | 0 | 0 | — |
 | y witness: wght 700 wdth 100 opsz 6 | 1 | 9917.8 | 0.0 | 81.0 | `y` |
 
@@ -433,8 +433,8 @@ By glyph:
 
 | glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
 |---|---|---|---|---|---|---|
-| The letter g (`g`) | — | wght 800 wdth 90 opsz 24 | 997.2 | 0.0 | 62.2 | (10, 10, 4, 4, 2, 6, 18) → (10, 10, 4, 4, 3, 6, 18) at wght 800 wdth 90 opsz 24 |
-| The letter y (`y`) | — | wght 800 wdth 90 opsz 5; y witness: wght 700 wdth 100 opsz 6 | 9917.8 | 0.0 | 81.0 | (11, 6, 4, 2, 6, 6, 3, 6, 6, 3) → (11, 6, 4, 3, 6, 6, 3, 6, 6, 3) at wght 800 wdth 90 opsz 5, y witness: wght 700 wdth 100 opsz 6 |
+| The letter g (`g`) | — | wght 800 wdth 80 opsz 24 | 873.7 | 0.0 | 63.3 | (10, 10, 4, 4, 2, 6, 18) → (10, 10, 4, 4, 3, 6, 18) at wght 800 wdth 80 opsz 24 |
+| The letter y (`y`) | — | wght 800 wdth 80 opsz 5; y witness: wght 700 wdth 100 opsz 6 | 10360.2 | 0.0 | 81.0 | (11, 6, 4, 2, 6, 6, 3, 6, 6, 3) → (11, 6, 4, 3, 6, 6, 3, 6, 6, 3) at wght 800 wdth 80 opsz 5, y witness: wght 700 wdth 100 opsz 6 |
 
 ## `bulb-nick`: Bulb nick: the lens between the ball and the link is filled
 
@@ -448,7 +448,7 @@ By glyph:
 
 **Evidence.** [notes/evidence/phase2/decisions/y-notch.png](evidence/phase2/decisions/y-notch.png), [notes/evidence/phase2/decisions/y-fixes.png](evidence/phase2/decisions/y-fixes.png)
 
-**Measured.** 3 glyphs change at 20 of 31 locations; anchors changed: cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10. Largest ink added 10790.3 u², largest removed 0.0 u², largest boundary distance 95.9 u.
+**Measured.** 3 glyphs change at 20 of 31 locations; anchors changed: cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10. Largest ink added 12245.1 u², largest removed 0.0 u², largest boundary distance 117.3 u.
 
 ![bulb-nick](evidence/phase2/deviations/bulb-nick.png)
 
@@ -477,14 +477,14 @@ By location:
 | cmsl10 | 0 | 0 | 0 | 0 | — |
 | cmsl12 | 0 | 0 | 0 | 0 | — |
 | cmbxsl10 | 1 | 57.1 | 0.0 | 39.7 | `y` |
-| wght 300 wdth 90 opsz 5 | 1 | 6.7 | 0.0 | 21.0 | `y` |
-| wght 300 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 5 | 1 | 36.6 | 0.0 | 35.9 | `y` |
-| wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 5 | 1 | 10790.3 | 0.0 | 95.9 | `y` |
-| wght 800 wdth 90 opsz 24 | 2 | 1054.0 | 0.0 | 60.8 | `g y` |
-| wght 800 wdth 125 opsz 5 | 1 | 46.3 | 0.0 | 37.0 | `y` |
-| wght 800 wdth 125 opsz 24 | 2 | 60.2 | 0.0 | 44.4 | `g y` |
+| wght 300 wdth 80 opsz 5 | 1 | 1.7 | 0.0 | 13.2 | `y` |
+| wght 300 wdth 80 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 5 | 1 | 36.2 | 0.0 | 35.2 | `y` |
+| wght 300 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 5 | 1 | 12245.1 | 0.0 | 117.3 | `y` |
+| wght 800 wdth 80 opsz 24 | 2 | 960.2 | 0.0 | 63.0 | `g y` |
+| wght 800 wdth 135 opsz 5 | 1 | 6.9 | 0.0 | 22.5 | `y` |
+| wght 800 wdth 135 opsz 24 | 2 | 83.0 | 0.0 | 49.6 | `g y` |
 | default, slnt -12 | 0 | 0 | 0 | 0 | — |
 | y witness: wght 700 wdth 100 opsz 6 | 1 | 10280.3 | 0.0 | 90.1 | `y` |
 
@@ -492,15 +492,15 @@ By glyph:
 
 | glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
 |---|---|---|---|---|---|---|
-| The letter g (`g`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 996.8 | 0.0 | 60.8 | same |
+| The letter g (`g`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 873.5 | 0.0 | 63.0 | same |
 | The letter r (`r`) | cmbx7 | — | 0.6 | 0.0 | 0.1 | same |
-| The letter y (`y`) | cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10 | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 5; wght 800 wdth 125 opsz 24; y witness: wght 700 wdth 100 opsz 6 | 10790.3 | 0.0 | 95.9 | same |
+| The letter y (`y`) | cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10 | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 5; wght 800 wdth 135 opsz 24; y witness: wght 700 wdth 100 opsz 6 | 12245.1 | 0.0 | 117.3 | same |
 
 ## The shipped design against Knuth's
 
 All deviations together.
 
-**Measured.** 98 glyphs change at 20 of 31 locations; anchors changed: cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10. Largest ink added 14630.2 u², largest removed 10113.2 u², largest boundary distance 126.4 u.
+**Measured.** 98 glyphs change at 20 of 31 locations; anchors changed: cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10. Largest ink added 16278.2 u², largest removed 11785.2 u², largest boundary distance 126.4 u.
 
 ![shipped](evidence/phase2/deviations/shipped.png)
 
@@ -529,14 +529,14 @@ By location:
 | cmsl10 | 0 | 0 | 0 | 0 | — |
 | cmsl12 | 0 | 0 | 0 | 0 | — |
 | cmbxsl10 | 1 | 57.1 | 0.0 | 39.7 | `y` |
-| wght 300 wdth 90 opsz 5 | 82 | 244972.4 | 19492.8 | 22.9 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
-| wght 300 wdth 90 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 300 wdth 125 opsz 5 | 83 | 266646.8 | 21603.1 | 38.0 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q r s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
-| wght 300 wdth 125 opsz 24 | 0 | 0 | 0 | 0 | — |
-| wght 800 wdth 90 opsz 5 | 1 | 10794.8 | 0.0 | 118.3 | `y` |
-| wght 800 wdth 90 opsz 24 | 72 | 325409.4 | 187651.0 | 62.2 | `A C G J O Q R S U V W a b c d e f g h i j m n o p q r s t u v w y #1 #2 #3 #7 #10 0 1 2 3 4 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #23 #24 #11 #12 #13 #14 #15` |
-| wght 800 wdth 125 opsz 5 | 1 | 46.3 | 0.0 | 37.0 | `y` |
-| wght 800 wdth 125 opsz 24 | 72 | 433252.1 | 296628.9 | 42.8 | `A C G J O Q R S U V W a b c d e f g h i j m n o p q r s t u v w y #1 #2 #3 #7 #10 0 1 2 3 4 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #23 #24 #11 #12 #13 #14 #15` |
+| wght 300 wdth 80 opsz 5 | 82 | 240373.0 | 18937.1 | 13.5 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
+| wght 300 wdth 80 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 300 wdth 135 opsz 5 | 83 | 271951.1 | 21882.5 | 35.8 | `A C E F G J K L M N R S T U V W X Y Z a b c d e f g j k p q r s t v w x y z #0 #1 #2 #3 #4 #6 #7 #10 1 2 3 4 5 6 7 8 9 $ & ? > #17 #25 #26 #27 #29 #30 ! < % ( ) @ #18 #19 #20 #23 ^ } #11 #12 #13 #14 #15 -` |
+| wght 300 wdth 135 opsz 24 | 0 | 0 | 0 | 0 | — |
+| wght 800 wdth 80 opsz 5 | 1 | 12249.6 | 0.0 | 118.7 | `y` |
+| wght 800 wdth 80 opsz 24 | 72 | 300130.5 | 161982.3 | 63.2 | `A C G J O Q R S U V W a b c d e f g h i j m n o p q r s t u v w y #1 #2 #3 #7 #10 0 1 2 3 4 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #23 #24 #11 #12 #13 #14 #15` |
+| wght 800 wdth 135 opsz 5 | 1 | 6.9 | 0.0 | 22.5 | `y` |
+| wght 800 wdth 135 opsz 24 | 72 | 471159.5 | 335271.6 | 48.0 | `A C G J O Q R S U V W a b c d e f g h i j m n o p q r s t u v w y #1 #2 #3 #7 #10 0 1 2 3 4 5 6 7 8 9 $ & ? > #16 #17 #25 #26 #27 #28 #30 #31 ! < @ #21 #22 #23 #24 #11 #12 #13 #14 #15` |
 | default, slnt -12 | 0 | 0 | 0 | 0 | — |
 | y witness: wght 700 wdth 100 opsz 6 | 1 | 10282.5 | 0.0 | 126.4 | `y` |
 
@@ -544,104 +544,104 @@ By glyph:
 
 | glyph | anchors changed | other locations changed | max added (u²) | max removed (u²) | max boundary distance (u) | knots per piece, where they change |
 |---|---|---|---|---|---|---|
-| Uppercase Greek Gamma (`#0`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1625.9 | 0.0 | 4.0 | same |
-| Uppercase Greek Delta (`#1`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14229.4 | 9592.1 | 16.4 | same |
-| Uppercase Greek Theta (`#2`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13803.2 | 9829.1 | 5.8 | same |
-| Uppercase Greek Lambda (`#3`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10705.8 | 6352.6 | 16.3 | same |
-| Uppercase Greek Xi (`#4`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5493.8 | 0.0 | 4.3 | same |
-| Uppercase Greek Sigma (`#6`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6399.6 | 0.4 | 5.9 | same |
-| Uppercase Greek Upsilon (`#7`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 7148.8 | 4974.9 | 5.8 | same |
-| Uppercase Greek Omega (`#10`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6294.9 | 4191.9 | 5.7 | same |
-| The ligature ff (`#11`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3159.4 | 2202.8 | 3.0 | same |
-| The ligature fi (`#12`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2387.5 | 1560.2 | 3.9 | same |
-| The ligature fl (`#13`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1546.6 | 1046.2 | 2.9 | same |
-| The ligature ffi (`#14`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4071.9 | 2715.0 | 4.0 | same |
-| The ligature ffl (`#15`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3202.1 | 2150.3 | 2.9 | same |
-| Dotless letter i (`#16`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 777.5 | 253.0 | 2.9 | same |
-| Dotless letter j (`#17`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2017.9 | 865.5 | 3.4 | same |
-| Grave accent (`#18`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1123.3 | 66.1 | 2.0 | same |
-| Acute accent (`#19`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1123.3 | 66.1 | 2.0 | same |
-| Hachek (check) accent (`#20`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1721.3 | 0.0 | 2.0 | same |
-| Breve accent (`#21`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2499.7 | 3108.7 | 5.8 | same |
-| Macron (bar) accent (`#22`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4562.6 | 4562.6 | 5.6 | same |
-| Scandinavian circle accent (`#23`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8107.8 | 8105.2 | 10.9 | same |
-| Cedilla accent (`#24`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4270.7 | 4249.3 | 5.8 | same |
-| German letter es-zet (sharp s) (`#25`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3369.6 | 1774.6 | 3.0 | same |
-| The ligature ae (`#26`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8534.2 | 5760.3 | 4.5 | same |
-| The ligature oe (`#27`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 9716.2 | 6420.1 | 4.4 | same |
-| Scandinavian letter o/slash (`#28`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5409.2 | 3383.7 | 4.4 | same |
-| The ligature AE (`#29`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 11825.4 | 29.3 | 4.4 | same |
-| The ligature OE (`#30`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8835.4 | 7299.9 | 5.9 | same |
-| Scandinavian letter O/slash (`#31`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13264.6 | 9414.3 | 5.8 | same |
-| Exclamation point (`!`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1968.1 | 486.2 | 5.7 | same |
-| Dollar sign (`$`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4468.6 | 3679.9 | 4.5 | same |
-| Per cent sign (`%`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5456.6 | 459.4 | 4.4 | same |
-| Ampersand (`&`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 11452.9 | 7924.9 | 5.8 | same |
-| Left parenthesis (`(`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1345.0 | 0.1 | 1.2 | same |
-| Right parenthesis (`)`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1343.5 | 0.1 | 1.2 | same |
-| Hyphen (`-`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 839.1 | 0.0 | 0.5 | same |
-| The numeral 0 (`0`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 9072.8 | 5117.7 | 5.9 | same |
-| The numeral 1 (`1`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2788.5 | 1657.8 | 5.8 | same |
-| The numeral 2 (`2`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3776.8 | 2544.7 | 5.8 | same |
-| The numeral 3 (`3`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8255.8 | 5517.1 | 5.8 | same |
-| The numeral 4 (`4`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6854.7 | 3263.6 | 16.3 | same |
-| The numeral 5 (`5`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 11212.7 | 8254.1 | 5.8 | same |
-| The numeral 6 (`6`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12674.9 | 8663.3 | 7.2 | same |
-| The numeral 7 (`7`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3631.6 | 1285.3 | 5.7 | same |
-| The numeral 8 (`8`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 9049.1 | 6583.7 | 5.8 | same |
-| The numeral 9 (`9`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12690.0 | 8670.2 | 6.7 | same |
-| Spanish open exclamation point (`<`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1968.2 | 486.4 | 5.7 | same |
-| Spanish open question mark (`>`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2603.4 | 2179.8 | 4.2 | same |
-| Question mark (`?`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2699.7 | 2275.5 | 4.5 | same |
-| At sign (`@`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10202.3 | 8431.3 | 4.2 | same |
-| The letter A (`A`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 14630.2 | 10113.2 | 16.2 | same |
-| The letter C (`C`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12653.2 | 9610.2 | 5.8 | same |
-| The letter E (`E`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 5786.4 | 0.0 | 4.2 | same |
-| The letter F (`F`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3844.7 | 0.0 | 4.0 | same |
-| The letter G (`G`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 11839.6 | 8844.7 | 5.8 | same |
-| The letter J (`J`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3344.5 | 1904.7 | 5.9 | same |
-| The letter K (`K`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6349.5 | 56.1 | 8.1 | same |
-| The letter L (`L`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1875.6 | 0.0 | 4.1 | same |
-| The letter M (`M`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 11975.6 | 1290.7 | 6.7 | same |
-| The letter N (`N`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 12720.8 | 2196.2 | 5.8 | same |
-| The letter O (`O`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13019.0 | 8783.3 | 5.9 | same |
-| The letter Q (`Q`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 12732.6 | 8426.1 | 5.9 | same |
-| The letter R (`R`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2478.1 | 1270.4 | 5.8 | same |
-| The letter S (`S`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 10147.9 | 7375.2 | 5.8 | same |
-| The letter T (`T`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3280.5 | 0.0 | 4.1 | same |
-| The letter U (`U`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5335.8 | 3920.7 | 5.9 | same |
-| The letter V (`V`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8106.0 | 5243.1 | 11.0 | same |
-| The letter W (`W`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 13682.9 | 7495.1 | 11.0 | same |
-| The letter X (`X`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 6940.8 | 50.4 | 4.4 | same |
-| The letter Y (`Y`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4272.1 | 37.3 | 5.7 | same |
-| The letter Z (`Z`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3551.3 | 0.0 | 4.2 | same |
-| Circumflex (hat) accent (`^`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1846.6 | 0.0 | 2.0 | same |
-| The letter a (`a`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4546.8 | 2864.2 | 4.4 | same |
-| The letter b (`b`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3782.7 | 2658.1 | 3.6 | same |
-| The letter c (`c`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4593.1 | 2973.9 | 4.4 | same |
-| The letter d (`d`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4062.5 | 2656.2 | 3.7 | same |
-| The letter e (`e`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5015.6 | 3113.8 | 4.4 | same |
-| The letter f (`f`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1533.2 | 1101.2 | 2.9 | same |
-| The letter g (`g`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 6583.4 | 4867.7 | 62.2 | same |
-| The letter h (`h`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 1524.9 | 990.7 | 2.9 | same |
-| The letter i (`i`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 777.5 | 253.0 | 2.9 | same |
-| The letter j (`j`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2017.9 | 865.5 | 3.4 | same |
-| The letter k (`k`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 3893.7 | 60.8 | 9.2 | same |
-| The letter m (`m`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3816.7 | 2250.7 | 3.1 | same |
-| The letter n (`n`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2299.9 | 1252.8 | 2.9 | same |
-| The letter o (`o`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5750.8 | 3388.3 | 4.4 | same |
-| The letter p (`p`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4448.1 | 2880.1 | 3.9 | same |
-| The letter q (`q`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4153.3 | 2656.1 | 4.2 | same |
-| The letter r (`r`) | cmbx7 | wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2062.8 | 1496.5 | 3.4 | same |
-| The letter s (`s`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 5209.7 | 3820.7 | 4.3 | same |
-| The letter t (`t`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 2603.1 | 613.7 | 4.1 | same |
-| The letter u (`u`) | — | wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 3541.7 | 1548.7 | 2.8 | same |
-| The letter v (`v`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 4933.4 | 1616.8 | 5.5 | same |
-| The letter w (`w`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 24 | 8493.4 | 2389.3 | 5.4 | same |
-| The letter x (`x`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 4806.9 | 59.0 | 4.8 | same |
-| The letter y (`y`) | cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10 | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5; wght 800 wdth 90 opsz 5; wght 800 wdth 90 opsz 24; wght 800 wdth 125 opsz 5; wght 800 wdth 125 opsz 24; y witness: wght 700 wdth 100 opsz 6 | 10794.8 | 615.1 | 126.4 | same |
-| The letter z (`z`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 2515.7 | 0.0 | 4.1 | same |
-| Long Hungarian umlaut accent (`}`) | — | wght 300 wdth 90 opsz 5; wght 300 wdth 125 opsz 5 | 1584.9 | 176.6 | 2.0 | same |
+| Uppercase Greek Gamma (`#0`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1640.7 | 0.0 | 4.0 | same |
+| Uppercase Greek Delta (`#1`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 15567.6 | 10928.6 | 16.3 | same |
+| Uppercase Greek Theta (`#2`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 15143.7 | 11168.5 | 5.9 | same |
+| Uppercase Greek Lambda (`#3`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 11685.7 | 7386.6 | 16.4 | same |
+| Uppercase Greek Xi (`#4`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5689.2 | 0.0 | 4.3 | same |
+| Uppercase Greek Sigma (`#6`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 6606.1 | 0.0 | 6.2 | same |
+| Uppercase Greek Upsilon (`#7`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 7664.8 | 5950.8 | 5.8 | same |
+| Uppercase Greek Omega (`#10`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 6893.1 | 4817.4 | 5.9 | same |
+| The ligature ff (`#11`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3367.4 | 2412.8 | 3.0 | same |
+| The ligature fi (`#12`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2529.8 | 1698.7 | 3.4 | same |
+| The ligature fl (`#13`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1681.6 | 1198.1 | 3.0 | same |
+| The ligature ffi (`#14`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4361.9 | 2992.0 | 3.3 | same |
+| The ligature ffl (`#15`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3484.9 | 2447.3 | 3.0 | same |
+| Dotless letter i (`#16`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 777.8 | 253.3 | 2.9 | same |
+| Dotless letter j (`#17`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2061.6 | 920.0 | 3.6 | same |
+| Grave accent (`#18`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1222.8 | 71.3 | 2.0 | same |
+| Acute accent (`#19`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1223.0 | 71.4 | 2.0 | same |
+| Hachek (check) accent (`#20`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1863.2 | 0.0 | 2.0 | same |
+| Breve accent (`#21`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2709.9 | 3318.9 | 5.7 | same |
+| Macron (bar) accent (`#22`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5009.1 | 5009.1 | 5.6 | same |
+| Scandinavian circle accent (`#23`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 8899.4 | 8897.6 | 10.9 | same |
+| Cedilla accent (`#24`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4574.8 | 4564.5 | 5.8 | same |
+| German letter es-zet (sharp s) (`#25`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3691.3 | 2102.8 | 3.0 | same |
+| The ligature ae (`#26`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9235.2 | 6493.1 | 4.5 | same |
+| The ligature oe (`#27`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 10626.4 | 7328.7 | 4.4 | same |
+| Scandinavian letter o/slash (`#28`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5892.3 | 3862.6 | 4.3 | same |
+| The ligature AE (`#29`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 12043.0 | 30.8 | 4.7 | same |
+| The ligature OE (`#30`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9654.9 | 8206.0 | 5.8 | same |
+| Scandinavian letter O/slash (`#31`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14596.6 | 10732.5 | 5.9 | same |
+| Exclamation point (`!`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1962.8 | 486.3 | 5.7 | same |
+| Dollar sign (`$`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4901.9 | 4126.4 | 4.8 | same |
+| Per cent sign (`%`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5475.9 | 449.0 | 4.4 | same |
+| Ampersand (`&`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 12292.1 | 8849.1 | 6.0 | same |
+| Left parenthesis (`(`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1352.8 | 0.3 | 1.3 | same |
+| Right parenthesis (`)`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1364.2 | 0.1 | 1.3 | same |
+| Hyphen (`-`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 921.0 | 0.0 | 0.5 | same |
+| The numeral 0 (`0`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9956.0 | 5987.1 | 5.9 | same |
+| The numeral 1 (`1`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2954.8 | 1820.5 | 5.8 | same |
+| The numeral 2 (`2`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4068.4 | 2850.9 | 5.8 | same |
+| The numeral 3 (`3`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9019.4 | 6318.1 | 5.7 | same |
+| The numeral 4 (`4`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 7394.8 | 3784.6 | 16.4 | same |
+| The numeral 5 (`5`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 12240.6 | 9300.5 | 5.8 | same |
+| The numeral 6 (`6`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 13896.4 | 9894.7 | 5.7 | same |
+| The numeral 7 (`7`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3595.7 | 1398.7 | 5.8 | same |
+| The numeral 8 (`8`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 9879.7 | 7194.0 | 5.7 | same |
+| The numeral 9 (`9`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 13914.3 | 9892.9 | 5.7 | same |
+| Spanish open exclamation point (`<`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1962.8 | 486.5 | 5.7 | same |
+| Spanish open question mark (`>`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2853.4 | 2433.0 | 4.2 | same |
+| Question mark (`?`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2962.1 | 2537.1 | 4.4 | same |
+| At sign (`@`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 11146.4 | 9420.5 | 4.2 | same |
+| The letter A (`A`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 16278.2 | 11785.2 | 16.2 | same |
+| The letter C (`C`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 13785.8 | 10745.6 | 6.0 | same |
+| The letter E (`E`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5786.9 | 0.0 | 4.0 | same |
+| The letter F (`F`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3792.6 | 0.0 | 4.1 | same |
+| The letter G (`G`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 12949.0 | 9950.9 | 6.0 | same |
+| The letter J (`J`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3542.4 | 2125.0 | 5.8 | same |
+| The letter K (`K`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 6872.1 | 59.2 | 8.5 | same |
+| The letter L (`L`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1873.0 | 0.0 | 4.0 | same |
+| The letter M (`M`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 12100.0 | 1280.7 | 7.5 | same |
+| The letter N (`N`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 12232.7 | 2240.9 | 6.1 | same |
+| The letter O (`O`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14300.8 | 10063.9 | 5.8 | same |
+| The letter Q (`Q`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14004.2 | 9697.9 | 6.2 | same |
+| The letter R (`R`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2586.7 | 1401.3 | 5.8 | same |
+| The letter S (`S`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 11079.6 | 8245.6 | 5.8 | same |
+| The letter T (`T`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3270.0 | 0.0 | 4.1 | same |
+| The letter U (`U`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5663.7 | 4331.1 | 5.9 | same |
+| The letter V (`V`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 8808.3 | 6004.7 | 10.9 | same |
+| The letter W (`W`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 14113.3 | 8559.4 | 11.1 | same |
+| The letter X (`X`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 7377.7 | 53.0 | 4.6 | same |
+| The letter Y (`Y`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 4508.0 | 37.9 | 6.4 | same |
+| The letter Z (`Z`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 3543.5 | 0.0 | 4.1 | same |
+| Circumflex (hat) accent (`^`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1978.4 | 0.0 | 2.1 | same |
+| The letter a (`a`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4850.3 | 3211.3 | 4.3 | same |
+| The letter b (`b`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4137.2 | 3022.5 | 3.7 | same |
+| The letter c (`c`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5007.1 | 3417.3 | 4.4 | same |
+| The letter d (`d`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4426.0 | 3027.1 | 3.9 | same |
+| The letter e (`e`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5435.5 | 3547.8 | 4.4 | same |
+| The letter f (`f`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1596.7 | 1165.7 | 2.9 | same |
+| The letter g (`g`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 7212.9 | 5517.8 | 63.2 | same |
+| The letter h (`h`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 1653.7 | 1121.4 | 2.9 | same |
+| The letter i (`i`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 777.8 | 253.3 | 2.9 | same |
+| The letter j (`j`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2061.6 | 920.0 | 3.6 | same |
+| The letter k (`k`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 4303.5 | 61.3 | 10.0 | same |
+| The letter m (`m`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4079.5 | 2509.8 | 2.9 | same |
+| The letter n (`n`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2431.8 | 1389.4 | 3.0 | same |
+| The letter o (`o`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 6312.5 | 3981.1 | 4.3 | same |
+| The letter p (`p`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4812.3 | 3239.3 | 3.7 | same |
+| The letter q (`q`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 4516.9 | 3021.0 | 4.1 | same |
+| The letter r (`r`) | cmbx7 | wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2113.5 | 1549.2 | 3.0 | same |
+| The letter s (`s`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5670.7 | 4281.9 | 4.3 | same |
+| The letter t (`t`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 2618.0 | 704.7 | 4.1 | same |
+| The letter u (`u`) | — | wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 3672.5 | 1682.4 | 3.0 | same |
+| The letter v (`v`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 5143.9 | 1935.1 | 5.5 | same |
+| The letter w (`w`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 24 | 8791.8 | 2771.4 | 5.6 | same |
+| The letter x (`x`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 5254.5 | 66.1 | 5.4 | same |
+| The letter y (`y`) | cmr5, cmr6, cmr8, cmb10, cmbx5, cmbx6, cmbx7, cmbx8, cmbx9, cmbx10, cmbx12, cmsl8, cmbxsl10 | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5; wght 800 wdth 80 opsz 5; wght 800 wdth 80 opsz 24; wght 800 wdth 135 opsz 5; wght 800 wdth 135 opsz 24; y witness: wght 700 wdth 100 opsz 6 | 12249.6 | 658.7 | 126.4 | same |
+| The letter z (`z`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 2529.5 | 0.0 | 4.1 | same |
+| Long Hungarian umlaut accent (`}`) | — | wght 300 wdth 80 opsz 5; wght 300 wdth 135 opsz 5 | 1682.1 | 185.2 | 2.0 | same |
 
 ## Knot counts over the measured locations
 
@@ -660,12 +660,12 @@ Glyphs whose per-item knot counts are not the same at every measured location (a
 
 ## Watch list (not deviations)
 
-Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth 90/125 × opsz 5/24 × slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth 100/115 × opsz 5/17.28 × slnt 0/cmsl's) is none of their signs at the 21 anchors, from Knuth's extrapolated values (the floors left out). `o#` is floored; the others are listed with what they probably do, not fixed. `apex_o#` also changes sign, and is floored (`apex-floor`) and not listed. Parameters whose sign already varies over the anchors (`letter_fit#`, `math_spread`) are not listed; `hair#` and `cap_hair#` keep their sign (their floor is the `tiny` pen, not 0).
+Numeric parameters whose sign at some corner of the box (wght 300/800 × wdth 80/135 × opsz 5/24 × slnt 0/−12) or of Knuth's own range (wght 400/700 × wdth 100/115 × opsz 5/17.28 × slnt 0/cmsl's) is none of their signs at the 21 anchors, from Knuth's extrapolated values (the floors left out). `o#` is floored; the others are listed with what they probably do, not fixed. `apex_o#` also changes sign, and is floored (`apex-floor`) and not listed. Parameters whose sign already varies over the anchors (`letter_fit#`, `math_spread`) are not listed; `hair#` and `cap_hair#` keep their sign (their floor is the `tiny` pen, not 0).
 
 | parameter | signs at the anchors | anchor range (u) | corners where it flips | farthest (u) | floored | likely effect |
 |---|---|---|---|---|---|---|
-| `width_adj#` | 0 + | 0.0 to 77.8 | 8 of 16 box corners | -27.6 at wght 300 wdth 125 opsz 5 slnt 0 | no | E, F, Gamma and the other `-width_adj#` capitals get wider, the `+width_adj#` ones narrower (beginchar widths, romanu.mf:122, 148; greeku.mf); plain arithmetic, no guard |
-| `stem_corr#` | + | 3.2 to 16.7 | 4 of 16 box corners | -0.1 at wght 300 wdth 90 opsz 24 slnt 0 | no | a fraction of a unit (stems shaved by `-stem_corr` thicken that much); the `max(tiny.breadth, ...)` guards (romanl.mf:349-352) don't bind |
-| `apex_corr#` | 0 + | 0.0 to 100.0 | 4 of 16 box corners | -33.3 at wght 300 wdth 90 opsz 5 slnt 0 | no | the flat between the diagonals at the apex of A, Delta, Lambda, 4, v, w, y goes negative, so the diagonals' edges pass each other (`x3r=x2r+apex_corr`, romanu.mf:19; `x2l+apex_corr=x3l`, romanl.mf:645, 674); it also enters `diag_ratio` and the y's branch test `if alpha1<alpha2` (romanl.mf:766-768), which may flip |
-| `o#` | + | 22.2 to 44.4 | 4 of 16 box corners | -4.7 at wght 800 wdth 90 opsz 24 slnt 0 | `overshoot-floor` | `oo` <= 0, so the sloped serifs that drop by `min(oo, serif_drop)` skip their erase (`if drop>0`, cmbase.mf:71, 83) in d, u, fi, ffi; round strokes fall short of the baseline and x height instead of overshooting |
+| `width_adj#` | 0 + | 0.0 to 77.8 | 8 of 16 box corners | -29.4 at wght 300 wdth 135 opsz 5 slnt 0 | no | E, F, Gamma and the other `-width_adj#` capitals get wider, the `+width_adj#` ones narrower (beginchar widths, romanu.mf:122, 148; greeku.mf); plain arithmetic, no guard |
+| `stem_corr#` | + | 3.2 to 16.7 | 4 of 16 box corners | -0.1 at wght 300 wdth 80 opsz 24 slnt 0 | no | a fraction of a unit (stems shaved by `-stem_corr` thicken that much); the `max(tiny.breadth, ...)` guards (romanl.mf:349-352) don't bind |
+| `apex_corr#` | 0 + | 0.0 to 100.0 | 4 of 16 box corners | -33.3 at wght 300 wdth 80 opsz 5 slnt 0 | no | the flat between the diagonals at the apex of A, Delta, Lambda, 4, v, w, y goes negative, so the diagonals' edges pass each other (`x3r=x2r+apex_corr`, romanu.mf:19; `x2l+apex_corr=x3l`, romanl.mf:645, 674); it also enters `diag_ratio` and the y's branch test `if alpha1<alpha2` (romanl.mf:766-768), which may flip |
+| `o#` | + | 22.2 to 44.4 | 4 of 16 box corners | -4.7 at wght 800 wdth 80 opsz 24 slnt 0 | `overshoot-floor` | `oo` <= 0, so the sloped serifs that drop by `min(oo, serif_drop)` skip their erase (`if drop>0`, cmbase.mf:71, 83) in d, u, fi, ffi; round strokes fall short of the baseline and x height instead of overshooting |
 

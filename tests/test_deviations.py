@@ -46,6 +46,9 @@ def test_locations():
     assert len(locs) == 21 + 8 + 1 + 1
     assert [n for n, _ in locs[:21]] == list(ANCHORS)
     assert len({loc for _, loc in locs}) == len(locs)
+    # the 8 are the box's slnt 0 corners
+    corners = {(loc.wght, loc.wdth, loc.opsz) for _, loc in locs[21:29]}
+    assert corners == {(w, d, o) for w in dv.AXES["wght"] for d in dv.AXES["wdth"] for o in dv.AXES["opsz"]}
 
 
 def test_omit_for_applies_one_alone():
@@ -97,7 +100,7 @@ def test_markdown_lists_effects(tmp_path):
 def test_overshoot_figure_shows_fi_d_u_at_the_heavy_large_corner():
     where, glyphs = dv.FOCUS["overshoot-floor"]
     assert where in dict(dv.locations())
-    assert dict(dv.locations())[where] == dv.Location(800, 125, 24, 0)
+    assert dict(dv.locations())[where] == dv.Location(800, 135, 24, 0)  # wdth max
     assert glyphs == (0o14, ord("d"), ord("u"))  # fi, d, u
 
 
@@ -108,7 +111,7 @@ def test_watch_list():
     assert all(x.floored_by is None for k, x in w.items() if k != "o#")
     for x in w.values():
         assert x.effect and x.flips and np.sign(x.extreme[1]) not in x.anchor_signs
-    assert w["o#"].extreme[0] in (dv.Location(800, 90, 24, 0), dv.Location(800, 90, 24, -12))
+    assert w["o#"].extreme[0] == dv.Location(800, 80, 24, 0)  # o# is the same at every wdth: the first corner
     assert len(dv.WATCH_CORNERS) == 16
 
 
