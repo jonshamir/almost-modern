@@ -383,6 +383,13 @@ def _where(loc: Location, anchor: str | None) -> str:
     return location_text(loc) + (f" ({anchor})" if anchor else "")
 
 
+def _generate(generate: Callable, locs: list[Location], workers: int | None) -> list:
+    """generate(locs), with `workers` if it is masters_at (as _build_kwargs)."""
+    if generate is masters_at and workers is not None:
+        return generate(locs, workers=workers)
+    return generate(locs)
+
+
 def _build_kwargs(build: Callable, workers: int | None) -> dict:
     """What build_variable takes besides the masters and plans: the outline
     cache, and `workers` (its own default, all cores but two, is 2 on a
@@ -411,7 +418,7 @@ class _Search:
     def masters(self, locs: list[Location]) -> list:
         missing = [loc for loc in locs if loc not in self._masters]
         if missing:
-            for loc, m in zip(missing, self.generate(missing)):
+            for loc, m in zip(missing, _generate(self.generate, missing, self.workers)):
                 self._masters[loc] = m
         return [self._masters[loc] for loc in locs]
 
@@ -899,7 +906,7 @@ def build_committed(
     """The font from the masters in `path` (default MASTERS), planned afresh,
     into `out_dir`; nothing is measured."""
     locs = [loc for loc, _ in read_masters(path or MASTERS)]
-    ms = generate(locs)
+    ms = _generate(generate, locs, workers)
     kwargs = _build_kwargs(build, workers)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -1015,6 +1022,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--budget", type=float, default=BUDGET_PER_GLYPH)
     ap.add_argument("--out", type=Path, default=BUILD, help="build directory")
     args = ap.parse_args(argv)
+    if args.strict and not args.from_committed:
+        ap.error("--strict only applies with --from-committed")
 
     def say(line: str) -> None:
         print(line, flush=True)
