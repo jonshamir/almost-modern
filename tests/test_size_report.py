@@ -18,6 +18,7 @@ from tools.space.figures import (
     master_figure,
     master_rows,
     panel_keys,
+    ring,
     specimen_grid,
     stand_in_points,
 )
@@ -154,6 +155,16 @@ def test_error_map_and_master_figure_write_pngs(tmp_path):
     master_figure(p, tmp_path / "m.png", "two-master test font")
     for name in ["e.png", "m.png"]:
         assert (tmp_path / name).read_bytes()[:4] == PNG
+
+
+def test_ring_marks_failures_and_jons_accepted_points_apart():
+    loc = Location(800, 80, 5, -6)
+    note = "g: 99.77 units, accepted to 100 (ACCEPTED_INTERIOR)"
+    assert ring(PointResult(loc, None, 99.77, "g", [], {}, [note])) == "accepted"
+    assert ring(PointResult(loc, None, 99.77, "g", ["g: 99.77 units from direct generation > 80"])) == "fail"
+    assert ring(PointResult(loc, None, 99.77, "g", [])) == "fail"  # over 80 and not accepted
+    assert ring(PointResult(loc, None, 12.0, "g", [])) is None
+    assert ring(PointResult(loc, "cmr10", 0.0, "g", ["g: off by 1 unit"])) == "fail"
 
 
 def test_stand_in_points_are_distinct_and_hold_the_anchors():
