@@ -1,5 +1,5 @@
 {
-  "generated_by": "python -m tools.space.place",
+  "generated_by": "python -m tools.space.place --fixed",
   "axes": {
     "wght": [
       300,
@@ -684,7 +684,18 @@
   ],
   "font": {
     "ttf_sha256": "be181ba29dc80ad3e059e12948a6f18e1f531f5b8cc1e39b558423a95c4796a5",
-    "woff2_sha256": "808df1d6ee4ee8ebf028cf60c54eb787649aac2039f0cb09ebf4a371fcbbd252"
+    "woff2_sha256": "808df1d6ee4ee8ebf028cf60c54eb787649aac2039f0cb09ebf4a371fcbbd252",
+    "toolchain": {
+      "python": "3.14.4",
+      "mf": "Metafont 2.71828182 (TeX Live 2026/Homebrew)",
+      "mpost": "MetaPost 3.00 (TeX Live 2026/Homebrew) (kpathsea version 6.4.2)",
+      "fontTools": "4.69.1",
+      "ufo2ft": "3.11.0",
+      "ufoLib2": "0.19.1",
+      "brotli": "1.2.1",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1"
+    }
   },
   "size": {
     "woff2_bytes": 1015440,
