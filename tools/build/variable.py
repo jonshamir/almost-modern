@@ -13,14 +13,21 @@ other branch as `a.alt` and `seven.alt`), `ComputerPostmodern.designspace` and
   `seven` -> `seven.alt`. varLib turns them into GSUB FeatureVariations; with
   `rulesProcessingLast` left off (the default) under the feature `rvrn`.
 - Named instances: the 21 anchors, by INSTANCE_NAMES.
-- Coordinates: tools.build.quantize.quantize_masters converts every master
-  to quadratic together (interpolatable), within CUBIC_ERROR_UNITS, and
-  rounds it (to integers, or, at a master that takes fractions of others'
-  deltas, to those fractions plus whole numbers), repairing what rounding
-  breaks (a pinhole at a cusp, a slit at a crotch), so that each master's
-  outline keeps the engine's ink. ufo2ft.compileVariableTTF then compiles those
-  coordinates as they are, every point with its own delta (no IUP), so that
-  the font at a master's location is that master's coordinates exactly.
+- Coordinates: tools.build.quantize.quantize_fonts, glyph by glyph (one
+  tools.build.convert.convert_glyph job each, in a pool), refits runs of
+  cubics within REFIT_UNITS (if set; tools.build.refit), converts the glyph
+  in every master to quadratic together (interpolatable), within its
+  tolerance (`tolerances`, else CUBIC_ERROR_UNITS), and rounds it (to
+  integers, or, at a master that takes fractions of others' deltas, to
+  those fractions plus whole numbers), repairing what rounding breaks (a
+  pinhole at a cusp, a slit at a crotch), so that each master's outline
+  keeps the engine's ink. With `quantize_cache` (tools.space.place passes
+  QUANTIZE_CACHE) each glyph's result is kept by a digest of its inputs and
+  of the quantize code, and the same inputs give the same bytes from the
+  cache or not, with one worker or several. ufo2ft.compileVariableTTF then
+  compiles those coordinates as they are, every point with its own delta
+  (no IUP), so that the font at a master's location is that master's
+  coordinates exactly.
 - Overlaps stay: OVERLAP_SIMPLE (0x40) is set on every simple glyph's first
   flag.
 - Reproducible: head.created is SOURCE_DATE_EPOCH if set, else FIXED_EPOCH,
@@ -44,6 +51,7 @@ import re
 import sys
 import time
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -60,7 +68,7 @@ from fontTools.designspaceLib import (
 from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
-from tools.build.quantize import advance_deltas, master_model, quantize_masters, variation_model
+from tools.build.quantize import QuantizeReport, advance_deltas, master_model, quantize_fonts, variation_model
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -78,6 +86,10 @@ VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
 # the tight check in float and failed it as integers, 2.06 to 2.55 units
 # (notes/evidence/phase2/rounding.md); at 0.25 none does
 CUBIC_ERROR_UNITS = 0.25
+# font units: runs of cubics merged where one cubic lies this close to the
+# run in every master (tools.build.refit), before conversion; None: no refit.
+# Read when the build quantizes (_quantize)
+REFIT_UNITS: float | None = None
 # compile_designspace's and master_deviations' `chars` for glyphs that have
 # no paint (synthetic test fonts): rounding is then held to the masters' own
 # outlines only, a weaker guarantee than the tight check of the paint
@@ -106,9 +118,21 @@ class BuildReport:
     gvar: int  # bytes
     woff2_bytes: int
     masters: int
-    compile_seconds: float = 0.0  # quantize_masters and ufo2ft.compileVariableTTF
-    # defect pixels quantize_masters could not repair, by (master index, glyph)
+    compile_seconds: float = 0.0  # quantize_fonts and ufo2ft.compileVariableTTF
+    # defect pixels quantize_fonts could not repair, by (master index, glyph)
     quantize_left: dict = field(default_factory=dict)
+    quantize_cpu_seconds: float = 0.0  # the quantize jobs' own seconds, cached ones included
+    quantize_computed: int = 0  # glyphs quantized in this build
+    quantize_cached: int = 0  # glyphs read from the quantize cache
+    merged_knots: int = 0  # the refit's
+    dropped_points: int = 0
+
+
+@dataclass
+class CompileReport:
+    seconds: float  # quantize_fonts and ufo2ft.compileVariableTTF
+    quantize: QuantizeReport
+    dropped_points: int = 0
 
 
 def location_text(loc: Location) -> str:
@@ -267,13 +291,16 @@ def compile_designspace(
     workers: int | None = None,
     *,
     chars: list[dict] | tuple,
-) -> tuple[float, dict]:
+    tolerances: Mapping[str, float] | None = None,
+    quantize_cache: Path | None = None,
+) -> CompileReport:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
-    `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
-    font units, at the UFOs' units per em, else `upm`), with fixed
-    timestamps and the overlap flags. Returns the seconds that took and
-    quantize_masters' report (defects left, by master and glyph; a
-    UserWarning names them).
+    `woff2`: the masters quantized (_quantize: quantize_fonts, at
+    `tolerances` by glyph, else CUBIC_ERROR_UNITS font units, at the UFOs'
+    units per em, else `upm`; refit within REFIT_UNITS; results kept in
+    `quantize_cache`, a directory, if given), with fixed timestamps and the
+    overlap flags. Returns the seconds that took and quantize_fonts' report
+    (with the defects left, by master and glyph; a UserWarning names them).
 
     `chars` is required: each source's characters by glyph name
     (tools.space.masters.master_glyphs, as build_variable passes them), whose
@@ -290,7 +317,8 @@ def compile_designspace(
     start = time.perf_counter()
     fonts = [s.font for s in doc.sources]
     model = master_model(doc)
-    left = quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, model, _upm(fonts, upm), _paint(chars, fonts))
+    report = _quantize(fonts, doc, upm, workers, chars, tolerances, quantize_cache)
+    left = report.left
     if left:
         warnings.warn(
             "rounding left defects: "
@@ -312,7 +340,18 @@ def compile_designspace(
     vf.save(ttf)
     vf.flavor = "woff2"
     vf.save(woff2)
-    return seconds, left
+    return CompileReport(seconds, report)
+
+
+def _quantize(fonts, doc, upm: int, workers, chars, tolerances, cache) -> QuantizeReport:
+    """quantize_fonts on the sources' fonts of `doc`, as compile_designspace
+    and master_deviations both quantize: in the font's arithmetic
+    (master_model), CUBIC_ERROR_UNITS and REFIT_UNITS as they are when
+    called, at the UFOs' units per em (else `upm`), held to `chars`' paint."""
+    return quantize_fonts(
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm), _paint(chars, fonts),
+        tolerances=tolerances, refit=REFIT_UNITS, cache=cache,
+    )  # fmt: skip
 
 
 # exact_variations uses varLib's private _add_VHVAR and HVAR_FIELDS and rewrites
@@ -449,7 +488,7 @@ def _upm(fonts, default: int) -> int:
 
 
 def _paint(chars, fonts) -> list[dict] | None:
-    """quantize_masters' `chars` from compile_designspace's: None for
+    """quantize_fonts' `chars` from compile_designspace's: None for
     NO_PAINT; ValueError unless there is one dict per source."""
     if chars is NO_PAINT:
         return None
@@ -459,12 +498,19 @@ def _paint(chars, fonts) -> list[dict] | None:
 
 
 def master_deviations(
-    ttf: Path, designspace: Path, workers: int | None = None, *, chars: list[dict] | tuple
+    ttf: Path,
+    designspace: Path,
+    workers: int | None = None,
+    *,
+    chars: list[dict] | tuple,
+    tolerances: Mapping[str, float] | None = None,
+    quantize_cache: Path | None = None,
 ) -> dict[tuple[str, str], float]:
     """At each master's location, how far the font's instance (fontTools'
     instancer, coordinates unrounded) lies from that master's quantized
-    coordinates (quantize_masters again, from the UFOs, with the `chars`
-    the font was compiled with, required as compile_designspace's): the largest
+    coordinates (_quantize again, from the UFOs, with the `chars` and
+    `tolerances` the font was compiled with, `chars` required as
+    compile_designspace's; `quantize_cache` as its): the largest
     coordinate difference, in units, by (source name, glyph), where it is
     not zero, or the instance's advance's difference from the master's own
     width where that is larger. Empty, but for floating-point noise, when
@@ -474,9 +520,7 @@ def master_deviations(
     doc = DesignSpaceDocument.fromfile(designspace)
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
     own = [{g.name: g.width for g in font} for font in fonts]  # the masters' own advances
-    quantize_masters(
-        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM), _paint(chars, fonts)
-    )
+    _quantize(fonts, doc, UPM, workers, chars, tolerances, quantize_cache)
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
     for src, font, widths in zip(doc.sources, fonts, own):
@@ -505,12 +549,16 @@ def build_variable(
     plans: dict[str, GlyphPlan] | None = None,
     workers: int | None = None,
     outline_cache: Path | None = None,
+    quantize_cache: Path | None = None,
+    tolerances: Mapping[str, float] | None = None,
 ) -> BuildReport:
     """Write the masters' UFOs and ComputerPostmodern.designspace to `out_dir`, then
     the variable TTF and WOFF2 (compile_designspace, rounding held to the
-    tight check of the masters' paint). `plans` defaults to
-    font_plan(masters). `outline_cache`: a directory where master_outlines
-    keeps outlines by Char, plan and engine code (default: none).
+    tight check of the masters' paint, at `tolerances` by glyph). `plans`
+    defaults to font_plan(masters). `outline_cache`: a directory where
+    master_outlines keeps outlines by Char, plan and engine code;
+    `quantize_cache`: one where quantize_fonts keeps each glyph's
+    quantized coordinates (default: none).
 
     A shipping build needs masters at the axis ends: past the outermost
     master on an axis the font falls back toward the default. A UserWarning
@@ -546,9 +594,11 @@ def build_variable(
     doc.write(path)
     ttf = out_dir / f"{VF_NAME}.ttf"
     woff2 = out_dir / f"{VF_NAME}.woff2"
-    seconds, left = compile_designspace(
-        path, ttf, woff2, upm, workers, chars=[master_glyphs(m) for m in masters]
-    )
+    rep = compile_designspace(
+        path, ttf, woff2, upm, workers, chars=[master_glyphs(m) for m in masters],
+        tolerances=tolerances, quantize_cache=quantize_cache,
+    )  # fmt: skip
+    q = rep.quantize
 
     f = TTFont(ttf)
     return BuildReport(
@@ -559,8 +609,13 @@ def build_variable(
         gvar=len(f.getTableData("gvar")),
         woff2_bytes=woff2.stat().st_size,
         masters=len(masters),
-        compile_seconds=seconds,
-        quantize_left=left,
+        compile_seconds=rep.seconds,
+        quantize_left=q.left,
+        quantize_cpu_seconds=q.cpu_seconds,
+        quantize_computed=q.computed,
+        quantize_cached=q.cached,
+        merged_knots=q.merged_knots,
+        dropped_points=rep.dropped_points,
     )
 
 

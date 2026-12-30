@@ -1,12 +1,26 @@
 """Quadratic, integer master outlines: the font's coordinates.
 
-    quantize_masters(fonts, max_err, model=master_model(doc))
+    quantize_fonts(fonts, max_err, model=master_model(doc), tolerances=, refit=, cache=)
 
 converts the masters' cubics to quadratics together (fontTools.cu2qu,
 interpolatable, within `max_err` font units, contours turned to TrueType's
 direction) and rounds them, in place. ufo2ft then compiles them as they are
 (no conversion of its own, no rounding left to do), so that the font at
-each master's location has exactly these coordinates.
+each master's location has exactly these coordinates. quantize_masters is
+the same, returning only the defects left.
+
+It works glyph by glyph: each glyph with contours is one job
+(tools.build.convert.convert_glyph) in the pool, in every master at once.
+The job refits runs of cubics within `refit` units (tools.build.refit, if
+set), converts at the glyph's own tolerance (`tolerances`, by name, else
+`max_err`) and rounds (quantize_across) against the cubics as they came,
+before the refit. With `cache` (a directory) each result is kept by a
+digest of the job's inputs and of this code (convert.glyph_key): hits are
+read in this process and only the misses go to the pool. A cached result is
+the computed one's pickle, so the bytes are the same either way, with one
+worker or several. The report (QuantizeReport) gives the tolerances, the
+glyphs computed and cached, the jobs' CPU seconds (cached ones as they
+were computed) and the knots the refit merged.
 
 A delta is a whole number. At a master that takes a fraction of other
 masters' deltas (one inside their regions of the variation model), those
@@ -52,9 +66,11 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
-from fontTools.cu2qu.ufo import fonts_to_quadratic
 from fontTools.misc.roundTools import otRound
 from fontTools.pens.basePen import BasePen
 from scipy.ndimage import distance_transform_edt, label
@@ -436,6 +452,87 @@ def _contours(glyph) -> tuple[Contours, list[list[bool]]]:
     )
 
 
+@dataclass
+class QuantizeReport:
+    left: dict[tuple[int, str], int]  # defect pixels left, by (master index, glyph), where any
+    tolerances: dict[str, float]  # cu2qu's, by glyph (those with contours)
+    computed: int  # glyphs converted in this run
+    cached: int  # glyphs read from the cache
+    cpu_seconds: float  # the jobs' seconds, cached ones as they were computed
+    merged_knots: int  # the refit's, summed over the glyphs
+
+
+def quantize_fonts(
+    fonts,
+    max_err: float,
+    workers: int | None = None,
+    model: Model | None = None,
+    upm: int = UPM,
+    chars: list[dict] | None = None,
+    *,
+    tolerances: Mapping[str, float] | None = None,
+    refit: float | None = None,
+    cache: Path | None = None,
+) -> QuantizeReport:
+    """The masters' glyphs (ufoLib2 fonts, cubic), in place: each glyph with
+    contours one job (tools.build.convert.convert_glyph), refit within
+    `refit` units (if set), converted to quadratic in every master together
+    within tolerances.get(name, max_err) font units, in TrueType's
+    direction, and rounded against its cubic outlines: by quantize_across
+    with `model` (master_model), else each master to integers by itself
+    (right when no master takes a fraction of another's deltas). `chars`:
+    each master's characters by glyph name
+    (tools.space.masters.master_glyphs), whose logged paint rounding is
+    then held to the tight check of (PaintInk); without them, to the
+    engine's outline only. `cache`: a directory of results by glyph_key,
+    read here, the misses computed in the pool (`workers`, default all cores
+    but two; 1 runs them in this process) and written there."""
+    from tools.build.convert import apply_points, convert_and_keep, glyph_key, glyph_points, read_cached
+    from tools.space.pool import run_parallel
+
+    if model is None:
+        model = (list(range(len(fonts))), [{} for _ in fonts])
+    tolerances = {} if tolerances is None else tolerances
+    names = [g.name for g in fonts[0] if g.contours]
+    jobs, results = [], {}
+    for name in names:
+        paints = None
+        if chars is not None:
+            paints = [PaintInk(c[name]) if name in c else None for c in chars]
+        args = (name, [glyph_points(font[name]) for font in fonts], model, upm, paints,
+                tolerances.get(name, max_err), refit)  # fmt: skip
+        key = None if cache is None else glyph_key(*args)
+        found = None if cache is None else read_cached(Path(cache), key)
+        if found is not None:
+            results[name] = found
+        else:
+            jobs.append((name, (convert_and_keep, (cache, key, *args), {})))
+    if workers == 1:
+        done = [fn(*a, **kw) for _, (fn, a, kw) in jobs]
+    else:
+        out = run_parallel([job for _, job in jobs], workers, quiet=True)
+        bad = [f"{name}: {r.error}" for (name, _), r in zip(jobs, out) if not r.ok]
+        if bad:
+            raise RuntimeError("quantizing " + "; ".join(bad))
+        done = [r.value for r in out]
+    results.update((name, r) for (name, _), r in zip(jobs, done))
+    left = {}
+    for name in names:
+        r = results[name]
+        for m, (font, pts) in enumerate(zip(fonts, r.masters)):
+            apply_points(font[name], pts)
+            if r.left[m]:
+                left[(m, name)] = r.left[m]
+    return QuantizeReport(
+        left=left,
+        tolerances={name: tolerances.get(name, max_err) for name in names},
+        computed=len(jobs),
+        cached=len(names) - len(jobs),
+        cpu_seconds=sum(results[name].seconds for name in names),
+        merged_knots=sum(results[name].merged_knots for name in names),
+    )
+
+
 def quantize_masters(
     fonts,
     max_err: float,
@@ -443,51 +540,16 @@ def quantize_masters(
     model: Model | None = None,
     upm: int = UPM,
     chars: list[dict] | None = None,
+    *,
+    tolerances: Mapping[str, float] | None = None,
+    refit: float | None = None,
+    cache: Path | None = None,
 ) -> dict[tuple[int, str], int]:
-    """The masters' glyphs (ufoLib2 fonts, cubic) converted to quadratic
-    together, within `max_err` font units, in TrueType's direction, and
-    rounded against their cubic outlines, in place, one glyph per job in the
-    pool: by quantize_across with `model` (master_model), else each master
-    to integers by itself (quantize_glyph; right when no master takes a
-    fraction of another's deltas). Returns the defect pixels left, by
-    (master index, glyph name), for the glyphs that keep any. `chars`: each
-    master's characters by glyph name (tools.space.masters.master_glyphs),
-    whose logged paint rounding is then held to the tight check of
-    (PaintInk); without them, to the engine's outline only. `workers`: the
-    pool's size (default all cores but two); 1 runs in this process."""
-    from tools.space.pool import run_parallel
-
-    if model is None:
-        model = (list(range(len(fonts))), [{} for _ in fonts])
-    refs = [{g.name: glyph_polygons(g) for g in font} for font in fonts]
-    fonts_to_quadratic(fonts, max_err=max_err, reverse_direction=True, remember_curve_type=False)
-    names = [g.name for g in fonts[0]]
-    jobs = []
-    for name in names:
-        floats, on = zip(*(_contours(font[name]) for font in fonts))
-        paints = None
-        if chars is not None:
-            paints = [PaintInk(c[name]) if name in c else None for c in chars]
-        jobs.append(
-            (quantize_across, ([r[name] for r in refs], list(floats), on[0], model, upm, paints), {})
-        )
-    if workers == 1:
-        results = [fn(*args, **kwargs) for fn, args, kwargs in jobs]
-    else:
-        done = run_parallel(jobs, workers, quiet=True)
-        bad = [f"{name}: {r.error}" for name, r in zip(names, done) if not r.ok]
-        if bad:
-            raise RuntimeError("quantizing " + "; ".join(bad))
-        results = [r.value for r in done]
-    left = {}
-    for name, (coords, n) in zip(names, results):
-        for m, (font, q) in enumerate(zip(fonts, coords)):
-            for contour, pts in zip(font[name].contours, q):
-                for p, (x, y) in zip(contour.points, pts):
-                    p.x, p.y = _tidy(x), _tidy(y)
-            if n[m]:
-                left[(m, name)] = n[m]
-    return left
+    """quantize_fonts' defect pixels left, by (master index, glyph name),
+    for the glyphs that keep any."""
+    return quantize_fonts(
+        fonts, max_err, workers, model, upm, chars, tolerances=tolerances, refit=refit, cache=cache
+    ).left
 
 
 def _tidy(v):

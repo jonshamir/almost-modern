@@ -1,6 +1,7 @@
 """Runs of cubics refitted as one cubic (tools/build/refit.py)."""
 
 import numpy as np
+import pytest
 import ufoLib2
 
 from tools.build.refit import fit_run, refit_glyphs
@@ -124,3 +125,17 @@ def test_refit_leaves_corners_lines_and_degenerate_ends():
     assert refit_glyphs([corner], 0.25) == 0
     assert refit_glyphs([degenerate], 0.25) == 0
     assert refit_glyphs([split_by_line], 0.25) == 2  # each side of the line merges alone
+
+
+def test_refit_refuses_masters_that_differ_in_shape():
+    """Masters with other numbers of contours, or of segments in a contour,
+    are not compatible: ValueError naming the glyph, before anything moves."""
+    one = glyph_from(square_with_split_arc(1.0))
+    two = glyph_from(square_with_split_arc(1.0))
+    two.appendContour(glyph_from(two_cubics_at_a_corner()).contours[0])
+    with pytest.raises(ValueError, match="'g'.*contours"):
+        refit_glyphs([one, two], 0.25)
+    arc = np.array([(0, 500), (-200, 400), (-200, 100), (0, 0)], float)
+    fewer = glyph_from(square_with_split_arc(1.0)[:3] + [arc])  # the arc in one piece
+    with pytest.raises(ValueError, match="'g'.*segments"):
+        refit_glyphs([glyph_from(square_with_split_arc(1.0)), fewer], 0.25)

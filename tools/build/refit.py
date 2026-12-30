@@ -262,13 +262,29 @@ def _fit_everywhere(runs: list[list[np.ndarray]], tol: float) -> list[np.ndarray
     return out
 
 
+def _check_compatible(name: str | None, segs: list[list[list[np.ndarray]]]) -> None:
+    """ValueError unless every master has the first's number of contours,
+    and of segments in each."""
+    for m, s in enumerate(segs[1:], 1):
+        if len(s) != len(segs[0]):
+            raise ValueError(f"refit {name!r}: master {m} has {len(s)} contours, master 0 {len(segs[0])}")
+        for ci, (a, b) in enumerate(zip(segs[0], s)):
+            if len(a) != len(b):
+                raise ValueError(
+                    f"refit {name!r}: contour {ci} has {len(b)} segments in master {m}, {len(a)} in master 0"
+                )
+
+
 def refit_glyphs(glyphs: list[ufoLib2.objects.Glyph], tol: float) -> int:
     """Merge runs of cubics into one cubic wherever fit_run holds within
     `tol` units in every master (`glyphs`, one cubic glyph per master,
     compatible), greedily from each contour's first on-curve point, which
     stays first. In place, all masters alike; a glyph with no merge is left
-    untouched. Returns the number of knots merged (once, not per master)."""
+    untouched. Returns the number of knots merged (once, not per master).
+    ValueError, naming the glyph, if the masters differ in their number of
+    contours or of segments in a contour."""
     segs = [_cubic_segments(g) for g in glyphs]
+    _check_compatible(glyphs[0].name, segs)
     merged = 0
     new = [[] for _ in glyphs]
     for ci in range(len(segs[0])):

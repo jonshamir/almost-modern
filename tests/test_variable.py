@@ -403,6 +403,30 @@ def test_an_interior_master_is_exact(tmp_path):
     assert max(dev.values(), default=0.0) < 1e-9, dev
 
 
+def test_cached_compile_is_byte_identical(tmp_path):
+    """The same bytes with no quantize cache, a cold one, a warm one, and a
+    fresh one filled by a pool of two workers."""
+    _, ds = _squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)])
+    out, reps = {}, {}
+    for run, kw in (
+        ("plain", {}),
+        ("cold", {"quantize_cache": tmp_path / "q"}),
+        ("warm", {"quantize_cache": tmp_path / "q"}),
+        ("pool", {"quantize_cache": tmp_path / "q2"}),
+    ):
+        reps[run] = compile_designspace(
+            ds, tmp_path / f"{run}.ttf", tmp_path / f"{run}.woff2",
+            workers=2 if run == "pool" else 1, chars=NO_PAINT, **kw,
+        )  # fmt: skip
+        out[run] = (tmp_path / f"{run}.ttf").read_bytes(), (tmp_path / f"{run}.woff2").read_bytes()
+    assert out["plain"] == out["cold"] == out["warm"] == out["pool"]
+    assert (reps["cold"].quantize.computed, reps["cold"].quantize.cached) == (12, 0)
+    assert (reps["warm"].quantize.computed, reps["warm"].quantize.cached) == (0, 12)
+    assert reps["pool"].quantize.computed == 12 and reps["pool"].quantize.cached == 0
+    assert reps["warm"].quantize.cpu_seconds == reps["cold"].quantize.cpu_seconds
+    assert reps["plain"].dropped_points == 0 and reps["plain"].seconds > 0
+
+
 def test_compile_and_deviations_require_the_paint_or_no_paint(tmp_path):
     """Leaving the characters out is not possible: rounding held to the
     paint and rounding held to the outline only give different fonts."""

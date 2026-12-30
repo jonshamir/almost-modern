@@ -21,6 +21,7 @@ from tools.build.quantize import (
     defects,
     glyph_polygons,
     quantize_across,
+    quantize_fonts,
     quantize_glyph,
     quantize_masters,
 )
@@ -74,6 +75,22 @@ def font_with(name, *contours) -> ufoLib2.Font:
     for pts in contours:
         glyph.contours.append(Contour(points=[Point(x, y, type=t) for x, y, t in pts]))
     return font
+
+
+def scaled(pts, k, dx):
+    """`pts` stretched by k in x and moved dx: the second master of the tests."""
+    return [(x * k + dx, y * 1.01 - 3.6, t) for x, y, t in pts]
+
+
+def font_with_two(pts) -> ufoLib2.Font:
+    """One font, glyphs "Sigma" and "Sigma2", both drawn from `pts`."""
+    font = font_with("Sigma", pts)
+    font.newGlyph("Sigma2").contours.append(Contour(points=[Point(x, y, type=t) for x, y, t in pts]))
+    return font
+
+
+def points(glyph) -> int:
+    return sum(len(c.points) for c in glyph.contours)
 
 
 def square(x0, y0, size, ccw=True):
@@ -152,7 +169,7 @@ def test_quantized_sigma_has_no_defect_and_stays_within_a_unit():
 
 def test_quantize_masters_interpolatable_integers_truetype_direction():
     a = font_with("Sigma", SIGMA)
-    b = font_with("Sigma", [(x * 1.2 + 7.3, y * 1.01 - 3.6, t) for x, y, t in SIGMA])
+    b = font_with("Sigma", scaled(SIGMA, 1.2, 7.3))
     areas = []
     for f in (a, b):
         pen = AreaPen()
@@ -170,6 +187,35 @@ def test_quantize_masters_interpolatable_integers_truetype_direction():
         f["Sigma"].draw(pen)
         assert pen.value * before < 0  # turned round: TrueType's direction
         assert abs(pen.value) == pytest.approx(abs(before), rel=5e-3)
+
+
+def test_quantize_fonts_per_glyph_tolerance_and_cache(tmp_path):
+    """Each glyph at its own tolerance (the rest at max_err); a second run
+    reads every glyph from the cache, its CPU seconds the first run's."""
+
+    def fresh():
+        return [font_with_two(SIGMA), font_with_two(scaled(SIGMA, 1.2, 7.3))]
+
+    a = quantize_fonts(fresh(), 0.25, workers=1, tolerances={"Sigma": 1.0}, cache=tmp_path)
+    assert a.tolerances == {"Sigma": 1.0, "Sigma2": 0.25}
+    assert (a.computed, a.cached) == (2, 0)
+    fs = fresh()
+    b = quantize_fonts(fs, 0.25, workers=1, tolerances={"Sigma": 1.0}, cache=tmp_path)
+    assert (b.computed, b.cached) == (0, 2) and b.cpu_seconds == a.cpu_seconds
+    assert points(fs[0]["Sigma"]) < points(fs[0]["Sigma2"])  # looser: fewer points
+    assert b.left == a.left == {} and b.merged_knots == 0
+
+
+def test_quantize_masters_is_quantize_fonts_left():
+    """The old entry point: the same coordinates, its defects as before."""
+    a, b = font_with_two(SIGMA), font_with_two(scaled(SIGMA, 1.2, 7.3))
+    c, d = font_with_two(SIGMA), font_with_two(scaled(SIGMA, 1.2, 7.3))
+    assert quantize_masters([a, b], CU2QU, workers=1) == quantize_fonts([c, d], CU2QU, workers=1).left
+    for x, y in ((a, c), (b, d)):
+        for name in ("Sigma", "Sigma2"):
+            assert [[(p.x, p.y, p.type) for p in k.points] for k in x[name].contours] == [
+                [(p.x, p.y, p.type) for p in k.points] for k in y[name].contours
+            ]
 
 
 def test_quantize_across_a_fractional_weight():
