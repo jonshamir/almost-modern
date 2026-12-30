@@ -1,5 +1,5 @@
-% almroman.mf: GENERATED from Knuth's roman.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are roman.mf's.
+% cpmroman.mf: GENERATED from Knuth's roman.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are roman.mf's.
 
 % The Computer Modern Roman family of fonts (by D. E. Knuth, 1979--1985)
 
@@ -11,16 +11,16 @@ else: font_coding_scheme:=if ligs=0: "TeX typewriter text"
 
 mode_setup; font_setup;
 
-input almromanu;  % upper case (majuscules)
-input almromanl;  % lower case (minuscules)
-input almgreeku;  % upper case Greek letters
-input almromand;  % numerals
-input almromanp;  % ampersand, question marks, currency sign
-input almromspl;  % lowercase specials (dotless \i, ligature \ae, etc.)
+input cpmromanu;  % upper case (majuscules)
+input cpmromanl;  % lower case (minuscules)
+input cpmgreeku;  % upper case Greek letters
+input cpmromand;  % numerals
+input cpmromanp;  % ampersand, question marks, currency sign
+input cpmromspl;  % lowercase specials (dotless \i, ligature \ae, etc.)
 input romspu;  % uppercase specials (\AE, \OE, \O)
-input almpunct;  % punctuation symbols common to roman and italic text
-input almaccent;  % accents common to roman and italic text
-if ligs>1: input almromlig; fi  % letter ligatures
+input cpmpunct;  % punctuation symbols common to roman and italic text
+input cpmaccent;  % accents common to roman and italic text
+if ligs>1: input cpmromlig; fi  % letter ligatures
 if ligs>0: input comlig; fi  % ligatures common with italic text
 if ligs<=1: input romsub; fi  % substitutes for ligatures
 

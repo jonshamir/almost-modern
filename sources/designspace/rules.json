@@ -1,7 +1,7 @@
 {
   "_generated_by": "python -m tools.space.branches",
   "a": {
-    "hook": "alm_a_foot",
+    "hook": "cpm_a_foot",
     "default": 0,
     "boxes": [
       {
@@ -49,7 +49,7 @@
     ]
   },
   "seven": {
-    "hook": "alm_arm_flip",
+    "hook": "cpm_arm_flip",
     "default": 0,
     "boxes": [
       {

@@ -1,4 +1,4 @@
-"""Parser for the .spy geometry logs written by sources/overlay/almspy.mp."""
+"""Parser for the .spy geometry logs written by sources/overlay/cpmspy.mp."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class Item:
     cyclic: bool
     knots: list[Knot] = field(default_factory=list)
     pen: list[Knot] = field(default_factory=list)
-    op: str = ""  # the paint macro that added it (almspy.mp), "" if not logged
+    op: str = ""  # the paint macro that added it (cpmspy.mp), "" if not logged
     ordinal: int = -1  # its index in the character's picture, -1 if not logged
 
     def bbox(self) -> tuple[float, float, float, float]:

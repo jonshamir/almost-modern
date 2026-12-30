@@ -31,7 +31,7 @@ from tools.mfrun.spy import Char, parse_spy
 
 HIGH_PPE = 2000  # the reference resolution (tools/check/make_reference.py)
 
-# cmbase's shrink_fit as MetaPost draws with it: sources/overlay/almspy.mp
+# cmbase's shrink_fit as MetaPost draws with it: sources/overlay/cpmspy.mp
 # sets it to 0 after every font_setup (Ruling 5, cmbase.mf:595).
 MP_SHRINK_FIT = 0.0
 
@@ -90,8 +90,8 @@ def shrink_fit_prelude(px: float) -> str:
     the overlay sets.
     """
     return (
-        "input cmbase; let alm_font_setup_ = font_setup; "
-        f"def font_setup = alm_font_setup_; shrink_fit := {px:.5f}; enddef;"
+        "input cmbase; let cpm_font_setup_ = font_setup; "
+        f"def font_setup = cpm_font_setup_; shrink_fit := {px:.5f}; enddef;"
     )
 
 
@@ -233,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("fonts", nargs="*", default=DEFAULT_FONTS)
     args = ap.parse_args(argv)
     results = {}
-    with tempfile.TemporaryDirectory(prefix="almraster-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="cpmraster-") as tmp:
         for font in args.fonts:
             if args.two_res:
                 results[font] = check_two_res(font, Path(tmp) / font)

@@ -74,7 +74,7 @@ def test_cache_key_changes_with_overlay(tmp_path, monkeypatch):
     assert len(k1) == 16 and int(k1, 16) >= 0
     fake = tmp_path / "overlay"
     shutil.copytree(OVERLAY, fake)
-    (fake / "almbase.mf").write_text((fake / "almbase.mf").read_text() + "\n% changed\n")
+    (fake / "cpmbase.mf").write_text((fake / "cpmbase.mf").read_text() + "\n% changed\n")
     monkeypatch.setattr(generate, "OVERLAY", fake)
     assert cache_key(p, "overlay", {}) != k1
 
@@ -84,7 +84,7 @@ def test_cache_key_changes_with_base_and_forced():
     keys = {
         cache_key(p, "overlay", {}),
         cache_key(p, "knuth", {}),
-        cache_key(p, "overlay", {"alm_a_foot": 0}),
+        cache_key(p, "overlay", {"cpm_a_foot": 0}),
     }
     assert len(keys) == 3
 
@@ -160,10 +160,10 @@ def test_cache_key_changes_with_omit():
     assert len(keys) == 6
 
 
-def test_overlay_variant_is_the_faithful_almbase():
+def test_overlay_variant_is_the_faithful_cpmbase():
     assert overlay_variant(frozenset()) == {}
     assert overlay_variant(frozenset({HAIRLINE_FLOOR})) == {}
-    assert overlay_variant(NO_BULB) == {"almbase.mf": render_overlay(NO_BULB)["almbase.mf"]}
+    assert overlay_variant(NO_BULB) == {"cpmbase.mf": render_overlay(NO_BULB)["cpmbase.mf"]}
     with pytest.raises(ValueError):
         overlay_variant(frozenset({"no-such-deviation"}))
     assert overlay_variant(frozenset({OVERSHOOT_FLOOR})) == {}
@@ -253,5 +253,5 @@ def test_forced_a_advance_moves_by_a_quarter_u(font, forced, sign):
     # cmbx10 his foot
     loc = ANCHORS[font]
     quarter_u = 0.25 * params_at(loc).values["u#"] * UPM
-    moved = _a_advance(loc, {"alm_a_foot": forced}) - _a_advance(loc)
+    moved = _a_advance(loc, {"cpm_a_foot": forced}) - _a_advance(loc)
     assert moved == pytest.approx(sign * quarter_u, abs=0.1)

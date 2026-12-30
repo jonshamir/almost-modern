@@ -1,6 +1,6 @@
 # Provenance
 
-Where every part of Almost Modern comes from.
+Where every part of Computer Postmodern comes from.
 
 ## Knuth's Computer Modern sources
 

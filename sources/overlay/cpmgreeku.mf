@@ -1,5 +1,5 @@
-% almgreeku.mf: GENERATED from Knuth's greeku.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are greeku.mf's.
+% cpmgreeku.mf: GENERATED from Knuth's greeku.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are greeku.mf's.
 
 % Computer Modern Greek caps, analogous to the uppercase Roman letters.
 

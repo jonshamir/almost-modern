@@ -1,5 +1,5 @@
-% almpunct.mf: GENERATED from Knuth's punct.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are punct.mf's.
+% cpmpunct.mf: GENERATED from Knuth's punct.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are punct.mf's.
 
 % This file contains punctuation marks common to roman and italic styles.
 

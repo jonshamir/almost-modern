@@ -3,8 +3,8 @@
     build_variable(masters, out_dir)
 
 writes one UFO per master (tools.build.ufo.write_ufo, the a's and the 7's
-other branch as `a.alt` and `seven.alt`), `AlmostModern.designspace` and
-`AlmostModern[wght,wdth,opsz,slnt].ttf` and `.woff2` into `out_dir`.
+other branch as `a.alt` and `seven.alt`), `ComputerPostmodern.designspace` and
+`ComputerPostmodern[wght,wdth,opsz,slnt].ttf` and `.woff2` into `out_dir`.
 
 - Axes: wght, wdth, opsz, slnt, their ranges from tools.space.axes.AXES and
   their defaults from DEFAULT (cmr10's location).
@@ -69,8 +69,8 @@ from tools.space.branches import BRANCHES, switch_rule
 from tools.space.masters import Master, font_plan, master_glyphs, master_outlines
 
 ROOT = Path(__file__).resolve().parents[2]
-FAMILY = "Almost Modern"
-FILE_STEM = "AlmostModern"
+FAMILY = "Computer Postmodern"
+FILE_STEM = "ComputerPostmodern"
 TAGS = ("wght", "wdth", "opsz", "slnt")
 AXIS_NAMES = {"wght": "Weight", "wdth": "Width", "opsz": "Optical size", "slnt": "Slant"}
 VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
@@ -506,7 +506,7 @@ def build_variable(
     workers: int | None = None,
     outline_cache: Path | None = None,
 ) -> BuildReport:
-    """Write the masters' UFOs and AlmostModern.designspace to `out_dir`, then
+    """Write the masters' UFOs and ComputerPostmodern.designspace to `out_dir`, then
     the variable TTF and WOFF2 (compile_designspace, rounding held to the
     tight check of the masters' paint). `plans` defaults to
     font_plan(masters). `outline_cache`: a directory where master_outlines

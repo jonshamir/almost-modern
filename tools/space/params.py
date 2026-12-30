@@ -19,7 +19,7 @@ Value = float | bool | str
 
 # input file and `generate` target of each base; "overlay" names our copies
 # of Knuth's cmbase.mf and roman.mf.
-BASES = {"knuth": ("cmbase", "roman"), "overlay": ("almbase", "almroman")}
+BASES = {"knuth": ("cmbase", "roman"), "overlay": ("cpmbase", "cpmroman")}
 
 _FONT_SIZE = re.compile(r"font_size\s+([0-9.]+)\s*pt#")
 _ASSIGNMENT = re.compile(r"([A-Za-z_]+#?)\s*:=\s*([^;]*?)\s*;")
@@ -116,7 +116,7 @@ def driver_text(
     lines = [
         f"if unknown {base_file}: input {base_file} fi",
         *prelude.splitlines(),
-        f'font_identifier:="ALM"; font_size {p.design_size:.10g}pt#;',
+        f'font_identifier:="CPM"; font_size {p.design_size:.10g}pt#;',
     ]
     for name, value in p.values.items():
         if name.endswith("#"):

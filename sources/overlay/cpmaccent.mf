@@ -1,5 +1,5 @@
-% almaccent.mf: GENERATED from Knuth's accent.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are accent.mf's.
+% cpmaccent.mf: GENERATED from Knuth's accent.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are accent.mf's.
 
 % This file contains accents common to text roman and italic fonts.
 % Character codes \0022--\0030, \0040, \0136--\0137, \0175--\0177 are generated.

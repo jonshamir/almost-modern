@@ -341,13 +341,13 @@ def survey(out_dir: Path, anchors: list[str]) -> tuple[list[Row], dict, dict]:
     from tools.space.masters import masters_at
 
     rep = build_variable(masters_at([ANCHORS[a] for a in anchors]), out_dir)
-    ds = out_dir / "AlmostModern.designspace"
+    ds = out_dir / "ComputerPostmodern.designspace"
     doc = DesignSpaceDocument.fromfile(ds)
     paths = [Path(s.path) for s in doc.sources]
     ufos = [ufoLib2.Font.open(p) for p in paths]
     q1 = _quadratic(paths, TASK10_ERROR)
     q = _quadratic(paths, CUBIC_ERROR_UNITS)
-    ttf1 = _task10_ttf(ds, out_dir / "task10" / "AlmostModern-task10.ttf")
+    ttf1 = _task10_ttf(ds, out_dir / "task10" / "ComputerPostmodern-task10.ttf")
     sizes = {"T1": ttf1.with_suffix(".woff2").stat().st_size, "T": rep.woff2_bytes}
 
     keys, jobs, drawn, chars_by, gfs = [], [], {}, {}, {}
@@ -565,7 +565,7 @@ def sweep(out_dir: Path, anchors: list[str]) -> list[dict]:
         except Exception as e:  # a glyph cmr10 and this anchor cannot share
             rows.append({"anchor": a, "error": f"{type(e).__name__}: {e}"})
             continue
-        ttf1 = _task10_ttf(d / "AlmostModern.designspace", d / "task10" / "AlmostModern-task10.ttf")
+        ttf1 = _task10_ttf(d / "ComputerPostmodern.designspace", d / "task10" / "ComputerPostmodern-task10.ttf")
         t, t1 = (measure_point(f, ANCHORS[a], anchor=a) for f in (rep.ttf, ttf1))
         rows.append(
             {

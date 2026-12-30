@@ -1,5 +1,5 @@
-% almromanu.mf: GENERATED from Knuth's romanu.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are romanu.mf's.
+% cpmromanu.mf: GENERATED from Knuth's romanu.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are romanu.mf's.
 
 % Computer Modern Roman upper case:
 % These letters were originally coded by D. E. Knuth in November, 1979,

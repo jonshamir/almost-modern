@@ -1,7 +1,7 @@
 """How much rounding to a units-per-em grid moves TFM metrics.
 
 All metric values are in em (TFM values are relative to the design size,
-which is the em of Almost Modern at every optical size).
+which is the em of Computer Postmodern at every optical size).
 """
 
 from __future__ import annotations

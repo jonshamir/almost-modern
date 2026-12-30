@@ -185,13 +185,13 @@ def test_build_two_master_font(two_master_font):
     assert "seven.alt" in f.getGlyphOrder()
     glyf = f["glyf"]
     assert all(glyf[g].flags[0] & 0x40 for g in f.getGlyphOrder() if glyf[g].numberOfContours > 0)
-    assert rep.ttf.name == "AlmostModern[wght,wdth,opsz,slnt].ttf"
-    assert rep.woff2.name == "AlmostModern[wght,wdth,opsz,slnt].woff2"
+    assert rep.ttf.name == "ComputerPostmodern[wght,wdth,opsz,slnt].ttf"
+    assert rep.woff2.name == "ComputerPostmodern[wght,wdth,opsz,slnt].woff2"
     assert rep.woff2_bytes == rep.woff2.stat().st_size and TTFont(rep.woff2).flavor == "woff2"
     assert rep.masters == 2 and rep.glyphs == len(f.getGlyphOrder())
     assert rep.glyf == len(f.getTableData("glyf")) and rep.gvar == len(f.getTableData("gvar"))
     assert f["head"].unitsPerEm == 2000
-    assert (rep.ttf.parent / "AlmostModern.designspace").exists()
+    assert (rep.ttf.parent / "ComputerPostmodern.designspace").exists()
 
 
 @tex
@@ -238,7 +238,7 @@ def test_no_glyph_leaves_the_line_at_the_masters(two_master_font):
 def test_names_have_no_cm(two_master_font):
     f = TTFont(two_master_font.ttf)
     names = [r.toUnicode() for r in f["name"].names]
-    assert "Almost Modern" in names
+    assert "Computer Postmodern" in names
     assert not any("cm" in n.lower() for n in names), [n for n in names if "cm" in n.lower()]
     styles = {f["name"].getDebugName(i.subfamilyNameID) for i in f["fvar"].instances}
     assert styles == set(INSTANCE_NAMES.values())
@@ -262,7 +262,7 @@ def test_build_is_reproducible(two_masters, two_master_font, tmp_path):
     """The same designspace and the same masters' characters (their paint,
     which rounding is held to) compiled twice, a second or more apart, give
     the build's bytes: no timestamp gets in."""
-    ds = two_master_font.ttf.parent / "AlmostModern.designspace"
+    ds = two_master_font.ttf.parent / "ComputerPostmodern.designspace"
     chars = [master_glyphs(m) for m in two_masters]
     outs = []
     for run in ("one", "two"):
@@ -310,7 +310,7 @@ def test_masters_exact_in_the_ttf(two_masters, two_master_font):
     """At a master's location the font's instance has that master's quantized
     coordinates, point for point: nothing (gvar's IUP, delta rounding) moves
     them."""
-    ds = two_master_font.ttf.parent / "AlmostModern.designspace"
+    ds = two_master_font.ttf.parent / "ComputerPostmodern.designspace"
     chars = [master_glyphs(m) for m in two_masters]
     assert master_deviations(two_master_font.ttf, ds, chars=chars) == {}
 

@@ -55,6 +55,6 @@ def test_negative_without_op_defaults_to_erase():
 
 
 def test_paint_knows_every_op_the_logger_writes():
-    # the ops of sources/overlay/almspy.mp's ITEM records
+    # the ops of sources/overlay/cpmspy.mp's ITEM records
     logged = "fill filldraw draw unfill undraw unfilldraw erase penstroke drawdot undrawdot cutdraw also"
     assert POS_OPS | NEG_OPS == set(logged.split())

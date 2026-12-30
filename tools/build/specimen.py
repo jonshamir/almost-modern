@@ -8,7 +8,7 @@ DEFAULT), so the designspace rules (GSUB FeatureVariations, `rvrn`) apply as
 in a browser, draws the shaped glyphs' outlines from the font itself and
 fills them with matplotlib (nonzero winding: the overlapping pieces fill as
 one). Each line is labelled with its location and the a's and the 7's glyph
-names as shaped. Default TTF: build/variable/AlmostModern[wght,wdth,opsz,slnt].ttf
+names as shaped. Default TTF: build/variable/ComputerPostmodern[wght,wdth,opsz,slnt].ttf
 (python -m tools.build.variable); default PNG:
 notes/evidence/phase2/variable-specimen.png.
 """

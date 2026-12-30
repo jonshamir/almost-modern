@@ -53,7 +53,7 @@ MONO = [f"cmtt{s}" for s in (8, 9, 10, 12)] + [
 FONTS_IN_SCOPE = ROMAN + ITALIC + SANS + MONO
 
 MODE_TEMPLATE = """\
-% Almost Modern reference mode: ideal shapes at {ppe} pixels per em.
+% Computer Postmodern reference mode: ideal shapes at {ppe} pixels per em.
 proofing:=0; fontmaking:=1; tracingtitles:=0;
 pixels_per_inch:=72.27;  % one pixel per point at mag 1; mag sets the size
 blacker:=0; fillin:=0; o_correction:=1;

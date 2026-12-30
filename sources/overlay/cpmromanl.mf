@@ -1,5 +1,5 @@
-% almromanl.mf: GENERATED from Knuth's romanl.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are romanl.mf's.
+% cpmromanl.mf: GENERATED from Knuth's romanl.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are romanl.mf's.
 
 % Computer Modern Roman lower case:
 % These letters were originally coded by D. E. Knuth in November, 1979,
@@ -13,7 +13,7 @@ cmchar "The letter a";
 beginchar("a",9u#,x_height#,0);
 bh#:=min(bar_height#,1.14x_height#-bar_height#); define_pixels(bh);
 italcorr 1/3[bh#,x_height#]*slant+.5stem#-serif_fit#-2u#;
-adjust_fit(0,serif_fit# if serifs: if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:-.25u# fi\\fi);
+adjust_fit(0,serif_fit# if serifs: if if known cpm_a_foot: cpm_a_foot>0 else: hair#+.5stem#>1.5u# fi:-.25u# fi\\fi);
 pickup fine.nib; top y3r=h+vround 1.5oo;
 if serifs: pos1(flare,180); pos2(hair,180);
  pos3(vair,90);  lft x1r=hround max(u,2.1u-.5flare); x3=.5w-.5u;
@@ -35,7 +35,7 @@ pos9(thin_join,360); z9l=z5l;
 {{interim superness:=more_super;
  filldraw stroke z9e{down}...z8e{left}...{up}z7e&super_arc.e(7,6)}}; % bowl
 if serifs: numeric shaved_stem; shaved_stem=hround(stem-3stem_corr);
- if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi: pickup tiny.nib;
+ if if known cpm_a_foot: cpm_a_foot>0 else: hair#+.5stem#>1.5u# fi: pickup tiny.nib;
   pos5'(shaved_stem,0); rt x5'r=fine.rt x5r; y5'=y5;
   pos10(shaved_stem,0); x10=x5'; y10=.2[.5tiny,bh];
   pos11(shaved_stem,0); rt x11r=hround(w-.25u); bot y11=0;
