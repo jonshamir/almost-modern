@@ -97,6 +97,12 @@ falls back to another font.
   advances needed `advance_deltas` (tools/build/quantize.py) because varLib's
   rounding of deltas can miss a master inside other masters' regions by a
   unit; kerns have the same problem and need the same treatment.
+- Jon, 2026-12-30: keep fontTools' coordinate arithmetic (option (a)).
+  Advances and kerns are exact in fontTools (the instancer) at every master
+  and anchor, and tested there. HarfBuzz and browser results that come out a
+  unit off at an anchor from 16.16 vs fontTools normalization (opsz 8:
+  −6553 vs −6554 and the like) are accepted, for advances and kerns alike,
+  and the checks list them as known exceptions. Option (b) stays open.
 - Kern pairs: every pair Knuth's TFM kerns between two glyphs the font maps
   or forms (the f-ligatures included). Pairs on glyphs no Unicode text
   reaches (the Polish suppression bar, code 32) are left out. `a.alt` and
