@@ -257,6 +257,72 @@ def additions_section() -> list[str]:
     return out
 
 
+@dataclass(frozen=True)
+class BuildDeviation:
+    """A departure made when the font is built, after the engine drew
+    Knuth's shapes: the reference the anchors are held to does not change,
+    so it is measured by the build's own records (tools.check.point_steps)
+    rather than by `measure`. Not an `omit` id of generate."""
+
+    id: str
+    title: str
+    change: str  # what changes
+    reason: str  # why
+    decided: str  # who, when
+    evidence: tuple[str, ...]  # paths from the repository root
+    code: tuple[str, ...]  # where it lives
+    steps: tuple[str, str]  # the point_steps records whose difference is its effect
+
+
+BUILD_DEVIATIONS: list[BuildDeviation] = [
+    BuildDeviation(
+        "refit-cubics",
+        "Runs of cubics refitted as one",
+        "Before cu2qu, consecutive cubics become one cubic with the run's end points "
+        "and tangents wherever it lies within 0.25 units (UPM 2000) of the run in every "
+        "master.",
+        "Fewer, longer segments (the spike's idea 6). 0.25 units is an eighth of the "
+        "anchors' 2.",
+        "Jon, 2026-12-30, the approved spec",
+        ("notes/phase3-point-reduction.md", "notes/evidence/phase3/point-reduction/steps.md"),
+        ("tools/build/refit.py", "tools/build/variable.py (REFIT_UNITS)"),
+        ("baseline", "refit"),
+    ),
+]
+
+
+def build_section() -> list[str]:
+    """"## Build-stage departures": each BUILD_DEVIATIONS entry, with its
+    measured effect (point_steps.effect_text of its two records), or "not
+    measured yet" while a record is missing."""
+    from tools.check.point_steps import STEP_DIR, effect_text, load_steps
+
+    records = load_steps(STEP_DIR)
+    out = [
+        "## Build-stage departures",
+        "",
+        "Made when the font is built, after the engine drew the shipped design: the "
+        "reference the anchors are held to is unchanged, and the anchors' check measures "
+        "the built font against it. Each effect is the difference of two step records "
+        "(`tools/check/point_steps.py`; the records are in "
+        f"[steps/]({_rel('notes/evidence/phase3/point-reduction/steps')})).",
+        "",
+    ]
+    for d in BUILD_DEVIATIONS:
+        before, after = d.steps
+        if before in records and after in records:
+            effect = effect_text(records[before], records[after])
+        else:
+            missing = [s for s in d.steps if s not in records]
+            effect = f"not measured yet (no `{'`, `'.join(missing)}` record)."
+        out += [f"### `{d.id}`: {d.title}", "", f"**What changes.** {d.change}", "",
+                f"**Why.** {d.reason}", "", f"**Decided.** {d.decided}", "",
+                f"**Code.** {'; '.join(d.code)}", "",
+                "**Evidence.** " + ", ".join(f"[{p}]({_rel(p)})" for p in d.evidence), "",
+                f"**Measured effect.** From `{before}` to `{after}`: {effect}", ""]  # fmt: skip
+    return out
+
+
 NOT_DEVIATIONS = (
     "The a and 7 switch rules (`sources/designspace/rules.json`, "
     "tools/space/branches.py) and the overlay's `cpm_*` branch hooks "
@@ -813,6 +879,7 @@ def markdown(m: Measurement, figures: dict[str, Path | None]) -> str:
         ev = ", ".join(f"[{Path(p).name}]({_rel(p)})" for p in d.evidence)
         out.append(f"| `{d.id}` | {d.title} | {d.decided} | {ev} | {'; '.join(d.code)} |")
     out += ["", *additions_section()]
+    out += build_section()
     out += [
         "## How the effects are measured",
         "",

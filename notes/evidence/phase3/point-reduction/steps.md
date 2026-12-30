@@ -7,10 +7,20 @@ Points: the TTF's default master (glyf), on- and off-curve, `.notdef` left out (
 | step | WOFF2 B | B/glyph | WOFF2 vs baseline | vs step before | glyf B | gvar B | points | points/contour glyph | build s | measure s | quantize CPU s (computed/cached) | knots merged | points dropped | anchors failing | interior failing |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | baseline | 1,014,900 | 7,631 | — | — | 60,692 | 2,654,988 | 22,434 | 172.6 | 1,307* | 1,071* | 12,841* (130/0) | 0 | 0 | 0 of 21 | 0 of 112 |
+| refit | 963,020 | 7,241 | −5.1% | −5.1% | 53,416 | 2,421,246 | 19,963 | 153.6 | 1,251* | 95* | 12,473* (130/0) | 1,543 | 0 | 0 of 21 | 0 of 112 |
 
 \* baseline: timings contended: the browser-text worktree's two-master tex tests ran during the build (~17:28–17:43) and its test_measure tex run during measure (~17:44–18:03); load up to ~49 on 14 cores; bytes, points and anchors unaffected
 
+\* refit: timings almost uncontended: one fast test run of the browser-text worktree (pytest -m 'not tex' -x) overlapped the build ~18:21:50-18:23 (about 1 min of its 21); measure ran alone
+
+**baseline → refit.** The largest rise of a glyph's worst tight distance over the 21 anchors is +0.50 units (quotedblleft); the largest fall −0.50 units (f_l); 6 glyphs rose; the worst tight after is 2.00 units (slash); points 22,434 → 19,963 (−11.0%) and WOFF2 1,014,900 → 963,020 bytes (−5.1%).
+
 - baseline: worst tight distance over the 21 anchors 2.00 units (slash); 73 masters; 130 glyphs with contours of 133.
+  - accepted at wght=550 wdth=80 opsz=5 slnt=-12: percent: 81.51 units, accepted to 82 (ACCEPTED_INTERIOR)
+  - accepted at wght=550 wdth=80 opsz=5 slnt=0: percent: 82.01 units, accepted to 83 (ACCEPTED_INTERIOR)
+  - accepted at wght=722.45 wdth=92.21 opsz=5.81 slnt=-3.33: two: 93.69 units, accepted to 94 (ACCEPTED_INTERIOR)
+  - accepted at wght=800 wdth=80 opsz=5 slnt=-6: g: 99.77 units, accepted to 100 (ACCEPTED_INTERIOR)
+- refit: worst tight distance over the 21 anchors 2.00 units (slash); 73 masters; 130 glyphs with contours of 133.
   - accepted at wght=550 wdth=80 opsz=5 slnt=-12: percent: 81.51 units, accepted to 82 (ACCEPTED_INTERIOR)
   - accepted at wght=550 wdth=80 opsz=5 slnt=0: percent: 82.01 units, accepted to 83 (ACCEPTED_INTERIOR)
   - accepted at wght=722.45 wdth=92.21 opsz=5.81 slnt=-3.33: two: 93.69 units, accepted to 94 (ACCEPTED_INTERIOR)
@@ -18,6 +28,22 @@ Points: the TTF's default master (glyf), on- and off-curve, `.notdef` left out (
 
 ## The 15 glyphs whose points changed most
 
-Only baseline is recorded: nothing to compare yet.
+| glyph | baseline | refit | baseline → refit |
+|---|---|---|---|
+| H | 268 | 184 | −84 (−31.3%) |
+| m | 427 | 345 | −82 (−19.2%) |
+| K | 266 | 186 | −80 (−30.1%) |
+| X | 250 | 172 | −78 (−31.2%) |
+| x | 311 | 239 | −72 (−23.2%) |
+| f_f_l | 523 | 460 | −63 (−12.0%) |
+| f_f_i | 512 | 450 | −62 (−12.1%) |
+| W | 240 | 181 | −59 (−24.6%) |
+| Y | 195 | 137 | −58 (−29.7%) |
+| k | 266 | 210 | −56 (−21.1%) |
+| w | 232 | 177 | −55 (−23.7%) |
+| Phi | 236 | 184 | −52 (−22.0%) |
+| Psi | 264 | 212 | −52 (−19.7%) |
+| h | 257 | 205 | −52 (−20.2%) |
+| n | 257 | 205 | −52 (−20.2%) |
 
 Figures: `steps.png` (points per glyph by step, every glyph), `glyphs.png` (H, o, s, g at the default master, one column per step).

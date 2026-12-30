@@ -15,7 +15,9 @@ other branch as `a.alt` and `seven.alt`), `ComputerPostmodern.designspace` and
 - Named instances: the 21 anchors, by INSTANCE_NAMES.
 - Coordinates: tools.build.quantize.quantize_fonts, glyph by glyph (one
   tools.build.convert.convert_glyph job each, in a pool), refits runs of
-  cubics within REFIT_UNITS (if set; tools.build.refit), converts the glyph
+  cubics as one cubic where it lies within REFIT_UNITS (0.25 font units) of
+  the run in every master (tools.build.refit; a build-stage deviation,
+  tools.space.deviations), converts the glyph
   in every master to quadratic together (interpolatable), within its
   tolerance (`tolerances`, else CUBIC_ERROR_UNITS), and rounds it (to
   integers, or, at a master that takes fractions of others' deltas, to
@@ -88,8 +90,14 @@ VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
 CUBIC_ERROR_UNITS = 0.25
 # font units: runs of cubics merged where one cubic lies this close to the
 # run in every master (tools.build.refit), before conversion; None: no refit.
-# Read when the build quantizes (_quantize)
-REFIT_UNITS: float | None = None
+# Read when the build quantizes (_quantize). 0.25, an eighth of the anchors'
+# tight 2 units: step 1 of the point reduction
+# (docs/superpowers/specs/2026-12-30-point-reduction-design.md), where the
+# spike measured points -7.9% and WOFF2 -4.7% (notes/phase3-point-reduction.md,
+# idea 6); the whole font's figures are in
+# notes/evidence/phase3/point-reduction/steps.md. A build-stage deviation
+# (tools.space.deviations, BUILD_DEVIATIONS "refit-cubics")
+REFIT_UNITS: float | None = 0.25
 # compile_designspace's and master_deviations' `chars` for glyphs that have
 # no paint (synthetic test fonts): rounding is then held to the masters' own
 # outlines only, a weaker guarantee than the tight check of the paint

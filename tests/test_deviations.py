@@ -174,3 +174,13 @@ def test_space_is_an_addition_in_the_note():
     lines = "\n".join(dv.additions_section())
     assert "## Additions" in lines and "`space`" in lines
     assert lines in dv.NOTE.read_text()
+
+
+def test_build_deviations_in_the_note():
+    (refit,) = [d for d in dv.BUILD_DEVIATIONS if d.id == "refit-cubics"]
+    assert "0.25" in refit.change and "Jon, 2026-12-30" in refit.decided
+    assert refit.steps == ("baseline", "refit") and "tools/build/refit.py" in "; ".join(refit.code)
+    lines = "\n".join(dv.build_section())
+    assert "## Build-stage departures" in lines and "**Measured effect.**" in lines
+    assert "not measured yet" not in lines
+    assert lines in dv.NOTE.read_text()

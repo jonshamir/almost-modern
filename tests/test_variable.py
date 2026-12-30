@@ -26,6 +26,7 @@ from tools.build.variable import (
     head_created,
     location_text,
     NO_PAINT,
+    REFIT_UNITS,
     master_deviations,
     uncovered_axis_ends,
 )
@@ -393,6 +394,43 @@ def test_cached_compile_is_byte_identical(tmp_path):
     assert reps["pool"].quantize.computed == 12 and reps["pool"].quantize.cached == 0
     assert reps["warm"].quantize.cpu_seconds == reps["cold"].quantize.cpu_seconds
     assert reps["plain"].dropped_points == 0 and reps["plain"].seconds > 0
+
+
+def _split_arc_font(tmp_path):
+    """One glyph, two masters (DEFAULT and cmb10): three sides of a square
+    and an arc split in three cubics (tests.test_refit.square_with_split_arc,
+    at scales 1 and 1.3), which the refit merges into one in both."""
+    from tests.test_refit import square_with_split_arc
+    from tools.build.variable import designspace
+
+    sources = []
+    for m, k in ((Master(DEFAULT, {}, {}), 1.0), (Master(ANCHORS["cmb10"], {}, {}), 1.3)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        g = font.newGlyph("g")
+        g.width = 800
+        segments = [[tuple(map(float, p)) for p in s] for s in square_with_split_arc(k)]
+        pen = g.getPen()
+        pen.moveTo(segments[0][0])
+        for s in segments:
+            (pen.lineTo if len(s) == 2 else pen.curveTo)(*s[1:])
+        pen.closePath()
+        path = tmp_path / f"m{k}.ufo"
+        font.save(path)
+        sources.append((m, path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    return ds
+
+
+def test_compile_refits_and_stays_exact(tmp_path):
+    ds = _split_arc_font(tmp_path)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    assert REFIT_UNITS == 0.25 and rep.quantize.merged_knots == 2
+    assert master_deviations(tmp_path / "t.ttf", ds, workers=1, chars=NO_PAINT) == {}
 
 
 def test_compile_and_deviations_require_the_paint_or_no_paint(tmp_path):
