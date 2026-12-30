@@ -486,7 +486,9 @@ def point_key(loc: Location, anchor: str | None = None) -> str:
     if anchor is None:
         parts = ["interior", cache_key(params, "overlay", forced_for(loc))]
     else:
-        parts = ["anchor", anchor, cache_key(params, "overlay", {}), cache_key(params, "knuth", {})]
+        # reference_at reads the knuth run and the straight quotes' run
+        parts = ["anchor", anchor, cache_key(params, "overlay", {}), cache_key(params, "knuth", {}),
+                 cache_key(params, "quotes", {})]  # fmt: skip
     text = "\0".join([*parts, f"{INTERP_UNITS!r} {TIGHT_UNITS!r} {TIGHT_RES!r}", _code_digest()])  # accepted: applied after the cache
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 

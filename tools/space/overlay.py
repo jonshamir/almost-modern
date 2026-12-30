@@ -69,7 +69,7 @@ OVERLAY_FILES: dict[str, str] = {
 # The straight quotes: Knuth's two programs, copied into a file of their own.
 QUOTES_FILE = "cpmquote.mf"
 # Knuth's codes in a ligs=0 run (romsub.mf:18, sym.mf:406 with
-# straight_quotes=oct"042", romsub.mf:11) -> ours
+# straight_quotes=oct"042", romsub.mf:12) -> ours
 KNUTH_QUOTE_CODES: dict[int, int] = {0o15: 0o200, 0o42: 0o201}
 _QUOTE_PROGRAMS = [  # (Knuth file, first line, last line, [(old, new)])
     ("romsub.mf", 18, 27, [('beginchar(oct"015",', 'beginchar(oct"200",')]),

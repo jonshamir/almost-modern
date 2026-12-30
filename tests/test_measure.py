@@ -428,3 +428,21 @@ def test_accepted_interior_is_capped(loc, name, d, ceiling):
     moved = dataclasses.replace(loc, opsz=loc.opsz + 1)
     assert accept_interior(moved, name, d, f)[0] == f
     assert accept_interior(loc, name, d, [f"{name}: not in the font"])[0]
+
+
+def test_anchor_point_key_covers_the_quotes_reference(monkeypatch):
+    """reference_at merges the straight quotes' own METAFONT run, keyed by
+    quote_driver_text's output; an anchor's point key must change with it,
+    even when the overlay and knuth runs' keys do not."""
+    from tools.space import generate, measure
+    from tools.space.axes import params_at
+
+    loc, params = ANCHORS["cmr10"], params_at(ANCHORS["cmr10"])
+    before = [measure.point_key(loc, "cmr10"), measure.point_key(loc)]
+    keys = [generate.cache_key(params, b, {}) for b in ("overlay", "knuth", "quotes")]
+    real = generate.quote_driver_text
+    monkeypatch.setattr(generate, "quote_driver_text", lambda p, omit=frozenset(): real(p, omit) + "% changed\n")
+    after = [generate.cache_key(params, b, {}) for b in ("overlay", "knuth", "quotes")]
+    assert after[:2] == keys[:2] and after[2] != keys[2]
+    assert measure.point_key(loc, "cmr10") != before[0]
+    assert measure.point_key(loc) == before[1]  # an interior point reads no reference
