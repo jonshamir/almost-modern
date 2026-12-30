@@ -7,8 +7,10 @@ Status: Phase 0 done; Phase 1 complete, 2026-12-24 (the outline engine at
 cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 is built and in
 its final review: the four-axis variable roman has 73 masters, every anchor
 is exact, and 133 of 133 test points pass, 4 of them accepted by Jon
-(`notes/phase2-data.md`). It closes when CI's designspace jobs pass on the
-committed masters. Last updated 2026-12-29.
+(`notes/phase2-data.md`). The Mac build is the source of truth: the hashes
+in `sources/designspace/masters.json` are recorded from it, and CI's Linux
+designspace jobs run only by hand (Jon, 2026-12-30: a cold build does not
+finish on a 4-core runner within 6 h). Last updated 2026-12-30.
 
 ---
 

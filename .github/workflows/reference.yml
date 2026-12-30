@@ -13,6 +13,11 @@ on:
     branches: [main, phase-2]
   pull_request:
   workflow_dispatch:
+    inputs:
+      designspace:
+        description: Also build the variable roman twice on Linux and measure it (hours; off by default)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,9 +69,10 @@ jobs:
             build/phase1
           retention-days: 30
 
-  # The designspace jobs take about 8 h and 12 runner-hours a run, so they run
-  # only on main, on pull requests into main and by hand, not on phase-2
-  # pushes; a newer run of a ref cancels the older. Each job has its own
+  # The designspace jobs run only by hand, with the `designspace` input: a cold
+  # build does not finish within a 4-core runner's 6 h (Jon, 2026-12-30: the
+  # Mac build and masters.json are the source of truth). A newer run of a ref
+  # cancels the older. Each job has its own
   # concurrency group: with one group they would cancel each other.
 
   # Two builds on two runners, each with its own cache, so that neither reads
@@ -74,9 +80,7 @@ jobs:
   # 4 cores.
   designspace-build:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      github.event_name == 'workflow_dispatch' && inputs.designspace
     concurrency:
       group: designspace-build-${{ matrix.copy }}-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: true
@@ -163,9 +167,7 @@ jobs:
   designspace-identical:
     needs: designspace-build
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      github.event_name == 'workflow_dispatch' && inputs.designspace
     concurrency:
       group: designspace-identical-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: true
@@ -193,9 +195,7 @@ jobs:
       !cancelled() &&
       needs.designspace-build.result != 'cancelled' &&
       needs.designspace-build.result != 'skipped' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+      github.event_name == 'workflow_dispatch' && inputs.designspace
     concurrency:
       group: designspace-measure-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: true

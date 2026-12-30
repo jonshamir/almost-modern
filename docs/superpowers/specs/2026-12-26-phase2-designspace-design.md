@@ -331,7 +331,10 @@ Figures go to Jon as soon as they exist.
 - The WOFF2 is within the budget (about 2.5 KB per glyph), or, if exact
   anchors don't fit, the overage is measured and reported.
 - The UPM report and the serif-axis findings are written up.
-- CI runs the checks on the committed masters.
+- CI runs the checks on the committed masters. Changed 2026-12-30 (Jon): the
+  Mac build is the source of truth (masters.json's hashes); the Linux
+  designspace jobs run only by hand, since a cold build does not finish on a
+  4-core runner within 6 h.
 
 ## Calls made in the builder check
 
