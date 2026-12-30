@@ -135,7 +135,7 @@
   },
   "contour_glyphs": 130,
   "dropped_points": 0,
-  "generated_by": "python -m tools.check.point_steps record baseline",
+  "generated_by": "python -m tools.check.point_steps record baseline --note TEXT",
   "glyphs": 133,
   "interior": {
     "accepted": {
@@ -157,6 +157,7 @@
   },
   "masters": 73,
   "merged_knots": 0,
+  "note": "timings contended: another worktree's two-master tex tests ran 17:53\u2013end (load ~46\u201349 on 14 cores); bytes, points and anchors unaffected",
   "outlines": {
     "H": {
       "coords": [
@@ -6313,5 +6314,6 @@
     "quantize_cpu": 12840.905587625806,
     "total": 2379.568835791026
   },
-  "ttf_sha256": "bd1d2ce1289c6da214cef043593df43ef700ca78519519a49e0a298e8b3687ad"
+  "ttf_sha256": "bd1d2ce1289c6da214cef043593df43ef700ca78519519a49e0a298e8b3687ad",
+  "woff2_sha256": "7e12810ca0b663230059893cf271451ab6f2cc743cd3ea42002aef4ff8dc9193"
 }

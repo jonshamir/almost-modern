@@ -21,7 +21,7 @@ The steps, as commands (each from the worktree's root):
 
     # Task 4, baseline: the build as on main (REFIT_UNITS None, cu2qu 0.25)
     python -m tools.space.place --from-committed --strict
-    python -m tools.check.point_steps record baseline
+    python -m tools.check.point_steps record baseline [--note TEXT]
     python -m tools.check.point_steps report
 
     # Task 5, refit: REFIT_UNITS = 0.25 in tools/build/variable.py
@@ -70,6 +70,7 @@ TOLERANCES = ROOT / "sources" / "designspace" / "cu2qu.json"  # Task 6's table, 
 NOTDEF = ".notdef"
 TOP_CHANGED = 15  # glyphs listed whose points changed most
 MINUS = "−"
+NOISE_UNITS = 0.005  # a worst tight distance that moves less than this has not moved (float noise)
 
 
 # --- the measurements --------------------------------------------------------
@@ -165,28 +166,41 @@ def tolerance_histogram(path: Path | None = None) -> dict[str, int]:
     return {f"{t:g}": hist[t] for t in sorted(hist, reverse=True)}
 
 
-def record(step: str, placement: Path = PLACEMENT, masters: Path = MASTERS, out: Path = STEP_DIR) -> Path:
-    """Write `out`/`step`.json from the saved placement (keys sorted).
+def record(
+    step: str,
+    placement: Path = PLACEMENT,
+    masters: Path = MASTERS,
+    out: Path = STEP_DIR,
+    note: str | None = None,
+) -> Path:
+    """Write `out`/`step`.json from the saved placement (keys sorted), with
+    `note` if given (say what the numbers can't, e.g. contended timings).
     ValueError for a step not in STEPS; RuntimeError unless the placement's
-    TTF is the one masters.json records."""
+    TTF and WOFF2 are the ones masters.json records."""
     if step not in STEPS:
         raise ValueError(f"step {step!r} is not one of {', '.join(STEPS)}")
     pl = load_placement(Path(placement))
-    want = json.loads(Path(masters).read_text()).get("font", {}).get("ttf_sha256")
-    got = file_sha256(pl.report.ttf)
-    if got is None or got != want:
-        raise RuntimeError(
-            f"the placement's TTF ({pl.report.ttf}, sha256 {got}) is not the one masters.json "
-            f"records ({want}): measure the committed font, or run "
-            "`python -m tools.space.place --build-only --record` first"
-        )
+    font = json.loads(Path(masters).read_text()).get("font", {})
+    got = {}
+    for kind, path in (("ttf", pl.report.ttf), ("woff2", pl.report.woff2)):
+        want = font.get(f"{kind}_sha256")
+        got[kind] = file_sha256(path)
+        if got[kind] is None or got[kind] != want:
+            raise RuntimeError(
+                f"the placement's {kind.upper()} ({path}, sha256 {got[kind]}) is not the one "
+                f"masters.json records ({want}): measure the committed font, or run "
+                "`python -m tools.space.place --build-only --record` first"
+            )
     data = {
         "step": step,
-        "generated_by": f"{COMMAND} record {step}",
-        "ttf_sha256": got,
+        "generated_by": f"{COMMAND} record {step}" + (" --note TEXT" if note else ""),
+        "ttf_sha256": got["ttf"],
+        "woff2_sha256": got["woff2"],
         **font_stats(pl.report.ttf, pl.report.woff2),
         **placement_stats(pl),
     }
+    if note:
+        data["note"] = note
     if step == "tolerance":
         data["tolerances"] = tolerance_histogram()
     out = Path(out)
@@ -217,8 +231,8 @@ def effect_text(before: dict, after: dict) -> str:
     total points and WOFF2 bytes, before → after."""
     wb, wa = before["anchors"]["worst_tight"], after["anchors"]["worst_tight"]
     delta = {n: wa[n] - wb[n] for n in sorted(set(wb) & set(wa))}
-    rose = {n: d for n, d in delta.items() if d > 0}
-    fell = {n: d for n, d in delta.items() if d < 0}
+    rose = {n: d for n, d in delta.items() if d > NOISE_UNITS}
+    fell = {n: d for n, d in delta.items() if d < -NOISE_UNITS}
     parts = []
     if rose:
         n = max(rose, key=lambda k: (rose[k], k))
@@ -263,6 +277,7 @@ def _row(step: str, r: dict, base: dict, prev: dict | None) -> str:
     vs_base = _pct(base["sizes"]["woff2"], sz["woff2"]) if base is not r else "—"
     vs_prev = _pct(prev["sizes"]["woff2"], sz["woff2"]) if prev is not None else "—"
     pts = r["points"]["total"]
+    mark = "*" if r.get("note") else ""  # the step's note qualifies its timings
     cells = [
         step,
         f"{sz['woff2']:,}",
@@ -273,9 +288,9 @@ def _row(step: str, r: dict, base: dict, prev: dict | None) -> str:
         f"{sz['gvar']:,}",
         f"{pts:,}",
         f"{pts / r['contour_glyphs']:.1f}",
-        _seconds(t["build"]),
-        _seconds(t["measure"]),
-        f"{_seconds(t['quantize_cpu'])} ({t['computed']}/{t['cached']})",
+        _seconds(t["build"]) + mark,
+        _seconds(t["measure"]) + mark,
+        f"{_seconds(t['quantize_cpu'])}{mark} ({t['computed']}/{t['cached']})",
         f"{r['merged_knots']:,}",
         f"{r['dropped_points']:,}",
         f"{len(r['anchors']['failures'])} of {r['anchors']['count']}",
@@ -308,7 +323,8 @@ def markdown(steps: dict[str, dict], steps_dir: Path = STEP_DIR) -> str:
         "it, 8 on-curve points; the spike's 22,442 counted it). B/glyph: WOFF2 bytes over every glyph "
         "of the font, `.notdef` included, as masters.json counts them. Build and measure: the run's "
         "wall-clock seconds. Quantize CPU: the per-glyph quantize jobs' own seconds summed, cached "
-        "glyphs at the seconds they took when computed (computed in this build / read from the cache).",
+        "glyphs at the seconds they took when computed (computed in this build / read from the cache). A step's timings marked * have a note under the "
+        "table.",
         "",
     ]
     if not steps:
@@ -321,6 +337,10 @@ def markdown(steps: dict[str, dict], steps_dir: Path = STEP_DIR) -> str:
         lines.append(_row(step, steps[step], base, prev))
         prev = steps[step]
     lines.append("")
+    noted = [(step, steps[step]["note"]) for step in names if steps[step].get("note")]
+    if noted:
+        for step, note in noted:
+            lines += [f"\\* {step}: {note}", ""]
     for a, b in zip(names, names[1:]):
         lines += [f"**{a} → {b}.** {effect_text(steps[a], steps[b])}", ""]
     for step in names:
@@ -491,11 +511,13 @@ def main(argv: list[str] | None = None) -> int:
     rec = sub.add_parser("record", help="write STEP_DIR/STEP.json from the saved placement")
     rec.add_argument("step", choices=STEPS)
     rec.add_argument("--placement", type=Path, default=PLACEMENT)
+    rec.add_argument("--note", help="kept in the record and printed under steps.md's table "
+                     "(its timings marked *): what the numbers can't say, e.g. contended timings")
     sub.add_parser("report", help="write steps.md, steps.png and glyphs.png from the records")
     args = ap.parse_args(argv)
     if args.cmd == "record":
         try:
-            path = record(args.step, args.placement)
+            path = record(args.step, args.placement, note=args.note)
         except RuntimeError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1

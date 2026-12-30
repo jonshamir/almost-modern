@@ -18,10 +18,11 @@ def compiled_squares(tmp_path):
     return ttf, tmp_path / "t.woff2"
 
 
-def fake_placement(tmp_path, recorded_sha=None):
+def fake_placement(tmp_path, recorded_sha=None, recorded_woff2=None):
     """(placement.pkl, masters.json): a pickled place.Placement whose report
     is the squares font, with 21 anchor results (distances per glyph) and one
-    interior one; masters.json records `recorded_sha`, else the TTF's own."""
+    interior one; masters.json records `recorded_sha`, else the TTF's own,
+    and `recorded_woff2`, else the WOFF2's own."""
     ttf, woff2 = compiled_squares(tmp_path)
     rep = BuildReport(
         ttf=ttf, woff2=woff2, glyphs=13, glyf=100, gvar=200, woff2_bytes=woff2.stat().st_size,
@@ -48,7 +49,8 @@ def fake_placement(tmp_path, recorded_sha=None):
     place.save_placement(pl, pkl)
     masters = tmp_path / "masters.json"
     sha = recorded_sha or place.file_sha256(ttf)
-    masters.write_text(json.dumps({"font": {"ttf_sha256": sha}}))
+    woff2_sha = recorded_woff2 or place.file_sha256(woff2)
+    masters.write_text(json.dumps({"font": {"ttf_sha256": sha, "woff2_sha256": woff2_sha}}))
     return pkl, masters
 
 
@@ -102,3 +104,33 @@ def test_report_compares_steps_and_lists_the_changed_glyphs(tmp_path):
     assert "| baseline |" in text and "| refit |" in text
     assert "**baseline → refit.**" in text and "48 → 47" in text
     assert "| g5 | 4 | 3 | −1 (−25.0%) |" in text
+
+
+def test_record_refuses_a_woff2_masters_json_does_not_record(tmp_path):
+    pl, masters = fake_placement(tmp_path, recorded_woff2="0" * 64)
+    with pytest.raises(RuntimeError, match="WOFF2.*masters.json"):
+        record("baseline", pl, masters, tmp_path)
+
+
+def test_a_note_is_kept_and_marks_the_steps_timings(tmp_path):
+    pl, masters = fake_placement(tmp_path)
+    note = "timings contended: another job ran"
+    path = record("baseline", pl, masters, tmp_path / "steps", note=note)
+    assert json.loads(path.read_text())["note"] == note
+    text = report(tmp_path / "steps", tmp_path)
+    (row,) = [line for line in text.splitlines() if line.startswith("| baseline |")]
+    assert "| 30* | 40* | 12* (12/0) |" in row
+    assert f"\\* baseline: {note}" in text
+    plain = record("baseline", pl, masters, tmp_path / "plain")
+    assert "note" not in json.loads(plain.read_text())
+    assert "*" not in [line for line in report(tmp_path / "plain", tmp_path / "p").splitlines()
+                       if line.startswith("| baseline |")][0]
+
+
+def test_effect_text_ignores_float_noise():
+    before = {"anchors": {"worst_tight": {"H": 1.0, "o": 0.5}}, "points": {"total": 100}, "sizes": {"woff2": 1000}}
+    after = {"anchors": {"worst_tight": {"H": 1.0 + 1e-9, "o": 0.5 - 1e-9}}, "points": {"total": 100},
+             "sizes": {"woff2": 1000}}
+    t = effect_text(before, after)
+    assert "no glyph's worst tight distance over the 21 anchors rose" in t.lower() and "none fell" in t
+    assert "+0.00" not in t and "−0.00" not in t
