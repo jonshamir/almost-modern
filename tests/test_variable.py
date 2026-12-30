@@ -11,6 +11,7 @@ from fontTools.designspaceLib import processRules
 from fontTools.ttLib import TTFont
 from fontTools.varLib.models import normalizeLocation
 
+from tests.shapes import squares_font
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.branches import BRANCHES, rule_side, switch_rule
 from tools.space.masters import Master, font_plan, master_glyphs, masters_at
@@ -352,39 +353,6 @@ def test_master_deviations_finds_a_moved_point(tmp_path):
     assert master_deviations(ttf, ds, workers=1, chars=NO_PAINT) == {(doc.sources[1].name, "square"): 1.0}
 
 
-def _squares_font(tmp_path, locs, sizes, glyphs=12):
-    """A designspace of square glyphs, one master per location, compiled
-    without paint (NO_PAINT: synthetic glyphs have none, so rounding is held
-    to their own outlines only)."""
-    from tools.build.variable import compile_designspace, designspace
-    from tools.space.masters import Master
-
-    sources = []
-    for i, (loc, (w, h)) in enumerate(zip(locs, sizes)):
-        font = ufoLib2.Font()
-        font.info.unitsPerEm = 2000
-        for k in range(glyphs):
-            g = font.newGlyph(f"g{k}")
-            g.width = 300
-            pen = g.getPen()
-            x0, top, right = k * 0.37 * (i + 1), h + k, w + 3 * k + k * 0.37 * (i + 1)
-            pen.moveTo((x0, 0))
-            for p in ((x0, top), (right, top), (right, 0)):
-                pen.lineTo(p)
-            pen.closePath()
-        path = tmp_path / f"m{i}.ufo"
-        font.save(path)
-        sources.append((Master(loc, {}, {}), path))
-    doc = designspace(sources)
-    doc.rules = []
-    doc.instances = []
-    ds = tmp_path / "t.designspace"
-    doc.write(ds)
-    ttf = tmp_path / "t.ttf"
-    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
-    return ttf, ds
-
-
 def test_an_interior_master_is_exact(tmp_path):
     """A master inside the others' regions (wght 550, opsz 12, between
     masters at wght 700 and opsz 17.28) gets fractions of their deltas
@@ -398,7 +366,7 @@ def test_an_interior_master_is_exact(tmp_path):
         Location(400, 100, 17.28, 0),
         Location(550, 100, 12, 0),
     ]
-    ttf, ds = _squares_font(tmp_path, locs, [(101, 99), (147, 133), (111, 121), (131, 117)])
+    ttf, ds = squares_font(tmp_path, locs, [(101, 99), (147, 133), (111, 121), (131, 117)])
     dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
     assert max(dev.values(), default=0.0) < 1e-9, dev
 
@@ -406,7 +374,7 @@ def test_an_interior_master_is_exact(tmp_path):
 def test_cached_compile_is_byte_identical(tmp_path):
     """The same bytes with no quantize cache, a cold one, a warm one, and a
     fresh one filled by a pool of two workers."""
-    _, ds = _squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)])
+    _, ds = squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)])
     out, reps = {}, {}
     for run, kw in (
         ("plain", {}),
