@@ -159,11 +159,13 @@ def glyph_key(
 
 
 def read_cached(cache: Path, key: str) -> GlyphResult | None:
-    """The result kept under `key`, or None (missing or unreadable)."""
+    """The result kept under `key`, or None (missing, unreadable, or not a
+    GlyphResult): a miss is always safe, the job is computed again."""
     try:
-        return pickle.loads((cache / f"{key}.pkl").read_bytes())
-    except (OSError, EOFError, pickle.UnpicklingError, AttributeError):
+        found = pickle.loads((cache / f"{key}.pkl").read_bytes())
+    except Exception:
         return None
+    return found if isinstance(found, GlyphResult) else None
 
 
 def cached_convert(

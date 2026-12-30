@@ -264,7 +264,8 @@ def _fit_everywhere(runs: list[list[np.ndarray]], tol: float) -> list[np.ndarray
 
 def _check_compatible(name: str | None, segs: list[list[list[np.ndarray]]]) -> None:
     """ValueError unless every master has the first's number of contours,
-    and of segments in each."""
+    of segments in each, and the same kind of segment (line or cubic) at
+    each place."""
     for m, s in enumerate(segs[1:], 1):
         if len(s) != len(segs[0]):
             raise ValueError(f"refit {name!r}: master {m} has {len(s)} contours, master 0 {len(segs[0])}")
@@ -273,6 +274,13 @@ def _check_compatible(name: str | None, segs: list[list[list[np.ndarray]]]) -> N
                 raise ValueError(
                     f"refit {name!r}: contour {ci} has {len(b)} segments in master {m}, {len(a)} in master 0"
                 )
+            for si, (sa, sb) in enumerate(zip(a, b)):
+                if len(sa) != len(sb):
+                    kind = {2: "a line", 4: "a cubic"}
+                    raise ValueError(
+                        f"refit {name!r}: contour {ci} segment {si} is {kind[len(sb)]} in master {m}, "
+                        f"{kind[len(sa)]} in master 0"
+                    )
 
 
 def refit_glyphs(glyphs: list[ufoLib2.objects.Glyph], tol: float) -> int:

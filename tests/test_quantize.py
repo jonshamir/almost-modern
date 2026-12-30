@@ -206,6 +206,16 @@ def test_quantize_fonts_per_glyph_tolerance_and_cache(tmp_path):
     assert b.left == a.left == {} and b.merged_knots == 0
 
 
+def test_quantize_fonts_refuses_masters_with_other_glyphs():
+    """A glyph missing from some master: an error naming it, not the glyph
+    left cubic in the others."""
+    a, b = font_with_two(SIGMA), font_with("Sigma", scaled(SIGMA, 1.2, 7.3))
+    b.newGlyph("extra")
+    with pytest.raises(ValueError, match="Sigma2.*extra|extra.*Sigma2"):
+        quantize_fonts([a, b], CU2QU, workers=1)
+    assert any(p.type == "curve" for p in a["Sigma"].contours[0].points)  # nothing converted
+
+
 def test_quantize_masters_is_quantize_fonts_left():
     """The old entry point: the same coordinates, its defects as before."""
     a, b = font_with_two(SIGMA), font_with_two(scaled(SIGMA, 1.2, 7.3))

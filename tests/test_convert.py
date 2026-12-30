@@ -1,5 +1,7 @@
 """The per-glyph quantize job and its cache (tools/build/convert.py)."""
 
+import pickle
+
 import numpy as np
 from fontTools.cu2qu.ufo import fonts_to_quadratic
 
@@ -13,6 +15,7 @@ from tools.build.convert import (
     glyph_key,
     glyph_points,
     quantize_code_files,
+    read_cached,
 )
 from tools.build.quantize import PolygonInk, _contours, glyph_polygons, quantize_across
 
@@ -99,3 +102,15 @@ def test_cached_convert_reads_what_it_wrote(tmp_path):
     assert hit and again == first
     plain, hit = cached_convert(*args, cache=None)
     assert not hit and plain.masters == first.masters and plain.left == first.left
+
+
+def test_a_broken_cache_entry_is_a_miss(tmp_path):
+    """Whatever an entry holds that does not load, it is computed again."""
+    cubic = [glyph_points(font_with("Sigma", SIGMA)["Sigma"])] * 2
+    args = ("Sigma", cubic, MODEL, 2000, None, 0.25, None)
+    path = tmp_path / f"{glyph_key(*args)}.pkl"
+    for junk in (b"", b"not a pickle", b"\x80\x04K", pickle.dumps(ValueError) + b"junk", b"\x80\x04cno_such_module\nX\n."):
+        path.write_bytes(junk)
+        assert read_cached(tmp_path, glyph_key(*args)) is None
+    result, hit = cached_convert(*args, cache=tmp_path)
+    assert not hit and read_cached(tmp_path, glyph_key(*args)) == result

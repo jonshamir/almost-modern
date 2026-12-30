@@ -493,6 +493,10 @@ def quantize_fonts(
     if model is None:
         model = (list(range(len(fonts))), [{} for _ in fonts])
     tolerances = {} if tolerances is None else tolerances
+    sets = [set(font.keys()) for font in fonts]
+    odd = sorted(set.union(*sets) - set.intersection(*sets))
+    if odd:
+        raise ValueError(f"the masters' glyphs differ: {', '.join(odd)} not in every master")
     names = [g.name for g in fonts[0] if g.contours]
     jobs, results = [], {}
     for name in names:

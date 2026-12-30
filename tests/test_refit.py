@@ -139,3 +139,13 @@ def test_refit_refuses_masters_that_differ_in_shape():
     fewer = glyph_from(square_with_split_arc(1.0)[:3] + [arc])  # the arc in one piece
     with pytest.raises(ValueError, match="'g'.*segments"):
         refit_glyphs([glyph_from(square_with_split_arc(1.0)), fewer], 0.25)
+
+
+def test_refit_refuses_masters_whose_segment_kinds_differ():
+    """The same counts, but a line in one master where the other has a
+    cubic: ValueError naming the glyph, the master and the contour."""
+    arc = np.array([(0, 500), (-200, 400), (-200, 100), (0, 0)], float)
+    curved = glyph_from(square_with_split_arc(1.0)[:3] + [arc])
+    straight = glyph_from(square_with_split_arc(1.0)[:3] + [line((0, 500), (0, 0))])
+    with pytest.raises(ValueError, match="'g'.*contour 0.*master 1"):
+        refit_glyphs([curved, straight], 0.25)
