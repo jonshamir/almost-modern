@@ -4,8 +4,13 @@ A variable-font port of Donald Knuth's Computer Modern, generated from the
 original METAFONT programs.
 
 Status: Phase 0 done; Phase 1 complete, 2026-12-24 (the outline engine at
-cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 is next. Last
-updated 2026-12-25.
+cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 complete,
+2026-12-30, on branch `phase-2`: the four-axis variable roman has 73 masters,
+every anchor is exact, and 133 of 133 test points pass, 4 of them accepted by
+Jon (`notes/phase2-data.md`). The Mac build is the source of truth: the hashes
+in `sources/designspace/masters.json` are recorded from it, and CI's Linux
+designspace jobs run only by hand (a cold build does not finish on a 4-core
+runner within 6 h). Last updated 2026-12-30.
 
 ---
 
@@ -26,23 +31,24 @@ updated 2026-12-25.
 | Reference grade | `GRAD = 0` is METAFONT's ideal shape (`blacker = 0`) |
 | Optical-size scale | Honest point sizes; revisit under "later tuning" |
 | First public pre-release | When the roman has all six axes (end of Phase 4) |
-| Units per em | 2000 (decided 2026-12-23 from the Phase 0 measurement, `notes/phase0-upm.md`). Phase 2 measures the file-size cost against 1000 and reports. |
+| Units per em | 2000 (decided 2026-12-23 from the Phase 0 measurement, `notes/phase0-upm.md`). Phase 2 measures the file-size cost against 1000 and reports (`notes/evidence/phase2/upm.md`, on the two-master test font). Not re-measured for the 73-master font (Jon, 2026-12-29): the anchors must be exact (2 units of UPM 2000), and one rounding step at UPM 1000 is already 1 of those 2, which rules out 1000 whatever it saves. Per-glyph masters (Phase 3) are the size lever. If that changes, rerun `python -m tools.space.figures --placement build/place/placement.pkl` |
 | Spacing | No raster spacing tweak: `shrink_fit = 0`, glyphs centred in their advance (Ruling 5, confirmed in the Phase 1 review, 2026-12-25) |
 | Construction switches | A glyph whose construction changes across the designspace (bold `a`, bold small `7`) may switch through feature variations instead of blending (2026-12-25) |
 | Point budget | As few points per glyph as compatibility allows: no zero-length cubics where every master has them; straight segments as lines; cubics per segment chosen per segment, not globally (2026-12-25; `notes/phase2-points.md`) |
 | Checked glyphs | From Phase 2, every glyph the fonts ship is held to the tolerances, not only the 91 names of the Phase 1 scope (2026-12-25) |
 | Evidence | Every figure and table a note relies on comes from a committed script and lives under `notes/evidence/` (2026-12-25) |
 | Pixel constants | **Zero**: every MetaPost-pixel constant the audit marks "scale" is removed, and its "drop" floors and ceilings go (2026-12-25; `notes/phase2-pixel-constants.md`) |
-| Companion files | Three files for 1.0 (roman, sans, mono). Revisit one shared designspace after Phase 2 with a serif-axis spike (2026-12-25; `notes/phase2-shared-designspace.md`) |
+| Companion files | Three files for 1.0 (roman, sans, mono). Serif-axis spike done (2026-12-26): a serif axis is feasible after 1.0 only with a "roman-construction sans", not cmss10 itself (`notes/phase2-shared-designspace.md`). Re-run 2026-12-29 against the Phase 2 structure plan, recommendation unchanged: the structural cost is lower than first estimated (a zero-depth dish rule or a sub-unit `dish#` floor, a one-line bulb fallback, the `arm` hook made general), and the real cost is size (the roman is already 7.6 KB of WOFF2 per glyph against 2.5 KB; a sans side adds masters and serif points to gvar) and the sans terminals. Revisit after per-glyph masters (Phase 3) |
+| Axis ranges | wght 300–800, wdth 80–135 (widened from 90–125 by Jon, 2026-12-29, after the extrapolation specimens: both ends sound at wght 400 and 700), opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly, except that the hairlines that trip Knuth's "bad pos" check at wght 300, `hair#` and `cap_hair#`, are held at least 4 units (at 2000 UPM) wider than the `tiny` pen (Jon, 2026-12-26; narrowed from four parameters to these two in Task 6b, since `vair#` and `thin_join#` are at or below `tiny#` at Knuth's own anchors; the floor changes no anchor). A registered departure: `notes/deviations.md`, `hairline-floor`. Watch point: wght 300 × opsz 24 hairlines |
+| Departures from Knuth's shapes | Every deliberate change to what Knuth's programs draw is in one register, `tools/space/deviations.py`, measured and listed in `notes/deviations.md` for review at the end: pixel constants at zero, the hairline floor, and the `bulb` cut fix and nick fill (Jon, 2026-12-26). The anchors are exact against METAFONT running this shipped design; the a/7 switch rules and `alm_*` hooks are not departures |
+| Degenerate elements | The engine never deletes an element: a piece that shrinks to nothing stays as a zero-length element, so structure doesn't change with parameters. The structure plan still drops elements zero-length in every master (2026-12-26) |
 
 ### Open
 
-1. **Axis ranges beyond Knuth's anchors.** How far to extrapolate weight and
-   width before the shapes turn ugly. Decide by eye after Phase 2.
-2. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
+1. **Slant axis in the Google Fonts build.** A roman file with `slnt` plus a
    separate true italic is unusual; ask the Google Fonts team before
    submitting.
-3. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
+2. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
    once Almost Modern is complete (decided 2026-12-23; see Phase 7). Poem
    Editions (their unrelated family is called "Almost").
 
@@ -61,7 +67,9 @@ updated 2026-12-25.
   ligatures.
 - **Every Knuth font in scope is a named instance** at an exact axis location
   (cmr5–cmr17, cmb10, cmbx5–cmbx12, cmsl8–cmsl12, cmbxsl10, and the italic,
-  sans and typewriter sets in their own files).
+  sans and typewriter sets in their own files). Knuth's Concrete Roman
+  (ccr5–ccr10, ccsl9–ccsl10) and cmdunh10 (Dunhill) are named instances of the roman too (Phase 4); ccti10
+  goes with the italic and cccsc10 with the small caps.
 - **Tolerances (targets, to be confirmed in Phase 1):**
   - Outline distance at Knuth anchors, against two references (section 8):
     tight against rasterised MetaPost geometry, the ideal shapes from the same
@@ -71,9 +79,12 @@ updated 2026-12-25.
   - No feature present in a reference may vanish. The dish serifs are 1.6–3.9
     units deep, the same size as the loose tolerance, so a distance check
     alone would pass a glyph that lost them.
-  - Outline distance elsewhere in the designspace: 10 units per 1000 em or
-    better (20 at UPM 2000) against direct generation with the same
-    parameters (decided 2026-12-26).
+  - Outline distance elsewhere in the designspace: 80 units at UPM 2000
+    (4% of the em) against direct generation with the same parameters
+    (Jon, 2026-12-28, after the error figures; it was 10 per 1000 em, 20
+    at UPM 2000, decided 2026-12-26). Four interior points are accepted
+    past it, each capped at its measured distance (Jon, 2026-12-29;
+    `measure.ACCEPTED_INTERIOR`).
   - Advance widths, kerns: exact after rounding to the chosen UPM, at all
     21 Knuth roman anchors; anchors win over the size budget (2026-12-26).
 - **Not promised:** identical line breaks in TeX. This is a new family with a
@@ -225,6 +236,20 @@ Key engineering points:
 | Slant | `slnt` | 0; −9.46° = cmsl (slant 1/6) | `slant` | Could extend to −14.04° (slant 1/4) |
 | Grade | `GRAD` | 0 = `blacker 0` | `blacker` | Changes stroke weight, not advance widths |
 | Contrast | `YOPQ` | default = cmr values | `hair#`, `vair#`, `cap_hair#` (and related thin strokes) | Registered parametric "thin stroke" axis |
+| Ascender height | `YTAS` | default = cmr; cmdunh10 | `asc_height#`, `body_height#` | Registered parametric axis (Jon, 2026-12-28) |
+| Uppercase height | `YTUC` | default = cmr; cmdunh10 | `cap_height#` | Registered parametric axis |
+| Figure height | `YTFI` | default = cmr; cmdunh10 | `fig_height#` | Registered parametric axis |
+
+**Dunhill** (Jon, 2026-12-28): cmdunh10 is cmr10 with only `body_height#`,
+`asc_height#`, `cap_height#` and `fig_height#` raised. With the three height
+axes it is a named instance of the roman, exact like the other Knuth fonts.
+
+**Concrete** (Jon, 2026-12-28): Knuth's Concrete Roman runs the same
+programs with different parameters (lower contrast, heavier hairlines). It is
+a named instance of the roman, not a separate file: a point (or an opsz line,
+ccr5–ccr10) reached through the axes once `YOPQ` and `GRAD` exist. Whether
+every parameter it changes is reachable through the axes is checked in
+Phase 4; any that isn't needs its own axis or a masters-only correction.
 
 Bold at sizes other than 10pt: cmbx5–cmbx12 exist only as bold extended.
 Derive the non-extended bold by removing the width component with the
@@ -311,24 +336,26 @@ removes them.
 
 ### Phase 2: designspace (L)
 
-- [ ] Axis-to-parameter mapping for `wght`, `wdth`, `opsz`, `slnt`.
-- [ ] Master placement loop: generate, interpolate, compare with direct
+- [x] Axis-to-parameter mapping for `wght`, `wdth`, `opsz`, `slnt`.
+- [x] Master placement loop: generate, interpolate, compare with direct
       generation at test points, add masters where error exceeds tolerance,
       prune masters that add nothing.
-- [ ] Forced-branch overlays: a renamed overlay copy of each flipping
+- [x] Forced-branch overlays: a renamed overlay copy of each flipping
       program with the branch made a parameter, so both constructions exist
       across the whole designspace. Roman: `a` and `7`. The `7`'s branch is
       in cmbase's `arm`, so its copy forces the branch for `7` alone.
-- [ ] Choose the switch points: `a` on the weight axis; `7` in the bold small
+- [x] Choose the switch points: `a` on the weight axis; `7` in the bold small
       sizes (weight and optical size). Swap with feature variations.
-- [ ] Structure-signature scan of the whole designspace, for flips that the
-      Knuth instances do not show.
-- [ ] First variable TTF (four axes), unhinted.
-- [ ] UPM check: build the same font at 2000 and 1000 and report the glyf,
+- [x] Structure-signature scan of the whole designspace, for flips that the
+      Knuth instances do not show. Narrowed (Jon, 2026-12-30) to Knuth's
+      range plus the four accepted interior points
+      (`notes/evidence/phase2/branches.md`); the whole grid moves to Phase 3.
+- [x] First variable TTF (four axes), unhinted.
+- [x] UPM check: build the same font at 2000 and 1000 and report the glyf,
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
       build could use 1000.
-- [ ] Decide extrapolation ranges by eye.
-- [ ] Ruling 26 pass: in the overlay, zero the pixel constants and drop the
+- [x] Decide extrapolation ranges by eye.
+- [x] Ruling 26 pass: in the overlay, zero the pixel constants and drop the
       floors (decided 2026-12-25: every "scale" row of
       `notes/phase1-floor-ceiling.md` §2 goes to zero, "keep" rows stay;
       the site list is `PATCHES` in `tools/check/pixel_variants.py`),
@@ -338,37 +365,46 @@ removes them.
       The same pass must clear seven out-of-scope cmr5 gaps of the same
       kind: Θ 8.06, dotless j 9.00, ß 8.00, æ 6.32, œ 6.32, dot accent
       8.00, umlaut 8.00 (`notes/phase1-carryover.md` §1).
-- [ ] Structure scan of the three flagged sites: `cmbase.mf:502`
+- [x] Structure scan of the three flagged sites: `cmbase.mf:502`
       (`change_width` parity), `romanu.mf:612`, `romanl.mf:683`
-      (`notes/phase1-floor-ceiling.md` §1).
-- [ ] Choose each piece's direction across masters: `Contour.reversed` can
+      (`notes/phase1-floor-ceiling.md` §1). The three branches are gone
+      (`change_width` a no-op, both floors dropped) and the scan shows no
+      change in i, l, dotless i, W or w in Knuth's range.
+- [x] Choose each piece's direction across masters: `Contour.reversed` can
       differ between fonts (cmr10 against cmss10 in S, s and $, against
       cmtt10 in L and T; `notes/phase1-carryover.md` §2).
-- [ ] Crossing strokes: take the union of crossing segments over all
+- [x] Crossing strokes: take the union of crossing segments over all
       masters; the NEAR = 1 unit rule keeps Q's segment set by only 0.77
       units in cmb10 (`notes/phase1-carryover.md` §3).
-- [ ] The cross-master risks of `notes/phase1-carryover.md` §4: knot-snap
+- [x] The cross-master risks of `notes/phase1-carryover.md` §4: knot-snap
       and corner-joint changes along cuts, dish tip jitter, noise-decided
       direction of near-zero-area paths, and the null-pen crossing gate.
 
-- [ ] Point budget (`notes/phase2-points.md`): drop joins that are
+- [x] Point budget (`notes/phase2-points.md`): drop joins that are
       zero-length in every master; write segments that are straight in every
       master as lines; choose cubics per segment as the fewest that meet the
       tight tolerance in every master. Re-run the k/m sweep on the result.
-- [ ] Overlaps: keep them in the variable font with the overlap flags set;
+      Done but the sweep (44223 → 15020 points, `notes/evidence/phase2/points.md`):
+      the k/m sweep moves to Phase 3, where point reduction and per-glyph
+      masters change both (`notes/phase3-point-reduction.md`).
+- [x] Overlaps: keep them in the variable font with the overlap flags set;
       remove them when static instances are cut (`notes/phase2-points.md`).
-- [ ] Hold every shipped glyph to the tolerances, not only the 91 names;
+      Flags done; overlap removal moves to Phase 3 with the static instances.
+- [x] Hold every shipped glyph to the tolerances, not only the 91 names;
       a glyph that fails to build fails the build instead of being left out.
-- [ ] Evidence: `tools/check/pixel_variants.py` and `pixel_figures.py`
+- [x] Evidence: `tools/check/pixel_variants.py` and `pixel_figures.py`
       regenerate `notes/evidence/pixel-constants/`; keep each later study's
       figures the same way.
 
-- [ ] Shared-designspace spike: a serif axis on H, n, a, e
+- [x] Shared-designspace spike: a serif axis on H, n, a, e
       (`notes/phase2-shared-designspace.md`); decide whether the sans
       joins the roman's designspace.
 
 **Done when** the four-axis roman meets both tolerances and stays inside a
-WOFF2 size budget you set here.
+WOFF2 size budget you set here. The budget is about 2.5 KB of WOFF2 per
+glyph (2026-12-25). The 73-master roman is 7635 B per glyph, 3.1× that:
+Jon accepted the overage on 2026-12-29, until per-glyph masters (Phase 3),
+since exact anchors win over the budget.
 
 ### Phase 3: a real font (L)
 
@@ -381,6 +417,24 @@ WOFF2 size budget you set here.
 - [ ] Reach the Google Fonts Latin Core glyph set.
 - [ ] Features: `onum` (old-style digits), `smcp`/`c2sc` (cmcsc10 parameters),
       stylistic sets for `variant_g` and square dots.
+- [ ] Per-glyph (sparse) masters: give each glyph only the masters it needs
+      (Jon, 2026-12-29). The 73-master roman is 7.6 KB WOFF2 per glyph, 3.1×
+      the 2.5 KB budget; accepted until then. Every anchor stays exact, and
+      the four interior points in `measure.ACCEPTED_INTERIOR` should come
+      back under 80 units.
+- [ ] Point reduction (`notes/phase3-point-reduction.md`, measured
+      2026-12-29): refit runs of cubics, cu2qu tolerance per glyph (at most
+      1 unit) in the real build, then drop implied, collinear and coincident
+      points; about −27% points and −19% WOFF2 with every anchor passing.
+      Keep TrueType (CFF2 fails the anchors). Register the shape changes as
+      deviations. Then re-run the k/m sweep (carried over from Phase 2).
+- [ ] Overlap removal for static instances (carried over from Phase 2; the
+      variable font keeps its overlaps and flags).
+- [ ] Look again at two hidden-master items from Phase 2: the 7 at wght 800,
+      wdth 135, opsz 5 lies up to ~200 px from its paint (that glyph is
+      swapped for `seven.alt` there; quantize reports it), and the 6 changes
+      structure at 800/80/5/−6, outside Knuth's range. Run the whole-grid
+      structure scan (`python -m tools.space.branches --scan-all`, ~7 h).
 - [ ] `STAT`, named instances for every Knuth font, vertical metrics, naming.
 
 **Done when** FontBakery's universal profile passes and LuaLaTeX side-by-sides
@@ -391,6 +445,11 @@ with real CM look right.
 - [ ] `GRAD` from `blacker`; confirm advance widths do not move.
 - [ ] `YOPQ` from the thin-stroke parameters, with limits.
 - [ ] Add these as sparse masters; re-check file size.
+- [ ] Height axes `YTAS`, `YTUC`, `YTFI` from Knuth's height parameters;
+      cmdunh10 as a named instance, exact at its anchor.
+- [ ] Concrete (sources vendored 2026-12-28 in `sources/concrete/`): list the parameters
+      that differ from cmr, check they are reachable through the axes, and
+      add the named instances (exact at their anchors, like Knuth's CM fonts).
 
 **Done when** both axes work across the whole designspace within budget.
 **First public pre-release (0.x) fits here.**

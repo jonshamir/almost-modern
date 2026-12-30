@@ -8,6 +8,7 @@ from tools.build.glyphs import PHASE1_SCOPE, glyph_identity
 from tools.build.ufo import AREA_NOISE, write_ufo
 from tools.geom.engine import build_outline
 from tools.geom.outline import Contour, Element, Outline, Piece
+from tools.space.axes import ANCHORS, DEFAULT
 
 tex = pytest.mark.tex
 
@@ -153,7 +154,7 @@ def test_scope_round_trip_matches_the_outlines(tmp_path, cmr10):
     outlines = [build_outline(c) for c in cmr10.values() if c.name in PHASE1_SCOPE]
     write_ufo("cmr10", outlines, tmp_path / "t.ufo")
     font = ufoLib2.Font.open(tmp_path / "t.ufo")
-    assert len(font) == 91
+    assert len(font) == 91 + 2  # and the two spaces
     for o in outlines:
         glyph = font[glyph_identity(o.name)[0]]
         want = [
@@ -182,3 +183,90 @@ def test_crossing_stroke_pieces_have_their_ordinal_in_the_identifier(tmp_path):
     write_ufo("cmr10", [o], tmp_path / "t.ufo")
     font = ufoLib2.Font.open(tmp_path / "t.ufo")
     assert [c.identifier for c in font["o"]] == ["p3c0", "p3.007c0"]
+
+
+@pytest.mark.parametrize("straight", [0, 1, 3])  # 3: the closing segment
+def test_line_element_written_as_line(tmp_path, straight):
+    contour = square(0, 100)
+    contour.elements[straight].line = True
+    write_ufo("cmr10", [outline("The letter o", contour)], tmp_path / "t.ufo")
+    (got,) = ufoLib2.Font.open(tmp_path / "t.ufo")["o"]
+    # a point's type is that of the segment ending on it
+    want = []
+    for i in range(4):
+        want.append("line" if (i - 1) % 4 == straight else "curve")
+        if i != straight:
+            want += [None, None]
+    assert [p.segmentType for p in got.points] == want
+    assert on_points(got) == [(0, 0), (100, 0), (100, 100), (0, 100)]
+    assert signed_area(got) == pytest.approx(10000)
+
+
+def test_a_line_element_of_two_cubics_is_two_lines(tmp_path):
+    contour = square(0, 100)
+    a, mid, b = np.array([(0, 0), (50, 0), (100, 0)], dtype=float)
+    halves = [[p, p + (q - p) / 3, q - (q - p) / 3, q] for p, q in [(a, mid), (mid, b)]]
+    contour.elements[0] = Element("seg", 0, np.array(halves))
+    contour.elements[0].line = True
+    write_ufo("cmr10", [outline("The letter o", contour)], tmp_path / "t.ufo")
+    (got,) = ufoLib2.Font.open(tmp_path / "t.ufo")["o"]
+    assert [p.segmentType for p in got.points][:3] == ["curve", "line", "line"]
+    assert on_points(got) == [(0, 0), (50, 0), (100, 0), (100, 100), (0, 100)]
+
+
+def test_alternates_written(tmp_path):
+    a = outline("The letter a", square(0, 100))
+    seven = outline("The numeral 7", square(0, 100))
+    alternates = {
+        "a": outline("The letter a", square(0, 50), advance=555.6),
+        "seven": outline("The numeral 7", square(0, 70)),
+    }
+    write_ufo("cmr10", [a, seven], tmp_path / "t.ufo", alternates=alternates)
+    font = ufoLib2.Font.open(tmp_path / "t.ufo")
+    assert sorted(font.keys()) == ["a", "a.alt", "seven", "seven.alt", "space", "uni00A0"]
+    assert font["a"].unicodes == [0x61] and font["seven"].unicodes == [0x37]
+    assert font["a.alt"].unicodes == [] and font["seven.alt"].unicodes == []
+    assert font["a.alt"].width == 556
+    assert on_points(font["a.alt"][0])[1] == (50, 0)
+    assert on_points(font["a"][0])[1] == (100, 0)
+
+
+def test_write_ufo_scales_outlines_to_the_upm(tmp_path):
+    o = outline("The letter o", square(0, 100, ccw=True), advance=1001)
+    write_ufo("cmr10", [o], tmp_path / "t.ufo", upm=1000)
+    ufo = ufoLib2.Font.open(tmp_path / "t.ufo")
+    assert ufo.info.unitsPerEm == 1000
+    assert ufo["o"].width == 500
+    assert on_points(ufo["o"][0]) == [(0, 0), (50, 0), (50, 50), (0, 50)]
+
+
+@pytest.mark.parametrize("upm, advance", [(2000, 500), (1000, 250)])
+def test_spaces_are_empty_and_a_quarter_em(tmp_path, upm, advance):
+    write_ufo("cmr10", [outline("The letter o", square(0, 100))], tmp_path / "t.ufo", upm=upm)
+    font = ufoLib2.Font.open(tmp_path / "t.ufo")
+    for name, code_point in (("space", 0x20), ("uni00A0", 0xA0)):
+        assert font[name].unicodes == [code_point]
+        assert font[name].width == advance
+        assert len(font[name].contours) == 0 and not font[name].components
+
+
+@pytest.mark.parametrize("upm", [2000, 1000])
+def test_vertical_metrics_are_texs_strut(tmp_path, upm):
+    write_ufo("cmr10", [outline("The letter o", square(0, 100))], tmp_path / "t.ufo", upm=upm)
+    info = ufoLib2.Font.open(tmp_path / "t.ufo").info
+    up, down = 1700 * upm // 2000, 700 * upm // 2000
+    assert (info.openTypeHheaAscender, info.openTypeHheaDescender, info.openTypeHheaLineGap) == (up, -down, 0)
+    assert (info.openTypeOS2TypoAscender, info.openTypeOS2TypoDescender, info.openTypeOS2TypoLineGap) == (up, -down, 0)
+    assert (info.openTypeOS2WinAscent, info.openTypeOS2WinDescent) == (up, down)
+    assert info.openTypeOS2Selection == [7]  # USE_TYPO_METRICS
+
+
+@pytest.mark.parametrize(
+    "loc, x_height, cap_height",
+    # Knuth's x_height# and cap_height# (in 36ths of a point, 10 pt) at UPM 2000
+    [(DEFAULT, 155 / 36 * 200, 246 / 36 * 200), (ANCHORS["cmb10"], 160 / 36 * 200, 247 / 36 * 200)],
+)
+def test_x_and_cap_height_are_knuths(tmp_path, loc, x_height, cap_height):
+    write_ufo("cmr10", [outline("The letter o", square(0, 100))], tmp_path / "t.ufo", loc=loc)
+    info = ufoLib2.Font.open(tmp_path / "t.ufo").info
+    assert (info.xHeight, info.capHeight) == (round(x_height), round(cap_height))

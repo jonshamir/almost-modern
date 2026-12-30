@@ -6,7 +6,9 @@ venv/
 *.egg-info/
 
 # Build output
-sources/designspace/
+sources/designspace/*
+!sources/designspace/rules.json
+!sources/designspace/masters.json
 /build/
 *.log
 *.mpx
@@ -21,3 +23,7 @@ sources/designspace/
 
 # Generated reference output (see reference/README.md)
 reference/*/
+
+# agent workspaces (ledgers, briefs, reports)
+.superpowers/
+.claude/worktrees/

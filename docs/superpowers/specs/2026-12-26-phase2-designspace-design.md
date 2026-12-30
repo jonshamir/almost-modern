@@ -72,9 +72,11 @@ measurement says they are needed, within a file-size budget.
   - tight 2 units against MetaPost's paint;
   - loose 6 units against METAFONT at 2000 px/em;
   - no feature may vanish;
-  - away from the anchors, 20 units at UPM 2000 against direct generation:
-    PLAN's "10 units" read per 1000 em, as Phase 1 read the others (Jon,
-    2026-12-26);
+  - away from the anchors, 80 units at UPM 2000 (4% of the em) against
+    direct generation (Jon, 2026-12-28, after the error figures; it was 20,
+    PLAN's "10 units" read per 1000 em, Jon, 2026-12-26), with the four
+    interior points Jon accepted past it (2026-12-29,
+    `measure.ACCEPTED_INTERIOR`);
   - at the 21 anchors, advance widths exact after rounding (PLAN §2).
 - **Size budget: about 2.5 KB of WOFF2 per glyph** for the four-axis
   roman (decided 2026-12-25), about 320 KB at today's 128 glyphs. It is set
@@ -143,6 +145,11 @@ master's raw outlines and applied when writing every master. It records:
   unless the contour is clockwise in the master where its area is largest
   (Jon, 2026-12-26; the default master's sign can be noise, as in cmr10's 5);
 - the crossing-segment set: the union over masters;
+- degenerate elements: the engine never deletes an element; one that shrinks
+  to nothing stays as a zero-length element, so a glyph's structure doesn't
+  depend on its parameters (Jon, 2026-12-26; the serif-axis spike's rule,
+  which also keeps the door open for a serif axis after 1.0). The plan's
+  drop rule still removes elements zero-length in every master;
 - the calls of `notes/phase1-carryover.md` §4 (knot snaps, corner choice,
   dish tips, null pens, noise-decided direction), each made from all
   masters at once.
@@ -181,19 +188,22 @@ and written back in points at the location's design size.
 
 **Axes:**
 
-| axis | range in Phase 2 | anchors | parameters |
+| axis | range (Jon, 2026-12-26) | anchors | parameters |
 |---|---|---|---|
-| `wght` | 400–700 | 400 = R(s), 700 = B(s) | linear between R(s) and B(s) |
-| `wdth` | 100–115 | 100 = as is, 115 = cmbx width | the four width parameters multiplied by ratio^t, t from 0 to 1, with ratio = cmbx10/cmb10 for each (u: 23/20 = 1.15) |
-| `opsz` | 5–17.28 | Knuth's sizes | the whole set, piecewise linear |
-| `slnt` | −9.46°–0 | 0 = upright, −9.46° = slant 1/6 | `slant = tan(−slnt)` |
+| `wght` | 300–800 | 400 = R(s), 700 = B(s) | linear between R(s) and B(s) |
+| `wdth` | 80–135 (Jon, 2026-12-29; was 90–125) | 100 = as is, 115 = cmbx width | the four width parameters multiplied by ratio^t, t from 0 to 1, with ratio = cmbx10/cmb10 for each (u: 23/20 = 1.15) |
+| `opsz` | 5–24 | Knuth's sizes | the whole set, piecewise linear |
+| `slnt` | −12°–0 | 0 = upright, −9.46° = slant 1/6 | `slant = tan(−slnt)` |
 
 The order of composition is opsz (choose R(s), B(s)), then weight, then
 width, then slant. cmsl and cmbxsl differ from cmr and cmbx only in
 `slant`, so they fall out exactly.
 
-**Beyond 12 pt** there is no cmbx. B(s) and BX(s) for s > 12 keep the
-per-em difference from R that they have at 12 pt (builder-check call).
+**Beyond 12 pt** there is no cmbx. B(s) for s > 12 keeps the per-em
+difference from R that it has at 12 pt (builder-check call), and the width
+axis applies its ratios over B there as everywhere, so BX(s) = B(s) widened.
+(This differs from "BX keeps its own 12 pt difference" by at most about 4
+units at 17.28 pt, where no Knuth font exists.)
 
 **Extrapolation** past these ranges is decided by eye after the first
 font (PLAN open item 1). The parameter space must allow it.
@@ -206,6 +216,26 @@ budget, report the size against the range and let Jon choose.
 pipeline. Runs are cached by a hash of the parameter set, and a location
 that equals a Knuth font's parameters must produce that font's outlines
 exactly (a test).
+
+**Deliberate departures from Knuth's shapes** (amended 2026-12-26, Task
+6b). Jon decided three: a floor on `hair#` and `cap_hair#` (at least 4
+units above the `tiny` pen, at every location; Knuth's own gap is at
+least 5.5 units at every anchor, so it changes no anchor's parameters),
+and two changes to cmbase's `bulb` macro, the cut fix and the nick fill.
+The bulb changes reach every caller of `bulb`, not only the y. All of
+them, and the Phase 1 decision that pixel constants go to zero, are
+listed in one register, `tools/space/deviations.py`, which measures each
+one against Knuth's design and writes `notes/deviations.md` for Jon's
+review. The a/7 switch rules and the `alm_*` hooks are not departures:
+they select Knuth's own branches.
+
+**What "anchors exact" means** (amended 2026-12-26). At an anchor, our
+outlines reproduce METAFONT running the *shipped* design: Knuth's sources,
+unedited, plus the registered deviations (the knuth driver redefines
+`bulb` after `cmbase` loads, from the same text as the overlay). The
+Phase 1 tight, loose and vanish checks and the exact advance widths are
+held against that. How far the shipped design is from Knuth's original is
+what the register measures and lists, not a tolerance.
 
 ### 3. Master placement (`tools/space/`)
 
@@ -233,7 +263,8 @@ construction flip. Don't extend the patch list or add a forced branch
 without his decision.
 
 **If the budget and the anchor tolerances cannot both hold, the anchors
-win** (Jon, 2026-12-26). All 21 stay exact, with Phase 1's tolerances and
+win** (Jon, 2026-12-26). All 21 stay exact (in §2's sense: against
+METAFONT running the shipped design), with Phase 1's tolerances and
 exact advance widths. The loop reports how far over budget that puts the
 font. Expect a master at nearly every Knuth size on both the regular and
 the bold side, because the parameters, and so the advances, bend at each
@@ -289,19 +320,34 @@ Figures go to Jon as soon as they exist.
 - The four-axis variable roman builds from the `.mf` sources with one
   command.
 - At all 21 Knuth anchors every glyph passes the tight and loose checks with
-  no exceptions, nothing vanishes, and advance widths are exact.
-- Every test point is within 20 units (UPM 2000) of direct generation.
+  no exceptions, nothing vanishes, and advance widths are exact, against
+  METAFONT running the shipped design (§2, "What anchors exact means";
+  departures from Knuth in `notes/deviations.md`).
+- Every test point is within 80 units (UPM 2000) of direct generation
+  (Jon, 2026-12-28; it was 20), or is one of the four Jon accepted past it
+  (2026-12-29, `measure.ACCEPTED_INTERIOR`).
 - The structure scan over the designspace finds no flips beyond the
-  switched `a` and `7`.
+  switched `a` and `7`. Narrowed 2026-12-30 (Jon): the scan covers Knuth's
+  range (`python -m tools.space.branches`; Q, q, 5, fl and ffl change
+  structure for engine reasons the structure plan settles), and the four
+  accepted interior points were checked directly (none changes structure).
+  The whole-grid scan (`--scan-all`, about 7 h) moves to Phase 3.
 - The WOFF2 is within the budget (about 2.5 KB per glyph), or, if exact
   anchors don't fit, the overage is measured and reported.
 - The UPM report and the serif-axis findings are written up.
-- CI runs the checks on the committed masters.
+- CI runs the checks on the committed masters. Changed 2026-12-30 (Jon): the
+  Mac build is the source of truth (masters.json's hashes); the Linux
+  designspace jobs run only by hand, since a cold build does not finish on a
+  4-core runner within 6 h.
 
 ## Calls made in the builder check
 
 - Jon: anchors exact at all 21 Knuth fonts, and they win over the budget.
-- Jon: the in-between tolerance is 20 units at UPM 2000.
+- Jon: the in-between tolerance is 20 units at UPM 2000. **Changed 2026-12-28 to 80 units** (4% of the em), after seeing the error figures (notes/evidence/phase2/decisions/tolerance-*.png); the anchors stay exact.
+- Jon, 2026-12-29: the masters are DEFAULT, the {min, default, max} grid (54) and every anchor off it (73 in all; `place.py --fixed`), placed on the wdth 80–135 box. Every anchor is exact. The size (7635 B WOFF2 per glyph, 3.1× the budget) is accepted until per-glyph masters (PLAN.md Phase 3). Four interior points are accepted past 80 units, each capped at its measured distance rounded up to the next whole unit, in `measure.ACCEPTED_INTERIOR`: percent at 550/80/5/−12 (81.51, capped at 82), percent at 550/80/5/0 (82.01, capped at 83), g at 800/80/5/−6 (99.77, capped at 100), and the glyph `two` at the Sobol point 722.45/92.21/5.81/−3.33 (93.69, capped at 94); with them, 133 of 133 test points pass (`place.py --from-committed --strict`). (The 90–125 placement's one accepted point, g at 800/90/5/−6 at 96.47 units, stopped being a test point with the widening and was removed.)
+- Jon, 2026-12-29: the UPM comparison (notes/evidence/phase2/upm.md, on the two-master test font) is not re-measured for the 73-master font. The anchors must be exact (2 units of UPM 2000), and one rounding step at UPM 1000 is already 1 of those 2, which rules out 1000 whatever it saves; per-glyph masters (PLAN.md Phase 3) are the size lever. If that changes, rerun `python -m tools.space.figures --placement build/place/placement.pkl`.
+- Jon, 2026-12-29: where a dish erase cuts a piece in some masters and misses it in others (fl and ffl, heavy and narrow), the structure plan cuts it at zero length in the masters it misses (`GlyphPlan.zero_dishes`); never delete, not a deviation.
+- Jon, 2026-12-29: `wdth` widened from 90–125 to 80–135; wght, opsz and slnt unchanged. Both new ends looked sound at wght 400 and 700 in the extrapolation specimens (notes/evidence/phase2/extrapolation/width.png).
 - Mine: `a` and `7` switch by design rules that put every anchor on
   Knuth's side; between anchors they are compared with the forced branch.
 - Mine: `ligs` fixed at 2; romsub glyphs go to Phase 3.

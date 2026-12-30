@@ -272,8 +272,8 @@ def test_simple_filldraw_gets_no_crossing_strokes():
     assert len(out.pieces) == 1 and out.crossing_strokes == []
 
 
-def test_null_pen_crossing_filldraw_gets_no_crossing_strokes():
-    # the r > 0 gate (engine._pieces): a null-pen crossing stroke would add
+def test_null_pen_crossing_filldraw_gets_no_crossing_strokes_without_a_plan():
+    # the r > 0 gate (engine._pieces): without a plan, a null-pen crossing stroke would add
     # zero-area contours, so a null-pen master has one piece where a real-pen
     # master of the same filldraw has five (notes/phase1-carryover.md §4)
     item = ribbon()

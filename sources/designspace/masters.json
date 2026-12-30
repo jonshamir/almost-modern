@@ -1,0 +1,707 @@
+{
+  "generated_by": "python -m tools.space.place --fixed",
+  "axes": {
+    "wght": [
+      300,
+      800
+    ],
+    "wdth": [
+      80,
+      135
+    ],
+    "opsz": [
+      5,
+      24
+    ],
+    "slnt": [
+      -12,
+      0
+    ]
+  },
+  "test_points": {
+    "seed": 2026,
+    "samples": 64,
+    "count": 133
+  },
+  "masters": [
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "default (cmr10)"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 80,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 80,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 80,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 80,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 80,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 80,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 100,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 100,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 100,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 100,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 135,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 135,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 135,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 135,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 135,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 300,
+        "wdth": 135,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 80,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 80,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 80,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 80,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 80,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 80,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 135,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 135,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 135,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 135,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 135,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 135,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 80,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 80,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 80,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 80,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 80,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 80,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 100,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 100,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 100,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 100,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 135,
+        "opsz": 5,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 135,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 135,
+        "opsz": 10,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 135,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 135,
+        "opsz": 24,
+        "slnt": -12
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 800,
+        "wdth": 135,
+        "opsz": 24,
+        "slnt": 0
+      },
+      "reason": "grid"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 6,
+        "slnt": 0
+      },
+      "reason": "anchor cmr6"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 7,
+        "slnt": 0
+      },
+      "reason": "anchor cmr7"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 8,
+        "slnt": 0
+      },
+      "reason": "anchor cmr8"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 9,
+        "slnt": 0
+      },
+      "reason": "anchor cmr9"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 12,
+        "slnt": 0
+      },
+      "reason": "anchor cmr12"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 17.28,
+        "slnt": 0
+      },
+      "reason": "anchor cmr17"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "anchor cmb10"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 5,
+        "slnt": 0
+      },
+      "reason": "anchor cmbx5"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 6,
+        "slnt": 0
+      },
+      "reason": "anchor cmbx6"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 7,
+        "slnt": 0
+      },
+      "reason": "anchor cmbx7"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 8,
+        "slnt": 0
+      },
+      "reason": "anchor cmbx8"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 9,
+        "slnt": 0
+      },
+      "reason": "anchor cmbx9"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 10,
+        "slnt": 0
+      },
+      "reason": "anchor cmbx10"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 12,
+        "slnt": 0
+      },
+      "reason": "anchor cmbx12"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 8,
+        "slnt": -9.462322208025617
+      },
+      "reason": "anchor cmsl8"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 9,
+        "slnt": -9.462322208025617
+      },
+      "reason": "anchor cmsl9"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 10,
+        "slnt": -9.462322208025617
+      },
+      "reason": "anchor cmsl10"
+    },
+    {
+      "location": {
+        "wght": 400,
+        "wdth": 100,
+        "opsz": 12,
+        "slnt": -9.462322208025617
+      },
+      "reason": "anchor cmsl12"
+    },
+    {
+      "location": {
+        "wght": 700,
+        "wdth": 115,
+        "opsz": 10,
+        "slnt": -9.462322208025617
+      },
+      "reason": "anchor cmbxsl10"
+    }
+  ],
+  "font": {
+    "ttf_sha256": "be181ba29dc80ad3e059e12948a6f18e1f531f5b8cc1e39b558423a95c4796a5",
+    "woff2_sha256": "808df1d6ee4ee8ebf028cf60c54eb787649aac2039f0cb09ebf4a371fcbbd252",
+    "toolchain": {
+      "python": "3.14.4",
+      "mf": "Metafont 2.71828182 (TeX Live 2026/Homebrew)",
+      "mpost": "MetaPost 3.00 (TeX Live 2026/Homebrew) (kpathsea version 6.4.2)",
+      "fontTools": "4.69.1",
+      "ufo2ft": "3.11.0",
+      "ufoLib2": "0.19.1",
+      "brotli": "1.2.1",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1"
+    }
+  },
+  "size": {
+    "woff2_bytes": 1015440,
+    "glyphs": 133,
+    "per_glyph": 7634.9,
+    "budget_per_glyph": 2500,
+    "over_budget": true
+  }
+}

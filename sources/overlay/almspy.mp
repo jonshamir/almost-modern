@@ -100,12 +100,7 @@ enddef;
 % declares it outer (its iff/lose_it machinery relies on that), so load cmbase
 % here, rebind cmchar, and declare it outer again. Drivers skip cmbase once
 % it is known.
-input cmbase;
-string alm_name_; alm_name_ := "";
-def alm_cmchar_ expr s = alm_name_ := s enddef;
-let cmchar = alm_cmchar_;
-outer cmchar;
-
+%
 % Draw with shrink_fit = 0, the ideal-shape value. cmbase sets
 % shrink_fit := 1+hround(2letter_fit#*hppp)-2letter_fit (cmbase.mf:594), one
 % device pixel, and draws every glyph that much narrower until endchar; under
@@ -113,8 +108,19 @@ outer cmchar;
 % high-resolution modes use 0 (cmbase.mf:595). csc.mf calls font_setup a
 % second time, so the wrapper applies on every call. Only drawing changes:
 % charwd and the TFM do not depend on shrink_fit.
-let alm_font_setup_ = font_setup;
-def font_setup = alm_font_setup_; shrink_fit := 0; enddef;
+%
+% Both hooks are one macro, defined before cmbase makes cmchar outer: the
+% overlay's almbase.mf (a renamed cmbase), which an overlay driver loads after
+% this file, redefines cmchar and font_setup and so applies them again.
+string alm_name_; alm_name_ := "";
+def alm_cmchar_ expr s = alm_name_ := s enddef;
+def alm_hook_base_ =
+  let cmchar = alm_cmchar_; outer cmchar;
+  let alm_font_setup_ = font_setup;
+  def font_setup = alm_font_setup_; shrink_fit := 0; enddef;
+enddef;
+input cmbase;
+alm_hook_base_;
 
 % Wrap mfplain's paint macros (mfplain.mp, "macros for drawing and
 % filling"): tag first, then paint as mfplain does.

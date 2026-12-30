@@ -41,13 +41,21 @@ class MPResult:
     tfm: Path
     log: Path
     errors: list[str]
+    returncode: int
 
 
 def run_mp(
-    font: str, outdir: Path, knuth: Path | None = None, overlay: Path | None = None
+    font: str,
+    outdir: Path,
+    knuth: Path | None = None,
+    overlay: Path | None = None,
+    search: list[Path] | None = None,
+    timeout: float | None = None,
 ) -> MPResult:
     """Run `font`; `knuth` and `overlay` replace the source and overlay
-    directories (tools/check/pixel_variants.py runs patched copies)."""
+    directories (tools/check/pixel_variants.py runs patched copies). `search`
+    lists extra input directories, searched before both. After `timeout`
+    seconds the run is killed (subprocess.TimeoutExpired)."""
     mpost = shutil.which("mpost")
     if mpost is None:
         raise MetaPostError("mpost not found on PATH (install TeX Live)")
@@ -56,9 +64,10 @@ def run_mp(
     env = dict(os.environ)
     # MetaPost looks up .mp files on MPINPUTS but .mf files on MFINPUTS; the
     # trailing separator keeps TeX Live's path last (for mfplain.mp).
-    search = os.pathsep.join([str(overlay or OVERLAY), str(knuth or KNUTH)]) + os.pathsep
-    env["MPINPUTS"] = search
-    env["MFINPUTS"] = search
+    dirs = [*(search or []), overlay or OVERLAY, knuth or KNUTH]
+    inputs = os.pathsep.join(str(d) for d in dirs) + os.pathsep
+    env["MPINPUTS"] = inputs
+    env["MFINPUTS"] = inputs
     cmd = [
         mpost,
         "-mem=mfplain",
@@ -67,10 +76,12 @@ def run_mp(
         "-numbersystem=scaled",
         f'\\relax smode="almmode.mp"; input almspy; input {font}',
     ]
-    proc = subprocess.run(cmd, cwd=outdir, env=env, capture_output=True, text=True)
+    proc = subprocess.run(
+        cmd, cwd=outdir, env=env, capture_output=True, text=True, timeout=timeout
+    )
     log = outdir / f"{font}.log"
     errors = errors_in_log(log.read_text(encoding="latin-1")) if log.exists() else []
     spy, tfm = outdir / f"{font}.spy", outdir / f"{font}.tfm"
     if not spy.exists():
         raise MetaPostError(f"{font}: no spy log\n{proc.stdout[-2000:]}")
-    return MPResult(font, spy, tfm, log, errors)
+    return MPResult(font, spy, tfm, log, errors, proc.returncode)

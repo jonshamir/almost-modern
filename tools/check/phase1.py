@@ -1,15 +1,28 @@
 """Phase 1's check: the outline engine at cmr10, cmb10, cmr5 and cmr17.
 
-Every character of each font goes into a UFO; the Phase 1 scope gets every
-check of tools.check.compare, and its structure is compared with cmr10's.
+Each font runs under MetaPost through the zero overlay (sources/overlay/:
+Knuth's parameters, the pixel constants at 0, Ruling 26). Every character goes
+into a UFO, gets every check of tools.check.compare against METAFONT running
+the shipped design (Knuth's sources with the registered bulb deviations,
+notes/deviations.md; tools.space.generate.reference_of, cached). There is no
+scope and there are no exceptions.
+
+Compatibility is checked across the fonts, cmr10 always among them and
+first (planned_compatibility): each font is a master (tools.space.masters)
+with both sides of the a/7 switch, each of cmr10's glyphs is planned across
+the fonts that have it, matched by name (plan_chars, font_plan's work; a and
+a.alt, seven and seven.alt each on their own side), built with its plan in
+every font, and compared with cmr10's. The exactness checks build each glyph alone, without a plan.
 
     python -m tools.check.phase1                    # four-font check and report
     python -m tools.check.phase1 --sweep            # also choose k and m
     python -m tools.check.phase1 --out notes/phase1-data.md --ufo-dir build/phase1
 
-It exits 1 if a glyph in scope is not ok, if a glyph's advance does not round
-to its TFM width, if a structure or direction flip remains (other than
-ALLOWED_FLIPS), or, with --sweep, if no (k, m) meets TIGHT_UNITS.
+It exits 1 if a glyph is not ok or cannot be built, if METAFONT has a code
+the MetaPost run lacks, if a glyph's advance does not round to its TFM width,
+if a glyph cannot be planned across the fonts or a planned build differs
+from cmr10's (structure, direction or lines), or, with
+--sweep, if no (k, m) meets TIGHT_UNITS.
 """
 
 from __future__ import annotations
@@ -29,20 +42,17 @@ from pathlib import Path
 
 import numpy as np
 
-from tools.build.glyphs import PHASE1_SCOPE
 from tools.build.ufo import write_ufo
 from tools.check.compare import (
-    LOOSE_EXCEPTIONS,
     LOOSE_UNITS,
     TIGHT_UNITS,
     GlyphCheck,
     check_glyph,
+    loose_limit,
     reference_gap_spot,
-    reference_gf,
-    reference_widths,
     tight_distance,
 )
-from tools.check.gf import GFChar
+from tools.check.gf import GFChar, GFFont
 from tools.check.make_reference import ROOT
 from tools.check.raster import winding
 from tools.geom.bezier import TINY, flatten
@@ -50,12 +60,14 @@ from tools.geom.engine import EngineConfig, build_outline
 from tools.geom.outline import Outline
 from tools.mfrun.run import run_mp
 from tools.mfrun.spy import Char, parse_spy
+from tools.space.axes import ANCHORS
+from tools.space.generate import reference_of
+from tools.space.masters import Master, compat_signature, master_glyphs, plan_chars, sides
+from tools.space.params import driver_text, read_params
+from tools.space.pool import run_parallel
 
 FONTS = ["cmr10", "cmb10", "cmr5", "cmr17"]
-# cmb10's a takes another branch (a hook, 10 knots instead of 7); its second
-# construction arrives in Phase 2
-ALLOWED_FLIPS = {("cmb10", "The letter a")}
-BASE_FONT = "cmr10"
+BASE_FONT = "cmr10"  # the default master: every compatibility check plans with it
 
 SWEEP_FONTS = FONTS  # Ruling 21
 SWEEP_KS = [1, 2, 3, 4]
@@ -78,24 +90,27 @@ class OutlineStats:
 @dataclass
 class FontReport:
     font: str
-    checks: dict[str, GlyphCheck]  # by cmchar name, the Phase 1 scope only
-    # by cmchar name: (Outline.signature(), each piece's contours' reversed flags)
+    checks: dict[str, GlyphCheck]  # by cmchar name, every character
+    # by cmchar name, the glyph built alone (no plan): (Outline.signature(),
+    # each piece's contours' reversed flags)
     signatures: dict[str, tuple]
-    zero_length: int  # in scope
-    overlapping_contours: int  # in scope
+    zero_length: int
+    overlapping_contours: int
     ufo: Path
-    points: int = 0  # in scope
+    points: int = 0  # every glyph built
     glyphs: int = 0  # written to the UFO
     points_all: int = 0  # every glyph in the UFO
     errors: dict[str, str] = field(default_factory=dict)  # build failures, by name
-    # in scope, by name: Outline.crossing_strokes where there are any
+    # by name: Outline.crossing_strokes where there are any
     crossing: dict[str, list] = field(default_factory=dict)
-    # in scope, by name, where ref_loose > LOOSE_UNITS: reference_gap_spot()
+    # by name, where ref_loose > LOOSE_UNITS: reference_gap_spot()
     gap_spots: dict[str, tuple] = field(default_factory=dict)
-    codes: dict[str, int] = field(default_factory=dict)  # in scope, by name
+    codes: dict[str, int] = field(default_factory=dict)  # by name
     # every glyph in the UFO, by name: (advance, METAFONT's TFM width), units
     widths: dict[str, tuple[float, float]] = field(default_factory=dict)
-    stats: dict[str, OutlineStats] = field(default_factory=dict)  # in scope, by name
+    stats: dict[str, OutlineStats] = field(default_factory=dict)  # by name
+    # codes METAFONT's bitmaps have and the MetaPost run did not log
+    missing: list[int] = field(default_factory=list)
 
 
 def outline_stats(out: Outline) -> OutlineStats:
@@ -138,8 +153,8 @@ def metrics_mismatches(rep: FontReport) -> list[tuple[str, int, int]]:
 
 def signature_hash(signature: tuple) -> str:
     """8 hex digits of a stored signature (FontReport.signatures: structure,
-    with each element's src, and direction): equal hashes in two fonts mean
-    no flip between them."""
+    with each element's src, and direction, of the glyph built alone): equal
+    hashes in two fonts mean the same structure without a plan."""
     text = json.dumps(signature, default=lambda v: v.item())  # numpy scalars
     return hashlib.sha1(text.encode()).hexdigest()[:8]
 
@@ -151,64 +166,148 @@ def _signature(out: Outline) -> tuple:
     )
 
 
-def flip_kinds(reports: list[FontReport]) -> dict[tuple[str, str], str]:
-    """(font, name) -> "structure" or "direction", for every flip against cmr10.
+@dataclass
+class Compatibility:
+    """Every glyph planned across the fonts and built with its plan."""
 
-    Only names in PHASE1_SCOPE present in both fonts count, and ALLOWED_FLIPS
-    never do. A structure flip changes Outline.signature(), which includes
-    the source segment or knot each element follows (Element.src); a direction
-    flip keeps it but turns some contour round relative to cmr10's.
+    fonts: list[str]  # the masters, BASE_FONT first
+    # font -> glyph name (a.alt, seven.alt too) -> masters.compat_signature()
+    # of the planned build
+    signatures: dict[str, dict[str, tuple]] = field(default_factory=dict)
+    plan_errors: dict[str, str] = field(default_factory=dict)  # by glyph name
+    build_errors: dict[tuple[str, str], str] = field(default_factory=dict)  # (font, glyph)
+    # (font, glyph) for glyphs cmr10 lacks: not compared
+    not_in_base: list[tuple[str, str]] = field(default_factory=list)
+    # glyph name -> the fonts it was planned across (those that have it)
+    fonts_of: dict[str, list[str]] = field(default_factory=dict)
+
+    def missing_from(self) -> list[tuple[str, str]]:
+        """(font, glyph) for cmr10's glyphs a font lacks: planned without it."""
+        return sorted((f, n) for n, fs in self.fonts_of.items() for f in self.fonts if f not in fs)
+
+
+def flip_kinds(signatures: dict[str, dict[str, tuple]]) -> dict[tuple[str, str], str]:
+    """(font, glyph) -> "structure", "direction" or "lines", for every planned
+    build that differs from cmr10's (the first font if cmr10 is absent).
+
+    `signatures` is Compatibility.signatures. A structure flip changes
+    Outline.signature(), which includes the source segment or knot each
+    element follows (Element.src); a direction flip keeps it but turns some
+    contour round relative to cmr10's; a lines flip writes other elements
+    as lines.
     """
-    base = next((r for r in reports if r.font == BASE_FONT), reports[0])
+    if not signatures:
+        return {}
+    base_font = BASE_FONT if BASE_FONT in signatures else next(iter(signatures))
+    base = signatures[base_font]
     flips: dict[tuple[str, str], str] = {}
-    for r in reports:
-        if r is base:
+    for font, sigs in signatures.items():
+        if font == base_font:
             continue
-        for name in sorted(PHASE1_SCOPE & r.signatures.keys() & base.signatures.keys()):
-            if (r.font, name) in ALLOWED_FLIPS:
-                continue
-            ours, theirs = r.signatures[name], base.signatures[name]
+        for name in sorted(sigs.keys() & base.keys()):
+            ours, theirs = sigs[name], base[name]
             if ours[0] != theirs[0]:
-                flips[(r.font, name)] = "structure"
+                flips[(font, name)] = "structure"
+            elif ours[1] != theirs[1]:
+                flips[(font, name)] = "direction"
             elif ours != theirs:
-                flips[(r.font, name)] = "direction"
+                flips[(font, name)] = "lines"
     return flips
 
 
-def signature_flips(reports: list[FontReport]) -> list[tuple[str, str]]:
-    """(font, name) pairs whose structure or direction differs from cmr10's."""
-    return list(flip_kinds(reports))
+def signature_flips(signatures: dict[str, dict[str, tuple]]) -> list[tuple[str, str]]:
+    """(font, glyph) pairs whose planned build differs from cmr10's."""
+    return list(flip_kinds(signatures))
 
 
-def load_chars(font: str, tmp: Path) -> list[Char]:
-    res = run_mp(font, tmp / f"mp-{font}")
+def load_chars(font: str, tmp: Path, forced: dict[str, int] | None = None) -> list[Char]:
+    """`font`'s characters, run under MetaPost through the zero overlay:
+    the overlay driver of Knuth's parameters (read_params), written as
+    alm<font without cm>.mf so that no Knuth name is shadowed. `forced`
+    sets the overlay's branch hooks (default: Knuth's own tests)."""
+    tag = "".join(f"-{h}{v}" for h, v in sorted((forced or {}).items()))
+    outdir = tmp / f"mp-{font}{tag}"
+    outdir.mkdir(parents=True, exist_ok=True)
+    job = "alm" + font.removeprefix("cm")
+    text = driver_text(read_params(font), "overlay", forced)
+    (outdir / f"{job}.mf").write_text(text, encoding="latin-1")
+    res = run_mp(job, outdir, search=[outdir])
     if res.errors:
         raise RuntimeError(f"{font}: MetaPost errors: {res.errors[:3]}")
     return parse_spy(res.spy.read_text())
+
+
+def shipped_reference(font: str) -> tuple[GFFont, dict[int, float]]:
+    """METAFONT's bitmaps (2000 px/em) and TFM widths (units) of `font`:
+    Knuth's driver parameters and sources, with the overlay's bulb redefined
+    after cmbase loads (the registered deviations, notes/deviations.md)."""
+    return reference_of(read_params(font), label=font)
 
 
 def _workers() -> int:
     return os.cpu_count() or 1
 
 
+def font_masters(fonts: list[str], tmp: Path) -> list[Master]:
+    """`fonts` as masters, BASE_FONT first (added if missing): each font's
+    characters through load_chars with the hooks on each side, every run at
+    once in the pool."""
+    order = [BASE_FONT, *(f for f in dict.fromkeys(fonts) if f != BASE_FONT)]
+    jobs = [(load_chars, (f, tmp, sides(alt)), {}) for f in order for alt in (False, True)]
+    results = run_parallel(jobs, quiet=True)
+    failed = [r.error for r in results if not r.ok]
+    if failed:
+        raise RuntimeError(failed[0])
+    runs = [{ch.code: ch for ch in r.value} for r in results]
+    return [Master(ANCHORS[f], runs[2 * i], runs[2 * i + 1]) for i, f in enumerate(order)]
+
+
+def _planned_job(ch: Char, plan) -> tuple:
+    return compat_signature(build_outline(ch, plan=plan))
+
+
+def planned_compatibility(fonts: list[str], tmp: Path) -> Compatibility:
+    """Every glyph planned across `fonts` (with cmr10, first) and built with
+    its plan in each; the planned builds' signatures, and what could not be
+    planned or built."""
+    order = [BASE_FONT, *(f for f in dict.fromkeys(fonts) if f != BASE_FONT)]
+    glyphs = [master_glyphs(m) for m in font_masters(order, tmp)]
+    # each of cmr10's glyphs across the fonts that have it (cmr5, ligs = 1,
+    # has arrows and other characters where the others have ligatures)
+    fonts_of = {n: [f for f, g in zip(order, glyphs) if n in g] for n in glyphs[0]}
+    compat = Compatibility(order, {f: {} for f in order}, fonts_of=fonts_of)
+    by_name = {n: [g[n] for g in glyphs if n in g] for n in glyphs[0]}
+    compat.not_in_base = sorted(
+        (f, n) for f, g in zip(order[1:], glyphs[1:]) for n in g.keys() - glyphs[0].keys()
+    )
+    plans = plan_chars(by_name)
+    jobs, keys = [], []
+    for name, plan in plans.items():
+        if isinstance(plan, str):
+            compat.plan_errors[name] = plan
+            continue
+        for font, ch in zip(fonts_of[name], by_name[name]):
+            jobs.append((_planned_job, (ch, plan), {}))
+            keys.append((font, name))
+    for (font, name), r in zip(keys, run_parallel(jobs, quiet=True)):
+        if r.ok:
+            compat.signatures[font][name] = r.value
+        else:
+            compat.build_errors[(font, name)] = r.error
+    return compat
+
+
 def _glyph_job(
-    args: tuple[str, Char, GFChar | None, bool, EngineConfig],
-) -> tuple[Outline | None, GlyphCheck | None, OutlineStats | None, str, tuple | None]:
-    font, ch, gf, in_scope, cfg = args
+    args: tuple[Char, GFChar | None, EngineConfig],
+) -> tuple[Outline | None, GlyphCheck, OutlineStats | None, str, tuple | None]:
+    ch, gf, cfg = args
     try:
         out = build_outline(ch, cfg)
-    except Exception as e:  # noqa: BLE001 — reported per glyph
-        error = f"{type(e).__name__}: {e}"
-        check = None
-        if in_scope:
-            nan = float("nan")
-            check = GlyphCheck(
-                ch.name, float("inf"), nan, nan, False, False, [], [], False
-            )
-        return None, check, None, error, None
-    if not in_scope:
-        return out, None, None, "", None
-    check = check_glyph(ch, out, gf, font=font)
+    except Exception as e:  # noqa: BLE001 — reported per glyph, and fails it
+        nan = float("nan")
+        check = GlyphCheck(ch.name, float("inf"), nan, nan, False, False, [], [], False)
+        return None, check, None, f"{type(e).__name__}: {e}", None
+    check = check_glyph(ch, out, gf)
     spot = None
     if gf is not None and not check.ref_loose <= LOOSE_UNITS:
         spot = reference_gap_spot(ch, out, gf)
@@ -222,14 +321,12 @@ def check_font(
     out_dir: Path,
     pool: ProcessPoolExecutor | None = None,
 ) -> FontReport:
-    """Build every character of `font`, write `out_dir/<font>.ufo`, and check
-    the Phase 1 scope against both references."""
+    """Build every character of `font` (through the overlay), write
+    `out_dir/<font>.ufo`, and check every one against both references:
+    MetaPost's paint and METAFONT's bitmaps of the shipped design."""
     chars = load_chars(font, tmp)
-    gf = reference_gf(font, tmp)
-    tfm = reference_widths(font, tmp)
-    jobs = [
-        (font, ch, gf.chars.get(ch.code), ch.name in PHASE1_SCOPE, cfg) for ch in chars
-    ]
+    gf, tfm = shipped_reference(font)
+    jobs = [(ch, gf.chars.get(ch.code), cfg) for ch in chars]
     if pool is None:
         with ProcessPoolExecutor(_workers()) as own:
             results = list(own.map(_glyph_job, jobs))
@@ -246,13 +343,11 @@ def check_font(
         if out is not None:
             outlines.append(out)
             widths[ch.name] = (out.advance, tfm.get(ch.code, float("nan")))
-            if ch.name in PHASE1_SCOPE:
-                signatures[ch.name] = _signature(out)
-                if out.crossing_strokes:
-                    crossing[ch.name] = out.crossing_strokes
-        if check is not None:
-            checks[ch.name] = check
-            codes[ch.name] = ch.code
+            signatures[ch.name] = _signature(out)
+            if out.crossing_strokes:
+                crossing[ch.name] = out.crossing_strokes
+        checks[ch.name] = check
+        codes[ch.name] = ch.code
         if stats is not None:
             per_glyph[ch.name] = stats
             zero += stats.zero_length
@@ -280,6 +375,7 @@ def check_font(
         codes=codes,
         widths=widths,
         stats=per_glyph,
+        missing=sorted(gf.chars.keys() - {ch.code for ch in chars}),
     )
 
 
@@ -300,20 +396,17 @@ def sweep_table(
     tmp: Path,
     pool: ProcessPoolExecutor | None = None,
 ) -> dict[tuple[int, int], dict[tuple[str, str], tuple[float, int]]]:
-    """(k, m) -> (font, name) -> (tight distance, points), for the scope only.
+    """(k, m) -> (font, name) -> (tight distance, points), every glyph.
 
     Only the tight reference is used: no GF, no UFO.
     """
-    scope = {
-        font: [c for c in load_chars(font, tmp) if c.name in PHASE1_SCOPE]
-        for font in fonts
-    }
+    chars = {font: load_chars(font, tmp) for font in fonts}
     keys, jobs = [], []
     for k in ks:
         for m in ms:
             cfg = EngineConfig(k=k, m=m)
             for font in fonts:
-                for ch in scope[font]:
+                for ch in chars[font]:
                     keys.append((k, m, font, ch.name))
                     jobs.append((font, ch, cfg))
     if pool is None:
@@ -339,7 +432,7 @@ def sweep_rows(
 def sweep(
     fonts: list[str], ks: list[int], ms: list[int], tmp: Path
 ) -> list[tuple[int, int, float, int]]:
-    """(k, m, worst tight distance in scope, total point count), by (k, m)."""
+    """(k, m, worst tight distance, total point count), by (k, m)."""
     return sweep_rows(sweep_table(fonts, ks, ms, tmp))
 
 
@@ -356,12 +449,17 @@ def choose_defaults(rows: list[tuple[int, int, float, int]]) -> tuple[int, int] 
 # -- report -------------------------------------------------------------------
 
 
-def _why(c: GlyphCheck) -> str:
+def _why(c: GlyphCheck, error: str = "") -> str:
+    if error:
+        return f"build failed: {error}"
     reasons = []
     if not c.tight <= TIGHT_UNITS:
         reasons.append(f"tight {c.tight:.2f}")
     if not c.loose_ok:
-        reasons.append(f"loose {c.loose:.2f} (ref_loose {c.ref_loose:.2f})")
+        reasons.append(
+            f"loose {c.loose:.2f} > limit {loose_limit(c.ref_loose):.2f} "
+            f"(ref_loose {c.ref_loose:.2f})"
+        )
     if not c.topo_ok:
         reasons.append("topology")
     if c.vanished:
@@ -372,24 +470,17 @@ def _why(c: GlyphCheck) -> str:
 
 
 def _loose_only(c: GlyphCheck) -> bool:
-    """Failing on the loose distance alone, the outline exactly as far from
-    METAFONT's bitmap as the logged paint: a reference gap that no
-    LOOSE_EXCEPTIONS entry allows (notes/phase1-floor-ceiling.md §4)."""
+    """Failing on the loose distance alone: farther from METAFONT's bitmap than
+    loose_limit allows, every other check passing."""
     return (
         not c.ok
         and not c.loose_ok
         and bool(np.isfinite(c.loose))
-        and c.loose == c.ref_loose
         and c.tight <= TIGHT_UNITS
         and c.topo_ok
         and not c.vanished
         and not c.unresolved
     )
-
-
-def missing_scope(rep: FontReport) -> list[str]:
-    """Names in PHASE1_SCOPE that the font has no checked glyph for."""
-    return sorted(PHASE1_SCOPE - rep.checks.keys())
 
 
 def _stat(values: list[float], f) -> str:
@@ -415,9 +506,9 @@ def sweep_markdown(
     lines = [
         "## Segment-count sweep",
         "",
-        "Tight distance only, over the scope of "
+        "Tight distance only, over every glyph of "
         + ", ".join(SWEEP_FONTS)
-        + "; points are the on- and off-curve points of their scope glyphs, all "
+        + "; points are the on- and off-curve points of those glyphs, all "
         "fonts together. Written by `--sweep` to notes/phase1-sweep.md; a run "
         "without it repeats that record.",
         "",
@@ -433,7 +524,7 @@ def sweep_markdown(
     if chosen is None:
         lines.append(
             f"No (k, m) meets the tight tolerance ({TIGHT_UNITS} units) for "
-            "every glyph in scope; the defaults are unchanged and the "
+            "every glyph; the defaults are unchanged and the "
             "tolerance is the maintainer's call (spec §4)."
         )
     else:
@@ -457,11 +548,12 @@ def report_markdown(
     sweep_failures: dict[tuple[int, int], list[tuple[str, str, float]]] | None = None,
     cfg: EngineConfig | None = None,
     sweep_text: str | None = None,
+    compat: Compatibility | None = None,
 ) -> str:
     """The report. The sweep comes from `sweep_rows` (and `chosen`,
-    `sweep_failures`), else from `sweep_text`, a recorded sweep section."""
+    `sweep_failures`), else from `sweep_text`, a recorded sweep section;
+    the compatibility section from `compat` (planned_compatibility)."""
     cfg = cfg or EngineConfig()
-    kinds = flip_kinds(reports) if reports else {}
     lines = [
         "# Phase 1 data: the outline engine at four fonts",
         "",
@@ -469,8 +561,10 @@ def report_markdown(
         "",
         f"Engine: k = {cfg.k}, m = {cfg.m}, n_cut = {cfg.n_cut}, "
         f"n_dish = {cfg.n_dish}. Tolerances: tight {TIGHT_UNITS} units, "
-        f"loose {LOOSE_UNITS} units (UPM 2000). Scope: {len(PHASE1_SCOPE)} "
-        "cmchar names (tools.build.glyphs.PHASE1_SCOPE).",
+        f"loose {LOOSE_UNITS} units (UPM 2000). Every glyph, run through the "
+        "zero overlay (sources/overlay/, Ruling 26), against METAFONT running the "
+        "shipped design (Knuth's sources plus the registered bulb deviations, "
+        "notes/deviations.md); no exceptions.",
         "",
     ]
     if sweep_rows is not None:
@@ -497,7 +591,7 @@ def report_markdown(
             "",
             "| font | ok | worst tight | median tight | worst loose | median loose "
             "| zero-length cubics | overlapping contours | concave remedies "
-            "| points (scope) | glyphs / points (UFO) |",
+            "| points (checked) | glyphs / points (UFO) |",
             "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for r in reports:
@@ -517,32 +611,37 @@ def report_markdown(
         loose_only = [(r, n, c) for r, n, c in failing if _loose_only(c)]
         lines += ["", "### Failing glyphs: tight, topology, vanished, unresolved", ""]
         lines += [
-            f"- {r.font}: Missing from the font: {', '.join(missing_scope(r))}"
+            f"- {r.font}: Missing from the font: "
+            + ", ".join(f"code {code}" for code in r.missing)
             for r in reports
-            if missing_scope(r)
+            if r.missing
         ] + [
-            f"- {r.font} {n}: {_why(c)}" for r, n, c in failing if not _loose_only(c)
+            f"- {r.font} {n}: {_why(c, r.errors.get(n, ''))}"
+            for r, n, c in failing
+            if not _loose_only(c)
         ] or ["None."]
         lines += [
             "",
-            "### Failing glyphs: loose only, not in LOOSE_EXCEPTIONS",
+            "### Failing glyphs: loose only",
             "",
-            "Every other check passes. `engine = ref_loose` means the outline is as "
-            "far from METAFONT's bitmap as the logged MetaPost paint it follows; "
-            "the spot is where paint and GF disagree most (glyph coordinates, units).",
+            "Every other check passes; the outline is farther from METAFONT's bitmap "
+            "than the limit. Where the paint has a reference gap, the spot is where "
+            "paint and GF disagree most (glyph coordinates, units).",
             "",
         ]
         if loose_only:
             lines += [
-                "| font | glyph | loose | ref_loose | engine | worst spot | side |",
+                "| font | glyph | loose | ref_loose | limit | worst spot | side |",
                 "|---|---|---|---|---|---|---|",
             ]
             for r, n, c in loose_only:
-                same = "= ref_loose" if abs(c.loose - c.ref_loose) < 1e-9 else "differs"
-                d, (x, y), side = r.gap_spots.get(n, (float("nan"), (0, 0), "–"))
+                spot, side = "–", "–"
+                if n in r.gap_spots:
+                    _, (x, y), side = r.gap_spots[n]
+                    spot = f"({x}, {y})"
                 lines.append(
-                    f"| {r.font} | {n} | {c.loose:.2f} | {c.ref_loose:.2f} | {same} "
-                    f"| ({x}, {y}) | {side} |"
+                    f"| {r.font} | {n} | {c.loose:.2f} | {c.ref_loose:.2f} "
+                    f"| {loose_limit(c.ref_loose):.2f} | {spot} | {side} |"
                 )
         else:
             lines.append("None.")
@@ -554,7 +653,7 @@ def report_markdown(
             for r in reports
             for n, strokes in sorted(r.crossing.items())
         ] or ["None."]
-        lines += ["", "### Unresolved negative paint (scope)", ""]
+        lines += ["", "### Unresolved negative paint", ""]
         for r in reports:
             reasons = Counter(
                 reason for c in r.checks.values() for _, _, reason in c.unresolved
@@ -567,7 +666,7 @@ def report_markdown(
             "### Metrics: advance against TFM width",
             "",
             "Every glyph in the UFO: its advance rounded to a whole unit against "
-            "METAFONT's TFM width (reference/<font>/<font>.tfm) times 2000, "
+            "METAFONT's TFM width (the shipped design's run) times 2000, "
             "rounded (spec §4).",
             "",
             "| font | equal | mismatches |",
@@ -582,15 +681,7 @@ def report_markdown(
             for r in reports
             for n, a, w in metrics_mismatches(r)
         ] or ["No mismatches."]
-        lines += ["", "### Flips against cmr10 (scope)", ""]
-        allowed = [
-            f"{f} {n}" for f, n in sorted(ALLOWED_FLIPS) if f in {r.font for r in reports}
-        ]
-        lines.append(f"Allowed: {', '.join(allowed) or 'none'}.")
-        lines.append("")
-        lines += [f"- {f} {n}: {kind}" for (f, n), kind in kinds.items()] or [
-            "No other flips."
-        ]
+        lines += ["", *compatibility_markdown(compat)]
         build_errors = [(r.font, n, e) for r in reports for n, e in sorted(r.errors.items())]
         if build_errors:
             lines += ["", "### Build failures", ""]
@@ -599,8 +690,8 @@ def report_markdown(
             "",
             f"### Reference gaps (ref_loose > {LOOSE_UNITS})",
             "",
-            "The logged MetaPost paint against METAFONT's bitmap, in scope; each "
-            "needs a LOOSE_EXCEPTIONS entry (notes/phase1-floor-ceiling.md §4).",
+            "The logged MetaPost paint against METAFONT's bitmap; each glyph's loose "
+            f"limit is ref_loose + {TIGHT_UNITS:g} (notes/phase1-floor-ceiling.md §4).",
             "",
         ]
         gaps = [
@@ -611,35 +702,76 @@ def report_markdown(
         ]
         if gaps:
             lines += [
-                "| font | code | glyph | ref_loose | loose | allowed |",
-                "|---|---|---|---|---|---|",
+                "| font | code | glyph | ref_loose | loose |",
+                "|---|---|---|---|---|",
             ]
             for r, n, c in gaps:
-                entry = LOOSE_EXCEPTIONS.get(r.font, {}).get(r.codes.get(n, -1))
-                allowed = f"{entry[0]:.2f}" if entry else "none: fails"
                 lines.append(
                     f"| {r.font} | {r.codes.get(n, '–')} | {n} | {c.ref_loose:.2f} "
-                    f"| {c.loose:.2f} | {allowed} |"
+                    f"| {c.loose:.2f} |"
                 )
         else:
             lines.append("None.")
-        exceptions = [
-            (f, code, allowed, why)
-            for f, table in sorted(LOOSE_EXCEPTIONS.items())
-            for code, (allowed, why) in sorted(table.items())
-        ]
-        lines += ["", "### Loose exceptions in force", ""]
-        lines += [
-            f"- {f} code {code}: allowed {allowed:.2f}; {why}"
-            for f, code, allowed, why in exceptions
-        ] or ["None."]
         lines.append("")
         lines += _per_glyph_markdown(reports)
     return "\n".join(lines)
 
 
+def compatibility_markdown(compat: Compatibility | None) -> list[str]:
+    """The compatibility section: what could not be planned or built with
+    its plan, and the planned builds that differ from cmr10's."""
+    lines = ["### Compatibility: planned against cmr10", ""]
+    if compat is None:
+        return lines + ["Not checked."]
+    lines += [
+        f"Masters: {', '.join(compat.fonts)}, each with both sides of the a/7 "
+        "switch (a.alt, seven.alt). Each of cmr10's glyphs is planned across "
+        "the fonts that have it (tools.space.masters.plan_chars) and built "
+        "with its plan in each.",
+        "",
+    ]
+    problems = [f"- {n}: cannot be planned: {e}" for n, e in sorted(compat.plan_errors.items())]
+    problems += [
+        f"- {f} {n}: planned build failed: {e}" for (f, n), e in sorted(compat.build_errors.items())
+    ]
+    problems += [f"- {f} {n}: {kind} flip" for (f, n), kind in flip_kinds(compat.signatures).items()]
+    built = compat.signatures.get(compat.fonts[0], {})
+    n = len(compat.fonts)
+    fewer = {g: fs for g, fs in compat.fonts_of.items() if len(fs) < n}
+    lines.append(
+        f"Planned and built: {len(built)} glyphs, {len(built.keys() - fewer.keys())} "
+        f"of them across all {n} fonts."
+    )
+    lines.append("")
+    if fewer:
+        lines.append(f"Planned across fewer than {n} fonts:")
+        lines.append("")
+        lines += [f"- {g}: {len(fs)} of {n} ({', '.join(fs)})" for g, fs in fewer.items()]
+        lines.append("")
+    missing = compat.missing_from()
+    for font in compat.fonts[1:]:
+        names = [g for f, g in missing if f == font]
+        if names:
+            lines.append(f"In cmr10, not in {font}: {', '.join(names)}.")
+            lines.append("")
+    if compat.not_in_base:
+        lines.append(
+            "Not in cmr10, not compared: "
+            + ", ".join(f"{f} {n}" for f, n in compat.not_in_base)
+            + "."
+        )
+        lines.append("")
+    return lines + (problems or ["No flips."])
+
+
+def compatibility_failures(compat: Compatibility) -> int:
+    """How many glyphs fail compatibility: unplanned, unbuilt or flipped."""
+    flipped = {n for _, n in flip_kinds(compat.signatures)}
+    return len(set(compat.plan_errors) | {n for _, n in compat.build_errors} | flipped)
+
+
 def _per_glyph_markdown(reports: list[FontReport]) -> list[str]:
-    """One table per font: every scope glyph, by code (spec §5, §6)."""
+    """One table per font: every checked glyph, by code (spec §5, §6)."""
     lines = [
         "## Per glyph",
         "",
@@ -647,7 +779,8 @@ def _per_glyph_markdown(reports: list[FontReport]) -> list[str]:
         "loose against METAFONT's GF, ref_loose the paint against the GF. "
         "Signature: `signature_hash`, 8 hex digits of the structure (pieces, "
         "contours, each element's kind, source segment or knot and cubic count) "
-        "and direction; equal in two fonts means no flip. Zero-length cubics, "
+        "and direction of the glyph built alone, without a plan (compatibility "
+        "is checked with the plan, above). Zero-length cubics, "
         "overlapping contours and points (on- and off-curve) are as written to "
         "the UFO. Advance / TFM: the advance and METAFONT's TFM width, rounded.",
         "",
@@ -750,11 +883,17 @@ def main(argv: list[str] | None = None) -> int:
                 f"{font}: {len(rep.checks) - len(bad)}/{len(rep.checks)} ok; "
                 f"{len(bad) - loose} other failures, {loose} loose only"
             )
+            # not a failure (loose_limit), but none is expected at FONTS
+            gaps = sum(c.ref_loose > LOOSE_UNITS for c in rep.checks.values())
+            print(f"{font}: reference gaps (ref_loose > {LOOSE_UNITS:g}): {gaps}")
             reports.append(rep)
             if bad:
                 status = 1
-            if missing_scope(rep):
-                print(f"{font}: missing {missing_scope(rep)}", file=sys.stderr)
+            if rep.errors:
+                print(f"{font}: build failures: {sorted(rep.errors)}", file=sys.stderr)
+                status = 1
+            if rep.missing:
+                print(f"{font}: codes not built: {rep.missing}", file=sys.stderr)
                 status = 1
             metrics = metrics_mismatches(rep)
             print(
@@ -764,12 +903,16 @@ def main(argv: list[str] | None = None) -> int:
             if metrics:
                 print(f"{font}: advance off the TFM width: {metrics}", file=sys.stderr)
                 status = 1
-    flips = signature_flips(reports)
-    if flips:
+        compat = planned_compatibility(args.fonts, tmp)
+    failures = compatibility_failures(compat)
+    if failures:
         status = 1
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(report_markdown(reports, cfg=cfg, sweep_text=sweep_text))
-    print(f"report: {args.out}; flips: {len(flips)}; exit {status}")
+    args.out.write_text(report_markdown(reports, cfg=cfg, sweep_text=sweep_text, compat=compat))
+    print(
+        f"report: {args.out}; planned across {', '.join(compat.fonts)}: "
+        f"{failures} glyphs incompatible; exit {status}"
+    )
     return status
 
 

@@ -4,8 +4,9 @@
 
 **Goal:** One four-axis variable roman (wght, wdth, opsz, slnt), built from
 Knuth's `.mf` sources with one command. The 21 Knuth roman fonts come out
-exact as named instances, and every point in between is within 20 units
-of a direct MetaPost run.
+exact as named instances, and every point in between is within 80 units
+(UPM 2000; Jon, 2026-12-28, it was 20) of a direct MetaPost run, but for the
+four points Jon accepted past it (2026-12-29, `measure.ACCEPTED_INTERIOR`).
 
 **Architecture:**
 - **Overlay:** a generated `sources/overlay/alm*.mf` takes the pixel
@@ -37,7 +38,7 @@ already used by the study tools).
   - tight 2 units against MetaPost's paint (`TIGHT_UNITS`);
   - loose 6 units against METAFONT at 2000 px/em (`LOOSE_UNITS`);
   - no feature may vanish;
-  - **20 units** (UPM 2000) against direct generation away from the anchors;
+  - **80 units** (UPM 2000) against direct generation away from the anchors (Jon, 2026-12-28; was 20);
   - at the 21 anchors, advance widths exact after rounding.
 - **Anchors win over the size budget.** If they can't both hold, the anchors stay exact and the overage is reported.
 - Size budget: `BUDGET_PER_GLYPH = 2500` bytes of WOFF2 per glyph for the four-axis roman.
@@ -46,6 +47,7 @@ already used by the study tools).
 - Failures that more masters can't fix stop the work for Jon. Two examples: an anchor whose own direct generation fails the loose check, and a third construction flip. Don't extend `PATCHES` or add a forced branch without his decision.
 - Evidence: every figure or table a note relies on comes from a committed script, into `notes/evidence/phase2/`. Send figures to Jon as soon as they exist (SendUserFile).
 - Tests that need TeX Live are marked `@pytest.mark.tex` (existing marker).
+- **Parallel by default** (Jon, 2026-12-26): independent work (locations, glyphs, fonts, with/without builds, figures, test files) runs concurrently on about 12 of the 14 cores, through `tools/space/pool.py`. Outline building is the expensive step; skip glyphs whose spy items didn't change.
 
 ## Review Focus
 
@@ -154,7 +156,7 @@ def test_knuth_driver_reproduces_cmr10(tmp_path):
   - `write_overlay(dest: Path = OVERLAY) -> None`.
   - Hooks, read only when known:
     - `alm_a_foot` (1 = the foot, 0 = the hook) replaces the test at `romanl.mf:38`;
-    - `alm_arm_flip` (1/0) replaces the test at `cmbase.mf:110`, for the 7's two `arm` calls only (`romand.mf:227`, `:230`).
+    - `alm_arm_flip` (1/0) replaces the test at `cmbase.mf:110`, for the 7's second `arm` call only (`romand.mf:230`, the beak's upward extension; `:227` keeps Knuth's test, which never flips at the anchors).
   - CLI: `python -m tools.space.overlay` (rewrites the files).
 
 - [ ] **Step 1: Write the failing tests**
@@ -203,7 +205,7 @@ def test_forcing_arm_flip_touches_only_seven(tmp_path):
   2. Rename `input <part>` to `input alm<part>`, and `cmbase:=1` / `unknown cmbase` to `almbase`.
   3. Insert the hooks:
      - `romanl.mf:38` becomes `if if known alm_a_foot: alm_a_foot>0 else: hair#+.5stem#>1.5u# fi:`.
-     - For the 7, set a flag `alm_seven_:=1;` before the two `arm` calls in almromand and `alm_seven_:=0;` after them.
+     - For the 7, set a flag `alm_seven_:=1;` before the second `arm` call (`romand.mf:230`) in almromand and `alm_seven_:=0;` after it.
      - In almbase's `arm`, test `if if (known alm_arm_flip) and (alm_seven_=1): alm_arm_flip>0 else: <Knuth's test> fi:`, with `alm_seven_:=0` set at the top of almbase.
   4. Put a header comment saying the file is generated, from which Knuth file, and by which command.
 
@@ -252,7 +254,7 @@ def test_forcing_arm_flip_touches_only_seven(tmp_path):
   - `@dataclass(frozen=True) Location: wght: float; wdth: float; opsz: float; slnt: float`.
   - `DEFAULT = Location(400, 100, 10, 0)`.
   - `SLNT_SL = -math.degrees(math.atan(1/6))` (−9.4623…).
-  - `AXES = {"wght": (400, 700), "wdth": (100, 115), "opsz": (5, 17.28), "slnt": (SLNT_SL, 0)}`.
+  - `AXES = {"wght": (300, 800), "wdth": (90, 125), "opsz": (5, 24), "slnt": (-12.0, 0)}` (Jon, 2026-12-26; originally the Knuth span 400–700/100–115/5–17.28/SLNT_SL).
   - `ANCHORS: dict[str, Location]`, one per Knuth font:
     - cmr<s> = (400, 100, s, 0), with cmr17 at opsz 17.28;
     - cmb10 = (700, 100, 10, 0);
@@ -488,6 +490,7 @@ Rename the existing test `tests/test_engine.py::test_null_pen_crossing_filldraw_
   - **k:** for each segment of each pen item, the smallest k in 1..`K_MAX` whose `fit_offset` is within `K_ERROR` of the k = 8 offset (64 samples per cubic) in every master.
   - **crossing:** the union over masters of `crossing_segments`, applied whatever the pen size (strokes of zero area are accepted).
   - **lines and drop:** build every master with the planned k and crossings, then mark elements `straight` (0.25 units) or `zero_length` in every master.
+  - **never delete (Jon, 2026-12-26):** wherever the engine removes an element today because it is degenerate (a dish or cut stretch of no length, a join of no turn, a cut sliver below the 1e-9 knot snap), it keeps it as a zero-length element instead, so every master has the same elements; test: a glyph whose dish depth or serif jut goes to 0 between two masters keeps its signature (the spike's n top-left join is the case: notes/phase2-shared-designspace.md). The plan's drop rule below then removes elements zero-length in every master.
   - **turn:** decide each contour's direction from the master with the largest |area| for it, and apply it to all. (spec §1c; cmr10's 5 has a source area of −0.60, so its own sign is noise there).
   - **knot_snaps:** a cut crossing within `SNAP_WINDOW` of a knot in any master goes on the same element in every master.
   - **cut_corners:** the corner kept sharp is the one the default master keeps, by cutter knot index.
@@ -602,7 +605,7 @@ def test_build_fails_on_missing_glyph(tmp_path):
 **Interfaces:**
 - Consumes: Tasks 5, 9 and 10; `check_glyph`, `boundary_distance`, `winding`.
 - Produces:
-  - `INTERP_UNITS = 20.0`.
+  - `INTERP_UNITS = 20.0` (80.0 since Jon, 2026-12-28).
   - `class InstanceOutline`, duck-typing `Outline` for `check_glyph`: `name`, `code`, `advance`, `polygons(steps=64)` (quadratic contours flattened), `unresolved = []`.
   - `instance(ttf: Path, loc: Location) -> dict[str, InstanceOutline]`, using `fontTools.varLib.instancer.instantiateVariableFont` and the GSUB rule applied for `a`/`seven`.
   - `@dataclass PointResult: loc: Location; anchor: str | None; worst: float; worst_glyph: str; failures: list[str]`.
@@ -754,7 +757,7 @@ def test_test_points_are_deterministic():
 - [ ] **Step 1: Check Done-when.** Verify the spec's Done-when, item by item, against `notes/phase2-data.md` and the CI run:
   - one command builds the font;
   - 21 anchors exact;
-  - every test point ≤ 20 units;
+  - every test point ≤ 80 units (Jon, 2026-12-28; it was 20), but for the four in `measure.ACCEPTED_INTERIOR` (Jon, 2026-12-29);
   - no flips beyond `a`/`7`;
   - the size within budget, or the overage reported;
   - the UPM and spike write-ups exist;

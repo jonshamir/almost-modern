@@ -101,20 +101,28 @@ PATCHES: list[tuple[str, int, str, str]] = [
 VARIANTS = ("base", "zero", "scale")
 
 
-def make_sources(dest: Path, factor: float, patches=PATCHES) -> Path:
-    """A copy of Knuth's sources at `dest` with `patches` applied at `factor`."""
-    if dest.exists():
-        shutil.rmtree(dest)
-    shutil.copytree(KNUTH, dest)
-    files: dict[str, list[str]] = {}
+def apply_patches(
+    lines_by_file: dict[str, list[str]], factor: float, patches=PATCHES
+) -> dict[str, list[str]]:
+    """Apply `patches` at `factor` in place to the files' lines (Knuth's
+    lines, keyed by file name; a file not yet present is read from KNUTH)."""
     for name, line, old, new in patches:
-        lines = files.setdefault(
-            name, (dest / name).read_text(encoding="latin-1").split("\n")
+        lines = lines_by_file.setdefault(
+            name, (KNUTH / name).read_text(encoding="latin-1").split("\n")
         )
         text = lines[line - 1]
         if old not in text:
             raise ValueError(f"{name}:{line}: {old!r} not in {text!r}")
         lines[line - 1] = text.replace(old, new.replace("F", f"{factor:.6f}"), 1)
+    return lines_by_file
+
+
+def make_sources(dest: Path, factor: float, patches=PATCHES) -> Path:
+    """A copy of Knuth's sources at `dest` with `patches` applied at `factor`."""
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(KNUTH, dest)
+    files = apply_patches({}, factor, patches)
     for name, lines in files.items():
         (dest / name).write_text("\n".join(lines), encoding="latin-1")
     return dest
