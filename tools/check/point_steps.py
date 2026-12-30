@@ -57,7 +57,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from tools.build.variable import ROOT, location_text
+from tools.build.variable import ROOT, TOLERANCES, location_text
 from tools.check.point_reduction import counts
 from tools.space.place import MASTERS, PLACEMENT, Placement, file_sha256, load_placement
 
@@ -66,7 +66,6 @@ EVIDENCE = ROOT / "notes" / "evidence" / "phase3" / "point-reduction"
 STEP_DIR = EVIDENCE / "steps"
 FIGURE_GLYPHS = ("H", "o", "s", "g")
 COMMAND = "python -m tools.check.point_steps"
-TOLERANCES = ROOT / "sources" / "designspace" / "cu2qu.json"  # Task 6's table, read lazily
 NOTDEF = ".notdef"
 TOP_CHANGED = 15  # glyphs listed whose points changed most
 MINUS = "−"
@@ -160,7 +159,8 @@ def placement_stats(pl: Placement) -> dict:
 
 
 def tolerance_histogram(path: Path | None = None) -> dict[str, int]:
-    """How many glyphs the committed cu2qu table puts at each tolerance."""
+    """How many glyphs the committed cu2qu table (TOLERANCES, read when
+    called: only the `tolerance` record reads it) puts at each tolerance."""
     data = json.loads(Path(path or TOLERANCES).read_text())
     hist = Counter(float(v) for v in data["glyphs"].values())
     return {f"{t:g}": hist[t] for t in sorted(hist, reverse=True)}
@@ -358,7 +358,8 @@ def markdown(steps: dict[str, dict], steps_dir: Path = STEP_DIR) -> str:
         for where, notes in sorted(r["interior"]["accepted"].items()):
             lines.append(f"  - accepted at {where}: " + "; ".join(notes))
         if "tolerances" in r:
-            hist = ", ".join(f"{n} at {t}" for t, n in r["tolerances"].items())
+            ts = sorted(r["tolerances"], key=float, reverse=True)  # the JSON's keys are sorted as text
+            hist = ", ".join(f"{r['tolerances'][t]} at {t}" for t in ts)
             lines.append(f"  - cu2qu tolerances (units): {hist}")
     lines.append("")
     last = steps[names[-1]]

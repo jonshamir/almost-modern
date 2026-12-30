@@ -1,5 +1,6 @@
 """The variable font build (tools/build/variable.py)."""
 
+import json
 import shutil
 import time
 import warnings
@@ -21,6 +22,8 @@ from tools.build.variable import (
     build_variable,
     FIXED_EPOCH,
     check_glyph_sets,
+    check_tolerances,
+    committed_tolerances,
     compile_designspace,
     designspace_rules,
     head_created,
@@ -431,6 +434,38 @@ def test_compile_refits_and_stays_exact(tmp_path):
     rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
     assert REFIT_UNITS == 0.25 and rep.quantize.merged_knots == 2
     assert master_deviations(tmp_path / "t.ttf", ds, workers=1, chars=NO_PAINT) == {}
+
+
+def test_tolerances_are_checked(tmp_path):
+    bad = tmp_path / "t.json"
+    bad.write_text(json.dumps({"glyphs": {"o": 2.0}}))
+    with pytest.raises(ValueError, match="o"):
+        committed_tolerances(bad)
+    with pytest.raises(ValueError, match="nosuch"):
+        check_tolerances({"nosuch": 1.0, "g0": 0.5}, ["g0", "g1"])
+    check_tolerances({"g0": 0.5}, ["g0", "g1"])
+    _, ds = squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)], glyphs=2)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT, tolerances={})
+    assert rep.quantize.tolerances == {"g0": 0.25, "g1": 0.25}   # unnamed glyphs: the floor
+
+
+def test_committed_tolerances_reads_floats_and_a_missing_table(tmp_path):
+    assert committed_tolerances(tmp_path / "missing.json") == {}
+    path = tmp_path / "t.json"
+    path.write_text(json.dumps({"glyphs": {"o": 1, "g": 0.5}}))
+    got = committed_tolerances(path)
+    assert got == {"o": 1.0, "g": 0.5} and all(type(v) is float for v in got.values())  # repr: the cache key
+
+
+def test_none_reads_the_committed_table(tmp_path, monkeypatch):
+    from tools.build import variable
+
+    table = tmp_path / "t.json"
+    table.write_text(json.dumps({"glyphs": {"g1": 1.0}}))
+    monkeypatch.setattr(variable, "TOLERANCES", table)
+    _, ds = squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)], glyphs=2)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    assert rep.quantize.tolerances == {"g0": 0.25, "g1": 1.0}
 
 
 def test_compile_and_deviations_require_the_paint_or_no_paint(tmp_path):

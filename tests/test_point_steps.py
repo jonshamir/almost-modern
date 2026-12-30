@@ -134,3 +134,18 @@ def test_effect_text_ignores_float_noise():
     t = effect_text(before, after)
     assert "no glyph's worst tight distance over the 21 anchors rose" in t.lower() and "none fell" in t
     assert "+0.00" not in t and "−0.00" not in t
+
+
+def test_the_tolerance_histogram_is_read_only_for_the_tolerance_record(tmp_path, monkeypatch):
+    from tools.check import point_steps
+
+    table = tmp_path / "cu2qu.json"
+    monkeypatch.setattr(point_steps, "TOLERANCES", table)  # not there yet
+    pl, masters = fake_placement(tmp_path)
+    assert "tolerances" not in json.loads(record("refit", pl, masters, tmp_path / "steps").read_text())
+    with pytest.raises(FileNotFoundError):
+        record("tolerance", pl, masters, tmp_path / "steps")
+    table.write_text(json.dumps({"glyphs": {"o": 1.0, "H": 1.0, "g": 0.25, "s": 0.5}}))
+    data = json.loads(record("tolerance", pl, masters, tmp_path / "steps").read_text())
+    assert data["tolerances"] == {"1": 2, "0.5": 1, "0.25": 1}
+    assert "cu2qu tolerances (units): 2 at 1, 1 at 0.5, 1 at 0.25" in report(tmp_path / "steps", tmp_path)

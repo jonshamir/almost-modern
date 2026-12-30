@@ -288,16 +288,31 @@ BUILD_DEVIATIONS: list[BuildDeviation] = [
         ("tools/build/refit.py", "tools/build/variable.py (REFIT_UNITS)"),
         ("baseline", "refit"),
     ),
+    BuildDeviation(
+        "cu2qu-per-glyph",
+        "cu2qu tolerance per glyph",
+        "Each glyph's cubics go to quadratics within its own tolerance, 1, 0.5 or 0.25 "
+        "units (UPM 2000), the loosest at which it passes every check. It was 0.25 for "
+        "every glyph.",
+        "The spike's idea 5, with \"not above 1: at 2 the repair strains\", from the spec.",
+        "Jon, 2026-12-30, the approved spec",
+        ("notes/phase3-point-reduction.md", "notes/evidence/phase3/point-reduction/tolerance-search.md",
+         "notes/evidence/phase3/point-reduction/steps.md"),
+        ("sources/designspace/cu2qu.json", "tools/space/tolerance.py",
+         "tools/build/variable.py (committed_tolerances)"),
+        ("refit", "tolerance"),
+    ),
 ]
 
 
-def build_section() -> list[str]:
+def build_section(steps_dir: Path | None = None) -> list[str]:
     """"## Build-stage departures": each BUILD_DEVIATIONS entry, with its
-    measured effect (point_steps.effect_text of its two records), or "not
-    measured yet" while a record is missing."""
+    measured effect (point_steps.effect_text of its two records in
+    `steps_dir`, default point_steps.STEP_DIR), or "not measured yet" while
+    a record is missing."""
     from tools.check.point_steps import STEP_DIR, effect_text, load_steps
 
-    records = load_steps(STEP_DIR)
+    records = load_steps(STEP_DIR if steps_dir is None else steps_dir)
     out = [
         "## Build-stage departures",
         "",
@@ -312,6 +327,7 @@ def build_section() -> list[str]:
         before, after = d.steps
         if before in records and after in records:
             effect = effect_text(records[before], records[after])
+            effect = effect[0].lower() + effect[1:]  # a sentence's start, after the colon
         else:
             missing = [s for s in d.steps if s not in records]
             effect = f"not measured yet (no `{'`, `'.join(missing)}` record)."

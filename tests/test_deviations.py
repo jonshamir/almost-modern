@@ -184,3 +184,14 @@ def test_build_deviations_in_the_note():
     assert "## Build-stage departures" in lines and "**Measured effect.**" in lines
     assert "not measured yet" not in lines
     assert lines in dv.NOTE.read_text()
+    (cu2qu,) = [d for d in dv.BUILD_DEVIATIONS if d.id == "cu2qu-per-glyph"]
+    assert "1, 0.5 or 0.25" in cu2qu.change and cu2qu.steps == ("refit", "tolerance")
+    assert "sources/designspace/cu2qu.json" in cu2qu.code and "tools/space/tolerance.py" in cu2qu.code
+    assert "`refit`: the largest" in lines or "`refit`: no glyph" in lines  # lower case after the colon
+
+
+def test_build_section_says_not_measured_yet(tmp_path):
+    (tmp_path / "baseline.json").write_text("{}")
+    lines = "\n".join(dv.build_section(steps_dir=tmp_path))
+    assert "From `baseline` to `refit`: not measured yet (no `refit` record)." in lines
+    assert "From `refit` to `tolerance`: not measured yet (no `refit`, `tolerance` record)." in lines

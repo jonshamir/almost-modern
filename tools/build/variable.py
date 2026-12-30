@@ -48,12 +48,13 @@ default) and prints the report.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
 import time
 import warnings
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -98,6 +99,15 @@ CUBIC_ERROR_UNITS = 0.25
 # notes/evidence/phase3/point-reduction/steps.md. A build-stage deviation
 # (tools.space.deviations, BUILD_DEVIATIONS "refit-cubics")
 REFIT_UNITS: float | None = 0.25
+# font units: each glyph's cu2qu tolerance, chosen per glyph from
+# TOLERANCE_CHOICES by tools.space.tolerance (step 2 of the point reduction,
+# a build-stage deviation, BUILD_DEVIATIONS "cu2qu-per-glyph"): the loosest
+# at which the glyph passes every check, never above 1 (at 2 the repair
+# strains, the spec). The last, the floor, is CUBIC_ERROR_UNITS, the
+# tolerance of a glyph the table does not name. With `tolerances=None`,
+# compile_designspace, master_deviations and build_variable read the table
+TOLERANCES = ROOT / "sources" / "designspace" / "cu2qu.json"
+TOLERANCE_CHOICES = (1.0, 0.5, CUBIC_ERROR_UNITS)
 # compile_designspace's and master_deviations' `chars` for glyphs that have
 # no paint (synthetic test fonts): rounding is then held to the masters' own
 # outlines only, a weaker guarantee than the tight check of the paint
@@ -141,6 +151,37 @@ class CompileReport:
     seconds: float  # quantize_fonts and ufo2ft.compileVariableTTF
     quantize: QuantizeReport
     dropped_points: int = 0
+
+
+def committed_tolerances(path: Path = TOLERANCES) -> dict[str, float]:
+    """The committed table's tolerances by glyph (its "glyphs"), as floats
+    (a tolerance's repr is part of the quantize cache's key), or {} if there
+    is no table. ValueError naming each value not in TOLERANCE_CHOICES."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return {}
+    glyphs = data.get("glyphs", {})
+    bad = [f"{name} at {v}" for name, v in sorted(glyphs.items()) if v not in TOLERANCE_CHOICES]
+    if bad:
+        choices = ", ".join(f"{c:g}" for c in TOLERANCE_CHOICES)
+        raise ValueError(f"{path}: tolerances not one of {choices}: " + ", ".join(bad))
+    return {name: float(v) for name, v in glyphs.items()}
+
+
+def check_tolerances(tolerances: Mapping[str, float], names: Iterable[str]) -> None:
+    """ValueError naming each glyph of `tolerances` that is not in `names`
+    (the masters' glyphs, alternates included): a stale table."""
+    have = set(names)
+    odd = sorted(set(tolerances) - have)
+    if odd:
+        raise ValueError("the cu2qu table names glyphs the masters lack: " + ", ".join(odd))
+
+
+def _tolerances(tolerances: Mapping[str, float] | None) -> Mapping[str, float]:
+    """`tolerances`, or the committed table's (TOLERANCES, as it is when
+    called) for None."""
+    return committed_tolerances(TOLERANCES) if tolerances is None else tolerances
 
 
 def location_text(loc: Location) -> str:
@@ -304,7 +345,9 @@ def compile_designspace(
 ) -> CompileReport:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
     `woff2`: the masters quantized (_quantize: quantize_fonts, at
-    `tolerances` by glyph, else CUBIC_ERROR_UNITS font units, at the UFOs'
+    `tolerances` by glyph (None: the committed table, committed_tolerances;
+    its names that the UFOs lack do not apply), else CUBIC_ERROR_UNITS font
+    units, at the UFOs'
     units per em, else `upm`; refit within REFIT_UNITS; results kept in
     `quantize_cache`, a directory, if given), with fixed timestamps and the
     overlap flags. Returns the seconds that took and quantize_fonts' report
@@ -355,10 +398,11 @@ def _quantize(fonts, doc, upm: int, workers, chars, tolerances, cache) -> Quanti
     """quantize_fonts on the sources' fonts of `doc`, as compile_designspace
     and master_deviations both quantize: in the font's arithmetic
     (master_model), CUBIC_ERROR_UNITS and REFIT_UNITS as they are when
-    called, at the UFOs' units per em (else `upm`), held to `chars`' paint."""
+    called, at `tolerances` (None: the committed table), at the UFOs' units
+    per em (else `upm`), held to `chars`' paint."""
     return quantize_fonts(
         fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm), _paint(chars, fonts),
-        tolerances=tolerances, refit=REFIT_UNITS, cache=cache,
+        tolerances=_tolerances(tolerances), refit=REFIT_UNITS, cache=cache,
     )  # fmt: skip
 
 
@@ -562,7 +606,8 @@ def build_variable(
 ) -> BuildReport:
     """Write the masters' UFOs and ComputerPostmodern.designspace to `out_dir`, then
     the variable TTF and WOFF2 (compile_designspace, rounding held to the
-    tight check of the masters' paint, at `tolerances` by glyph). `plans`
+    tight check of the masters' paint, at `tolerances` by glyph, None: the
+    committed table, check_tolerances against the masters' glyphs). `plans`
     defaults to font_plan(masters). `outline_cache`: a directory where
     master_outlines keeps outlines by Char, plan and engine code;
     `quantize_cache`: one where quantize_fonts keeps each glyph's
@@ -584,6 +629,8 @@ def build_variable(
             stacklevel=2,
         )
     check_glyph_sets(masters)
+    tolerances = _tolerances(tolerances)
+    check_tolerances(tolerances, master_glyphs(masters[0]))
     if plans is None:
         plans = font_plan(masters, workers)
     out_dir = Path(out_dir)

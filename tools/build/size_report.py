@@ -15,7 +15,9 @@ logged MetaPost paint generated directly there (measure.interior_distance).
 1000 is built twice: as tools.build.variable would build it, and with its
 cubic-to-quadratic tolerance halved to match 2000's fraction of the em. The
 tolerance is variable.CUBIC_ERROR_UNITS, which compile_designspace reads when
-it runs, so it is overridden for that build alone.
+it runs, so it is overridden for that build alone. The UPM 1000 builds
+take no cu2qu table (`tolerances={}`): the committed one
+(variable.TOLERANCES) is in UPM 2000's units, and the 2000 build reads it.
 """
 
 from __future__ import annotations
@@ -177,7 +179,12 @@ def upm_comparison(masters: list[Master], workers: int | None = None, note: str 
     with tempfile.TemporaryDirectory(prefix="upm-") as tmp:
         for i, (upm, error) in enumerate(BUILDS):
             with mock.patch.object(variable, "CUBIC_ERROR_UNITS", error):
-                rep = build_variable(masters, Path(tmp) / str(i), upm=upm, plans=plans, workers=workers)
+                # UPM 2000 at the committed cu2qu table (tolerances=None); 1000 at
+                # CUBIC_ERROR_UNITS for every glyph: the table is in 2000's units
+                tolerances = None if upm == UPM else {}
+                rep = build_variable(
+                    masters, Path(tmp) / str(i), upm=upm, plans=plans, workers=workers, tolerances=tolerances
+                )
             results = run_parallel(
                 [(_distances, (rep.ttf, m.loc, upm), {}) for m in masters], workers, quiet=True
             )
