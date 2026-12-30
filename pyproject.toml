@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "uharfbuzz>=0.40"]
 evidence = ["matplotlib>=3.8", "uharfbuzz>=0.40"]
 
 # Only tools/ is code: without this, `pip install -e .` stops at the other

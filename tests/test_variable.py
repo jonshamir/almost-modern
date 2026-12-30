@@ -28,6 +28,7 @@ from tools.build.variable import (
     master_deviations,
     uncovered_axis_ends,
 )
+from tools.check.shaper_rounding import committed_ttf
 
 needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
 
@@ -592,22 +593,6 @@ def test_varlib_deltas_are_read_by_support():
         varlib_by_support([tv, other], supports, 3)
     with pytest.raises(ValueError, match="coordinates"):
         varlib_by_support([tv], supports, 4)
-
-
-def committed_ttf():
-    """The built TTF whose sha256 is the one masters.json records, if one is
-    here (`python -m tools.space.place --build-only` or --from-committed
-    leaves it under build/place/), else None."""
-    import json
-
-    from tools.space.place import BUILD, MASTERS, file_sha256
-
-    want = json.loads(MASTERS.read_text())["font"]["ttf_sha256"]
-    for d in ("committed-font", "current"):
-        for ttf in sorted((BUILD / d).glob("*.ttf")):
-            if file_sha256(ttf) == want:
-                return ttf
-    return None
 
 
 @tex
