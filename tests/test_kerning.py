@@ -8,6 +8,7 @@ from tools.build.kerning import (
     kerning_union,
     knuth_kerning,
     knuth_tfm,
+    lig_kern,
     ligs1,
     master_kerning,
     tfm_kerning,
@@ -45,6 +46,37 @@ def test_with_alternates_on_both_sides():
 def test_kerning_union_fills_zeros():
     assert kerning_union([{("A", "V"): -1}, {("f", "parenright"): 3}]) == [
         {("A", "V"): -1, ("f", "parenright"): 0}, {("A", "V"): 0, ("f", "parenright"): 3}]
+
+
+def test_lig_kern_takes_the_first_instruction_for_a_pair():
+    """TeX's lig/kern program: the first instruction for the next character
+    wins. roman.mf:38 puts k and v before w's label, so k a and v a are -u#
+    (-.0555 em at cmr10), w a -k#/... (-.0278)."""
+    needs_tfm("cmr10")
+    kerns = lig_kern(knuth_tfm("cmr10")).kerns
+    a = ord("a")
+    assert [kerning.kern_units(kerns[ord(c)][a]) for c in "kvw"] == [-111, -111, -56]
+
+
+def test_tfm_kerning_is_first_match():
+    needs_tfm("cmr10")
+    k = tfm_kerning(knuth_tfm("cmr10"), {ord(c): c for c in "kvwa"})
+    assert (k[("k", "a")], k[("v", "a")], k[("w", "a")]) == (-111, -111, -56)
+
+
+@pytest.mark.parametrize("anchor", list(ANCHORS))
+def test_first_match_differs_from_fonttools_dicts_only_at_k_and_v_before_a(anchor):
+    """fontTools' TFM.kerning keeps a pair's last instruction; at every
+    anchor only k a and v a have two (the list in task-9-report.md)."""
+    from fontTools.tfmLib import TFM
+
+    needs_tfm(anchor)
+    t, lk = TFM(str(knuth_tfm(anchor))), lig_kern(knuth_tfm(anchor))
+    pairs = lambda d: {(a, b): v for a, row in d.items() for b, v in row.items()}
+    ft, ours = pairs(t.kerning), pairs(lk.kerns)
+    assert set(ft) == set(ours) and pairs(t.ligatures) == pairs(lk.ligatures)
+    assert {p for p in ft if ft[p] != ours[p]} == {(ord("k"), ord("a")), (ord("v"), ord("a"))}
+    assert lk.right_boundary is None and not lk.left_boundary
 
 
 def test_tfm_kerning_leaves_out_unnamed_codes():

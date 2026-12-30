@@ -746,6 +746,14 @@ def test_alt_a_and_no_ligatures_together(two_master_font):
 
 
 @tex
+def test_k_a_is_texs_first_kern(two_master_font):
+    """TeX takes the first lig/kern instruction for a pair: k a is -u#
+    (-111 at cmr10, the default), not w's -56 after it in roman.mf:38."""
+    k = font_kerning(TTFont(two_master_font.ttf))
+    assert (k[("k", "a")], k[("v", "a")], k[("w", "a")]) == (-111, -111, -56)
+
+
+@tex
 def test_alt_a_keeps_the_kerns_of_a(two_masters, two_master_font):
     pytest.importorskip("uharfbuzz")
     cmb10 = two_masters[1]

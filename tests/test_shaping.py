@@ -34,6 +34,11 @@ def test_tex_setting_forms_ff_and_kerns_it():
     assert s[1][1] == kern_units(tfm.chars[0o13]["width"]) + kern_units(tfm.kerning[0o13][ord(")")])
 
 
+def test_tex_setting_takes_texs_first_kern_for_k_a():
+    s = tex_setting("ka", knuth_tfm("cmr10"), {ord("k"): "k", ord("a"): "a"})
+    assert s[0][:2] == ("k", 945)  # 1056 - 111, not - 56
+
+
 def test_tex_setting_cmr5_forms_nothing_and_does_not_kern_f():
     s = tex_setting("off)", knuth_tfm("cmr5"), {**NAMES, ord("f"): "f"})
     assert [n for n, *_ in s] == ["o", "f", "f", "parenright"]

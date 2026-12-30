@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from fontTools.tfmLib import TFM
+from tools.build.kerning import lig_kern
 
 ROOT = Path(__file__).resolve().parents[2]
 KNUTH = ROOT / "sources" / "knuth"
@@ -61,16 +61,16 @@ def main() -> None:
         _run(["tex", "-interaction=nonstopmode", "sample.tex"], work)
         _run(["dvipng", "-D", "600", "-T", "tight", "-bg", "White",
               "-o", str(OUT / "cmr5-ligs.png"), "sample.dvi"], work)
-        knuth = TFM(str(ROOT / "reference" / "cmr5" / "cmr5.tfm"))
-        ligs = TFM(str(work / "cpmligfive.tfm"))
+        knuth = lig_kern(ROOT / "reference" / "cmr5" / "cmr5.tfm")  # TeX's first-match reading
+        ligs = lig_kern(work / "cpmligfive.tfm")
 
     def pairs(t, attr):
         return {(a, b): v for a, row in getattr(t, attr).items() for b, v in row.items()}
 
     name = lambda c: chr(c) if 32 < c < 127 else f"0x{c:02X}"
     lines = ["# cmr5 with ligs=2 against Knuth's cmr5 (ligs=1)", ""]
-    for attr, unit in (("ligatures", ""), ("kerning", " em")):
-        k, l = pairs(knuth, attr), pairs(ligs, attr)
+    for attr, field, unit in (("ligatures", "ligatures", ""), ("kerning", "kerns", " em")):
+        k, l = pairs(knuth, field), pairs(ligs, field)
         extra = sorted(set(l) - set(k))
         changed = sorted(p for p in set(l) & set(k) if l[p] != k[p])
         lines.append(f"## {attr}: {len(extra)} only with ligs=2, {len(changed)} changed")

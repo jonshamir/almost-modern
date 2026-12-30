@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fontTools.tfmLib import TFM
 
+from tools.build.kerning import LigKern, lig_kern
 from tools.check.make_reference import FONTS_IN_SCOPE, REFERENCE, run_mf
 from tools.check.upm import line_drift, rounding_stats
 
@@ -21,20 +22,21 @@ CANDIDATES = [1000, 1024, 2000, 2048, 3600, 4000]
 SAMPLE_LINE = "The analysis of algorithms is a branch of computer science that"
 
 
-def load_tfms(fonts: list[str]) -> dict[str, TFM]:
+def load_tfms(fonts: list[str]) -> dict[str, tuple[TFM, LigKern]]:
+    """Each font's TFM, and its lig/kern program as TeX reads it."""
     out = {}
     with tempfile.TemporaryDirectory(prefix="cpmupm-") as tmp:
         for font in fonts:
             path = REFERENCE / font / f"{font}.tfm"
             if not path.exists():
                 path = run_mf(font, Path(tmp) / font, ppe=100).tfm
-            out[font] = TFM(str(path))
+            out[font] = (TFM(str(path)), lig_kern(path))
     return out
 
 
-def render(tfms: dict[str, TFM]) -> str:
-    widths = [c["width"] for t in tfms.values() for c in t.chars.values()]
-    kerns = [k for t in tfms.values() for row in t.kerning.values() for k in row.values()]
+def render(tfms: dict[str, tuple[TFM, LigKern]]) -> str:
+    widths = [c["width"] for t, _ in tfms.values() for c in t.chars.values()]
+    kerns = [k for _, lk in tfms.values() for row in lk.kerns.values() for k in row.values()]
     L = [
         "# Phase 0: units per em",
         "",
@@ -46,7 +48,7 @@ def render(tfms: dict[str, TFM]) -> str:
         " Max width error (em) | cmr10 line drift (units) |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    cmr10 = tfms.get("cmr10")
+    cmr10 = tfms["cmr10"][0] if "cmr10" in tfms else None
     for upm in CANDIDATES:
         w, k = rounding_stats(widths, upm), rounding_stats(kerns, upm)
         drift = ""
@@ -68,7 +70,7 @@ def render(tfms: dict[str, TFM]) -> str:
         "| Font | 1000: max | mean | exact | 2000: max | mean | exact |",
         "|---|---|---|---|---|---|---|",
     ]
-    for font, t in tfms.items():
+    for font, (t, _) in tfms.items():
         ws = [c["width"] for c in t.chars.values()]
         a, b = rounding_stats(ws, 1000), rounding_stats(ws, 2000)
         L.append(

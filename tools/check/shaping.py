@@ -40,7 +40,7 @@ from pathlib import Path
 
 from fontTools.tfmLib import TFM
 
-from tools.build.kerning import font_names, kern_units, knuth_tfm
+from tools.build.kerning import LigKern, font_names, kern_units, knuth_tfm, lig_kern
 from tools.build.ufo import SPACE_ADVANCE
 from tools.check.raster import UPM
 from tools.check.shaper_rounding import committed_ttf
@@ -90,35 +90,39 @@ OT1: dict[str, int] = {
 Setting = list[tuple[str, int, float]]  # (glyph name, advance, unrounded), units
 
 
+@dataclass(frozen=True)
+class _Font:
+    widths: dict[int, float]  # em
+    program: LigKern
+
+
 @lru_cache(maxsize=None)
-def _tfm(path: str) -> TFM:
-    t = TFM(path)
-    if t.right_boundary_char is not None or t.left_boundary_char is not None:
+def _tfm(path: str) -> _Font:
+    program = lig_kern(Path(path))
+    if program.right_boundary is not None or program.left_boundary:
         raise ValueError(f"{path}: a boundary character (Knuth's text fonts have none)")
-    return t
+    return _Font({c: info["width"] for c, info in TFM(path).chars.items()}, program)
 
 
-def _tex_word(word: str, tfm: TFM) -> list[tuple[int, float, float | None]]:
+def _tex_word(word: str, tfm: _Font) -> list[tuple[int, float, float | None]]:
     """TeX's lig/kern program on one word: (code, width, kern to the next
-    glyph or None), in em. A =: ligature replaces the pair and is examined
+    glyph or None), in em, by the program's first instruction for each
+    pair (kerning.lig_kern). A =: ligature replaces the pair and is examined
     again with the next character; otherwise the kern between the two."""
     codes = [OT1[c] for c in word]
     out: list[tuple[int, float, float | None]] = []
     i = 0
     while i < len(codes):
         cur, nxt = codes[i], codes[i + 1] if i + 1 < len(codes) else None
-        lig = tfm.ligatures.get(cur, {}).get(nxt)
-        kern = tfm.kerning.get(cur, {}).get(nxt)
-        if lig is not None and kern is not None:
-            # fontTools' dicts lose the program's order, which decides
-            raise ValueError(f"code {cur:#o} has a ligature and a kern with {nxt:#o}")
+        lig = tfm.program.ligatures.get(cur, {}).get(nxt)
+        kern = tfm.program.kerns.get(cur, {}).get(nxt)  # lig_kern: at most one of them
         if lig is not None:
             op, code = lig
             if op != "LIG":
                 raise ValueError(f"code {cur:#o} with {nxt:#o}: {op} (only =: is handled)")
             codes[i : i + 2] = [code]
             continue
-        out.append((cur, tfm.chars[cur]["width"], kern))
+        out.append((cur, tfm.widths[cur], kern))
         i += 1
     return out
 

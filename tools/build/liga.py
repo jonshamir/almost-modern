@@ -12,7 +12,6 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 
-from fontTools.tfmLib import TFM
 from fontTools.ttLib import TTFont
 from fontTools.varLib.featureVars import (
     buildConditionTable,
@@ -22,6 +21,7 @@ from fontTools.varLib.featureVars import (
 )
 from fontTools.varLib.models import normalizeValue
 
+from tools.build.kerning import lig_kern
 from tools.space.axes import AXES, LIGS1_OPSZ, LIGS1_WGHT
 
 F_LIGATURES = ("f_f", "f_i", "f_l", "f_f_i", "f_f_l")
@@ -44,7 +44,7 @@ def tfm_ligatures(tfm: Path, names: dict[int, str]) -> dict[tuple[str, ...], str
     of characters that forms it: (f_f, i) is (f, f, i)."""
     pairs = {
         (names[left], names[right]): names[result]
-        for left, row in TFM(str(tfm)).ligatures.items()
+        for left, row in lig_kern(tfm).ligatures.items()
         if left in names
         for right, (op, result) in row.items()
         if op == "LIG" and right in names and result in names
