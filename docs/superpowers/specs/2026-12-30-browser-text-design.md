@@ -18,8 +18,9 @@ falls back to another font.
 ## Goals
 
 1. **Kerning, variable over the four axes.** Every master takes its kerns
-   from its own direct generation's TFM (the same `ref.tfm` its advance
-   widths come from today, `tools/space/generate.py`), so the kerns follow
+   from its own direct generation's TFM (the MetaPost run's TFM, which its
+   advance widths come from today; `ref.tfm`, METAFONT's, only checks them;
+   corrected 2026-12-30 at pre-flight), so the kerns follow
    Knuth's formulas (`k#`, `kk#`, …) at each master and interpolate in
    between (masters at opsz 5: see goal 3). At every one of the 21 Knuth anchors, each kern pair equals
    Knuth's TFM kern rounded to font units, exactly, as the advances do
