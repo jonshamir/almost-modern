@@ -8,11 +8,14 @@ import pytest
 from fontTools.cu2qu import curve_to_quadratic
 from fontTools.ttLib import TTFont
 
+from tools.build.kerning import pair_subtables
 from tools.check.compare import boundary_distance
 from tools.check.raster import winding
 from tools.geom.outline import Contour, Element, Outline, Piece
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
+from tools.space import measure
 from tools.space.branches import switch_rule
+from tools.space.generate import chars_at
 from tools.space.measure import (
     INTERP_UNITS,
     InstanceOutline,
@@ -21,6 +24,7 @@ from tools.space.measure import (
     instance,
     interior_distance,
     measure_point,
+    text_failures,
 )
 
 needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
@@ -446,3 +450,58 @@ def test_anchor_point_key_covers_the_quotes_reference(monkeypatch):
     assert after[:2] == keys[:2] and after[2] != keys[2]
     assert measure.point_key(loc, "cmr10") != before[0]
     assert measure.point_key(loc) == before[1]  # an interior point reads no reference
+
+
+# --- kerns and ligatures at the anchors -------------------------------------
+
+
+def bump_kern(font: TTFont, pair: tuple[str, str], by: int) -> None:
+    """Add `by` to Value1.XAdvance of the record of `pair` that font_kerning
+    reads (the first lookup's)."""
+    first, second = pair
+    for _, st in pair_subtables(font["GPOS"].table):
+        if st.Format == 1 and first in st.Coverage.glyphs:
+            ps = st.PairSet[st.Coverage.glyphs.index(first)]
+            for rec in ps.PairValueRecord:
+                if rec.SecondGlyph == second:
+                    rec.Value1.XAdvance += by
+                    return
+    raise KeyError(pair)
+
+
+@tex
+@pytest.mark.parametrize("anchor", ["cmr10", "cmb10"])
+def test_anchor_kerns_and_ligatures_are_knuths(two_master_font, anchor):
+    loc = ANCHORS[anchor]
+    assert text_failures(two_master_font, loc, anchor, chars_at(loc)) == []
+
+
+@tex
+def test_no_ligatures_at_cmr5(two_master_font):
+    """cmr5 (ligs=1) has no f-ligatures, and the font turns `liga` off there
+    (add_liga_off's FeatureVariations, which instancing applies). Only the
+    ligatures: a font with no master off opsz 10 has cmr10's kerns at cmr5."""
+    loc = ANCHORS["cmr5"]
+    out = text_failures(two_master_font, loc, "cmr5", chars_at(loc))
+    assert [f for f in out if f.startswith("liga: ")] == []
+
+
+@tex
+def test_a_kern_off_by_one_is_a_failure(two_master_font, tmp_path):
+    f = TTFont(two_master_font)
+    bump_kern(f, ("A", "V"), +1)
+    f.save(tmp_path / "bad.ttf")
+    out = text_failures(tmp_path / "bad.ttf", DEFAULT, "cmr10", chars_at(DEFAULT))
+    assert out == ["A V: kern -221 != -222 (TFM)"]
+
+
+@tex
+def test_missing_ligatures_are_a_failure(two_master_font, monkeypatch):
+    monkeypatch.setattr(measure, "font_ligatures", lambda font: {})
+    assert any(f.startswith("liga: ") for f in text_failures(two_master_font, DEFAULT, "cmr10", chars_at(DEFAULT)))
+
+
+@tex
+def test_measure_point_reports_text_failures(two_master_font, monkeypatch):
+    monkeypatch.setattr(measure, "text_failures", lambda *a: ["X Y: kern 1 != 0 (TFM)"])
+    assert "X Y: kern 1 != 0 (TFM)" in measure_point(two_master_font, DEFAULT, anchor="cmr10").failures
