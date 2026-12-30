@@ -8,7 +8,7 @@ Points: the TTF's default master (glyf), on- and off-curve, `.notdef` left out (
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | baseline | 1,014,900 | 7,631 | — | — | 60,692 | 2,654,988 | 22,434 | 172.6 | 1,307* | 1,071* | 12,841* (130/0) | 0 | 0 | 0 of 21 | 0 of 112 |
 
-\* baseline: timings contended: another worktree's two-master tex tests ran 17:53–end (load ~46–49 on 14 cores); bytes, points and anchors unaffected
+\* baseline: timings contended: the browser-text worktree's two-master tex tests ran during the build (~17:28–17:43) and its test_measure tex run during measure (~17:44–18:03); load up to ~49 on 14 cores; bytes, points and anchors unaffected
 
 - baseline: worst tight distance over the 21 anchors 2.00 units (slash); 73 masters; 130 glyphs with contours of 133.
   - accepted at wght=550 wdth=80 opsz=5 slnt=-12: percent: 81.51 units, accepted to 82 (ACCEPTED_INTERIOR)

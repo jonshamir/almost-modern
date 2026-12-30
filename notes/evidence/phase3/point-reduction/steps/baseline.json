@@ -157,7 +157,7 @@
   },
   "masters": 73,
   "merged_knots": 0,
-  "note": "timings contended: another worktree's two-master tex tests ran 17:53\u2013end (load ~46\u201349 on 14 cores); bytes, points and anchors unaffected",
+  "note": "timings contended: the browser-text worktree's two-master tex tests ran during the build (~17:28\u201317:43) and its test_measure tex run during measure (~17:44\u201318:03); load up to ~49 on 14 cores; bytes, points and anchors unaffected",
   "outlines": {
     "H": {
       "coords": [
