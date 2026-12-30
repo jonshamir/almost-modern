@@ -40,7 +40,7 @@ to generate is recorded there and counts for neither side. It also scans
 every glyph's structure signature against cmr10's (the a and the 7 against
 cmr10's, forced to their Knuth side): by default on the grid inside Knuth's
 range and its subset at cmsl's slant, with --scan-all on the whole grid. It
-exits 1 if anything other than the known fl and ffl changes.
+exits 1 if anything other than KNOWN_FLIPS changes.
 """
 
 from __future__ import annotations
@@ -87,9 +87,19 @@ MAX_BOXES = 3  # per glyph
 TOP_STARTS, RANDOM_STARTS = 100, 400
 WORKERS = 12
 # glyphs known to change structure on the grid for a reason other than a
-# construction branch: the f's knot snap at a cut crossing, found at cmb10
-# in Phase 1 (notes/phase1-carryover.md §4), settled by the structure plan
-KNOWN_FLIPS = {"The ligature fl", "The ligature ffl"}
+# construction branch, each settled by the structure plan (tools/geom/plan.py),
+# so that every master has the same pieces: the f's knot snap at a cut
+# crossing, found at cmb10 in Phase 1 (notes/phase1-carryover.md §4); the Q's
+# and q's crossing strokes that come and go (the union of crossings over the
+# masters); the slanted 5's cut keeping one more element (never-delete, a
+# zero-length piece). Ruled engine-level, not construction flips, 2026-12-26.
+KNOWN_FLIPS = {
+    "The ligature fl": "knot snap at a cut crossing",
+    "The ligature ffl": "knot snap at a cut crossing",
+    "The letter Q": "crossing strokes come and go",
+    "The letter q": "crossing strokes come and go",
+    "The numeral 5": "a slanted cut keeps one more element",
+}
 
 
 class BranchError(RuntimeError):
@@ -624,7 +634,7 @@ def _report(
     elif not changed:
         lines.append("No glyph changes structure.")
     for name, locs in sorted((changed or {}).items()):
-        tag = "known (knot snap at a cut crossing)" if name in KNOWN_FLIPS else "**unexpected**"
+        tag = f"known ({KNOWN_FLIPS[name]})" if name in KNOWN_FLIPS else "**unexpected**"
         at = [f for f, loc in ANCHORS.items() if loc in locs]
         lines.append(
             f"- {name}: {len(locs)} locations ({len(at)} anchors: {', '.join(at) or 'none'}), "

@@ -336,24 +336,24 @@ removes them.
 
 ### Phase 2: designspace (L)
 
-- [ ] Axis-to-parameter mapping for `wght`, `wdth`, `opsz`, `slnt`.
-- [ ] Master placement loop: generate, interpolate, compare with direct
+- [x] Axis-to-parameter mapping for `wght`, `wdth`, `opsz`, `slnt`.
+- [x] Master placement loop: generate, interpolate, compare with direct
       generation at test points, add masters where error exceeds tolerance,
       prune masters that add nothing.
-- [ ] Forced-branch overlays: a renamed overlay copy of each flipping
+- [x] Forced-branch overlays: a renamed overlay copy of each flipping
       program with the branch made a parameter, so both constructions exist
       across the whole designspace. Roman: `a` and `7`. The `7`'s branch is
       in cmbase's `arm`, so its copy forces the branch for `7` alone.
-- [ ] Choose the switch points: `a` on the weight axis; `7` in the bold small
+- [x] Choose the switch points: `a` on the weight axis; `7` in the bold small
       sizes (weight and optical size). Swap with feature variations.
 - [ ] Structure-signature scan of the whole designspace, for flips that the
       Knuth instances do not show.
-- [ ] First variable TTF (four axes), unhinted.
-- [ ] UPM check: build the same font at 2000 and 1000 and report the glyf,
+- [x] First variable TTF (four axes), unhinted.
+- [x] UPM check: build the same font at 2000 and 1000 and report the glyf,
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
       build could use 1000.
-- [ ] Decide extrapolation ranges by eye.
-- [ ] Ruling 26 pass: in the overlay, zero the pixel constants and drop the
+- [x] Decide extrapolation ranges by eye.
+- [x] Ruling 26 pass: in the overlay, zero the pixel constants and drop the
       floors (decided 2026-12-25: every "scale" row of
       `notes/phase1-floor-ceiling.md` §2 goes to zero, "keep" rows stay;
       the site list is `PATCHES` in `tools/check/pixel_variants.py`),
@@ -366,13 +366,13 @@ removes them.
 - [ ] Structure scan of the three flagged sites: `cmbase.mf:502`
       (`change_width` parity), `romanu.mf:612`, `romanl.mf:683`
       (`notes/phase1-floor-ceiling.md` §1).
-- [ ] Choose each piece's direction across masters: `Contour.reversed` can
+- [x] Choose each piece's direction across masters: `Contour.reversed` can
       differ between fonts (cmr10 against cmss10 in S, s and $, against
       cmtt10 in L and T; `notes/phase1-carryover.md` §2).
-- [ ] Crossing strokes: take the union of crossing segments over all
+- [x] Crossing strokes: take the union of crossing segments over all
       masters; the NEAR = 1 unit rule keeps Q's segment set by only 0.77
       units in cmb10 (`notes/phase1-carryover.md` §3).
-- [ ] The cross-master risks of `notes/phase1-carryover.md` §4: knot-snap
+- [x] The cross-master risks of `notes/phase1-carryover.md` §4: knot-snap
       and corner-joint changes along cuts, dish tip jitter, noise-decided
       direction of near-zero-area paths, and the null-pen crossing gate.
 
@@ -380,15 +380,19 @@ removes them.
       zero-length in every master; write segments that are straight in every
       master as lines; choose cubics per segment as the fewest that meet the
       tight tolerance in every master. Re-run the k/m sweep on the result.
+      Done but the sweep (44223 → 15020 points, `notes/evidence/phase2/points.md`):
+      the k/m sweep moves to Phase 3, where point reduction and per-glyph
+      masters change both (`notes/phase3-point-reduction.md`).
 - [ ] Overlaps: keep them in the variable font with the overlap flags set;
       remove them when static instances are cut (`notes/phase2-points.md`).
-- [ ] Hold every shipped glyph to the tolerances, not only the 91 names;
+      Flags done; overlap removal moves to Phase 3 with the static instances.
+- [x] Hold every shipped glyph to the tolerances, not only the 91 names;
       a glyph that fails to build fails the build instead of being left out.
-- [ ] Evidence: `tools/check/pixel_variants.py` and `pixel_figures.py`
+- [x] Evidence: `tools/check/pixel_variants.py` and `pixel_figures.py`
       regenerate `notes/evidence/pixel-constants/`; keep each later study's
       figures the same way.
 
-- [ ] Shared-designspace spike: a serif axis on H, n, a, e
+- [x] Shared-designspace spike: a serif axis on H, n, a, e
       (`notes/phase2-shared-designspace.md`); decide whether the sans
       joins the roman's designspace.
 
@@ -414,6 +418,18 @@ since exact anchors win over the budget.
       the 2.5 KB budget; accepted until then. Every anchor stays exact, and
       the four interior points in `measure.ACCEPTED_INTERIOR` should come
       back under 80 units.
+- [ ] Point reduction (`notes/phase3-point-reduction.md`, measured
+      2026-12-29): refit runs of cubics, cu2qu tolerance per glyph (at most
+      1 unit) in the real build, then drop implied, collinear and coincident
+      points; about −27% points and −19% WOFF2 with every anchor passing.
+      Keep TrueType (CFF2 fails the anchors). Register the shape changes as
+      deviations. Then re-run the k/m sweep (carried over from Phase 2).
+- [ ] Overlap removal for static instances (carried over from Phase 2; the
+      variable font keeps its overlaps and flags).
+- [ ] Look again at two hidden-master items from Phase 2: the 7 at wght 800,
+      wdth 135, opsz 5 lies up to ~200 px from its paint (that glyph is
+      swapped for `seven.alt` there; quantize reports it), and the 6 changes
+      structure at 800/80/5/−6, outside Knuth's range.
 - [ ] `STAT`, named instances for every Knuth font, vertical metrics, naming.
 
 **Done when** FontBakery's universal profile passes and LuaLaTeX side-by-sides
