@@ -1,0 +1,85 @@
+"""HarfBuzz's setting of English text against TeX's (tools/check/shaping.py)."""
+
+import pytest
+from fontTools.tfmLib import TFM
+
+from tools.build.kerning import kern_units, knuth_tfm
+from tools.check import shaping
+from tools.check.shaping import (
+    KNOWN,
+    OT1,
+    TEXT,
+    AnchorSetting,
+    GlyphMismatch,
+    cause_of,
+    compare_anchor,
+    report,
+    tex_setting,
+)
+
+NAMES = {**{ord(c): c for c in "ofc"}, 0o13: "f_f", 0o16: "f_f_i", ord(")"): "parenright"}
+
+
+def test_text_covers_the_ligatures_and_avoids_texs_ascii_ones():
+    joined = " ".join(TEXT)
+    assert all(s in joined for s in ("ff", "fi", "fl", "ffi", "ffl", "f)", "f]", "f\u2019"))
+    assert not any(s in joined for s in ("--", "``", "''", "!`", "?`", "'", '"', "\u2013-"))
+    assert set(joined) <= set(OT1) | {" "}
+
+
+def test_tex_setting_forms_ff_and_kerns_it():
+    tfm = TFM(str(knuth_tfm("cmr10")))
+    s = tex_setting("off)", knuth_tfm("cmr10"), NAMES)
+    assert [n for n, *_ in s] == ["o", "f_f", "parenright"]
+    assert s[1][1] == kern_units(tfm.chars[0o13]["width"]) + kern_units(tfm.kerning[0o13][ord(")")])
+
+
+def test_tex_setting_cmr5_forms_nothing_and_does_not_kern_f():
+    s = tex_setting("off)", knuth_tfm("cmr5"), {**NAMES, ord("f"): "f"})
+    assert [n for n, *_ in s] == ["o", "f", "f", "parenright"]
+    assert s[2][1] == kern_units(TFM(str(knuth_tfm("cmr5"))).chars[ord("f")]["width"])
+
+
+def test_tex_setting_reexamines_a_ligature_with_the_next_character():
+    s = tex_setting("offi of", knuth_tfm("cmr10"), {**NAMES, 0o16: "f_f_i"})
+    assert [n for n, *_ in s] == ["o", "f_f_i", "space", "o", "f"]
+    assert s[2][1:] == (500, 500)
+    w = TFM(str(knuth_tfm("cmr10"))).chars[0o16]["width"]
+    assert s[1][2] == pytest.approx(w * 2000)  # no kern ffi-space: spaces end the word
+
+
+def test_a_listed_normalization_advance_is_known_and_a_tie_is_not():
+    m = GlyphMismatch(1, 1, "word", 0, "w", "w", 1768, 1769, 1769.2)
+    assert cause_of(m, {"w": (-1, "normalization")}) == KNOWN
+    assert cause_of(m, {"w": (-1, "tie")}) == "tie"
+    assert cause_of(m, {"w": (-1, "normalization or tie")}) == "tie"
+    assert cause_of(m, {}) == "other"
+    assert cause_of(m, {"w": (1, "normalization")}) == "other"  # not the advance Task 2 measured
+    named = GlyphMismatch(1, 1, "word", 0, "f_f", "f", 0, 0, 0.0)
+    assert cause_of(named, {"f": (0, "normalization")}) == "other"
+
+
+def test_the_report_states_the_exit_rule_and_labels_each_mismatch():
+    m = GlyphMismatch(1, 2, "Wavy", 0, "W", "W", 1768, 1769, 1769.2)
+    results = {
+        "cmr10": (AnchorSetting("cmr10", 160, [], 0.4, 3.5), []),
+        "cmbx8": (AnchorSetting("cmbx8", 160, [m.describe("cmbx8")], 1.2, 3.0), [(m, KNOWN)]),
+    }
+    text = report("font.ttf", "abc", "0.57.0", results)
+    assert "exits 1" in text and KNOWN in text
+    assert "| cmbx8 | 160 | 1 | 1.200 | 3.000 |" in text
+    assert m.describe("cmbx8") in text
+
+
+def test_without_a_font_the_cli_says_so(monkeypatch, capsys):
+    monkeypatch.setattr(shaping, "committed_ttf", lambda: None)
+    assert shaping.main([]) == 2
+    assert "--ttf" in capsys.readouterr().err
+
+
+@pytest.mark.tex
+@pytest.mark.parametrize("anchor", ["cmr10", "cmb10"])
+def test_two_master_font_sets_text_as_tex(two_master_font, anchor):
+    pytest.importorskip("uharfbuzz")
+    r = compare_anchor(two_master_font, anchor)
+    assert r.mismatches == [] and r.glyphs > 150
