@@ -131,6 +131,15 @@ def _write_driver(work: Path, job: str, text: str) -> None:
     (work / f"{job}.mf").write_text(text, encoding="latin-1")
 
 
+def _overlay_run(
+    loc: Location, forced: dict[str, int] | None, omit: frozenset[str]
+) -> tuple[str, Params, frozenset[str]]:
+    """(cache key, parameters, bulb deviations) of chars_at's run."""
+    floor, bulb = _split(omit)
+    params = params_at(loc, floor)
+    return cache_key(params, "overlay", forced or {}, bulb), params, bulb
+
+
 def chars_at(
     loc: Location,
     forced: dict[str, int] | None = None,
@@ -139,9 +148,7 @@ def chars_at(
     """The characters at `loc` by code, as MetaPost paints them through the
     overlay; `forced` sets the overlay's branch hooks, `omit` leaves out
     deviations."""
-    floor, bulb = _split(omit)
-    params = params_at(loc, floor)
-    key = cache_key(params, "overlay", forced or {}, bulb)
+    key, params, bulb = _overlay_run(loc, forced, omit)
     cached = CACHE / key / "chars.pkl"
     if cached.exists():
         return pickle.loads(cached.read_bytes())
@@ -167,8 +174,18 @@ def chars_at(
         chars = {c.code: c for c in parse_spy("\n".join(lines))}
         if len(chars) != begun:
             raise GenerationError(f"{loc}: {begun} CHAR records, {len(chars)} codes")
+        if not res.tfm.exists():
+            raise GenerationError(f"{loc}: no TFM")
         (work / cached.name).write_bytes(pickle.dumps(chars))
     return chars
+
+
+def tfm_at(loc: Location, forced: dict[str, int] | None = None) -> Path:
+    """The TFM MetaPost wrote in chars_at(loc, forced)'s run (its kerns, and
+    the widths the advances come from); runs chars_at first."""
+    chars_at(loc, forced)
+    key = _overlay_run(loc, forced, frozenset())[0]
+    return CACHE / key / f"cpm_{key}.tfm"
 
 
 def reference_at(

@@ -19,6 +19,7 @@ from tools.space.generate import (
     cache_key,
     chars_at,
     reference_at,
+    tfm_at,
 )
 
 
@@ -255,3 +256,24 @@ def test_forced_a_advance_moves_by_a_quarter_u(font, forced, sign):
     quarter_u = 0.25 * params_at(loc).values["u#"] * UPM
     moved = _a_advance(loc, {"cpm_a_foot": forced}) - _a_advance(loc)
     assert moved == pytest.approx(sign * quarter_u, abs=0.1)
+
+
+@pytest.mark.tex
+def test_tfm_at_is_the_overlay_runs_own():
+    path = tfm_at(DEFAULT)
+    assert path.parent == generate.CACHE / path.stem.removeprefix("cpm_") and path.exists()
+
+
+@pytest.mark.tex
+def test_a_run_without_a_tfm_leaves_no_marker(fresh_cache, monkeypatch):
+    real = generate.run_mp
+
+    def no_tfm(*args, **kwargs):
+        res = real(*args, **kwargs)
+        res.tfm.unlink()
+        return res
+
+    monkeypatch.setattr(generate, "run_mp", no_tfm)
+    with pytest.raises(GenerationError, match="no TFM"):
+        chars_at(DEFAULT)
+    assert not list(fresh_cache.glob("*/chars.pkl"))
