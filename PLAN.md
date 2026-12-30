@@ -4,13 +4,13 @@ A variable-font port of Donald Knuth's Computer Modern, generated from the
 original METAFONT programs.
 
 Status: Phase 0 done; Phase 1 complete, 2026-12-24 (the outline engine at
-cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 is built and in
-its final review: the four-axis variable roman has 73 masters, every anchor
-is exact, and 133 of 133 test points pass, 4 of them accepted by Jon
-(`notes/phase2-data.md`). The Mac build is the source of truth: the hashes
+cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 complete,
+2026-12-30, on branch `phase-2`: the four-axis variable roman has 73 masters,
+every anchor is exact, and 133 of 133 test points pass, 4 of them accepted by
+Jon (`notes/phase2-data.md`). The Mac build is the source of truth: the hashes
 in `sources/designspace/masters.json` are recorded from it, and CI's Linux
-designspace jobs run only by hand (Jon, 2026-12-30: a cold build does not
-finish on a 4-core runner within 6 h). Last updated 2026-12-30.
+designspace jobs run only by hand (a cold build does not finish on a 4-core
+runner within 6 h). Last updated 2026-12-30.
 
 ---
 
@@ -346,8 +346,10 @@ removes them.
       in cmbase's `arm`, so its copy forces the branch for `7` alone.
 - [x] Choose the switch points: `a` on the weight axis; `7` in the bold small
       sizes (weight and optical size). Swap with feature variations.
-- [ ] Structure-signature scan of the whole designspace, for flips that the
-      Knuth instances do not show.
+- [x] Structure-signature scan of the whole designspace, for flips that the
+      Knuth instances do not show. Narrowed (Jon, 2026-12-30) to Knuth's
+      range plus the four accepted interior points
+      (`notes/evidence/phase2/branches.md`); the whole grid moves to Phase 3.
 - [x] First variable TTF (four axes), unhinted.
 - [x] UPM check: build the same font at 2000 and 1000 and report the glyf,
       gvar and WOFF2 sizes. Keep 2000 unless the cost is large; a lean web
@@ -363,9 +365,11 @@ removes them.
       The same pass must clear seven out-of-scope cmr5 gaps of the same
       kind: Θ 8.06, dotless j 9.00, ß 8.00, æ 6.32, œ 6.32, dot accent
       8.00, umlaut 8.00 (`notes/phase1-carryover.md` §1).
-- [ ] Structure scan of the three flagged sites: `cmbase.mf:502`
+- [x] Structure scan of the three flagged sites: `cmbase.mf:502`
       (`change_width` parity), `romanu.mf:612`, `romanl.mf:683`
-      (`notes/phase1-floor-ceiling.md` §1).
+      (`notes/phase1-floor-ceiling.md` §1). The three branches are gone
+      (`change_width` a no-op, both floors dropped) and the scan shows no
+      change in i, l, dotless i, W or w in Knuth's range.
 - [x] Choose each piece's direction across masters: `Contour.reversed` can
       differ between fonts (cmr10 against cmss10 in S, s and $, against
       cmtt10 in L and T; `notes/phase1-carryover.md` §2).
@@ -376,14 +380,14 @@ removes them.
       and corner-joint changes along cuts, dish tip jitter, noise-decided
       direction of near-zero-area paths, and the null-pen crossing gate.
 
-- [ ] Point budget (`notes/phase2-points.md`): drop joins that are
+- [x] Point budget (`notes/phase2-points.md`): drop joins that are
       zero-length in every master; write segments that are straight in every
       master as lines; choose cubics per segment as the fewest that meet the
       tight tolerance in every master. Re-run the k/m sweep on the result.
       Done but the sweep (44223 → 15020 points, `notes/evidence/phase2/points.md`):
       the k/m sweep moves to Phase 3, where point reduction and per-glyph
       masters change both (`notes/phase3-point-reduction.md`).
-- [ ] Overlaps: keep them in the variable font with the overlap flags set;
+- [x] Overlaps: keep them in the variable font with the overlap flags set;
       remove them when static instances are cut (`notes/phase2-points.md`).
       Flags done; overlap removal moves to Phase 3 with the static instances.
 - [x] Hold every shipped glyph to the tolerances, not only the 91 names;
@@ -429,7 +433,8 @@ since exact anchors win over the budget.
 - [ ] Look again at two hidden-master items from Phase 2: the 7 at wght 800,
       wdth 135, opsz 5 lies up to ~200 px from its paint (that glyph is
       swapped for `seven.alt` there; quantize reports it), and the 6 changes
-      structure at 800/80/5/−6, outside Knuth's range.
+      structure at 800/80/5/−6, outside Knuth's range. Run the whole-grid
+      structure scan (`python -m tools.space.branches --scan-all`, ~7 h).
 - [ ] `STAT`, named instances for every Knuth font, vertical metrics, naming.
 
 **Done when** FontBakery's universal profile passes and LuaLaTeX side-by-sides

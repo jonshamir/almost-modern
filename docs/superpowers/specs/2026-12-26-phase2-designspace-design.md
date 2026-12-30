@@ -327,7 +327,11 @@ Figures go to Jon as soon as they exist.
   (Jon, 2026-12-28; it was 20), or is one of the four Jon accepted past it
   (2026-12-29, `measure.ACCEPTED_INTERIOR`).
 - The structure scan over the designspace finds no flips beyond the
-  switched `a` and `7`.
+  switched `a` and `7`. Narrowed 2026-12-30 (Jon): the scan covers Knuth's
+  range (`python -m tools.space.branches`; Q, q, 5, fl and ffl change
+  structure for engine reasons the structure plan settles), and the four
+  accepted interior points were checked directly (none changes structure).
+  The whole-grid scan (`--scan-all`, about 7 h) moves to Phase 3.
 - The WOFF2 is within the budget (about 2.5 KB per glyph), or, if exact
   anchors don't fit, the overage is measured and reported.
 - The UPM report and the serif-axis findings are written up.
