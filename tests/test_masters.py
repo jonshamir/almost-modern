@@ -220,6 +220,17 @@ def test_engine_code_follows_the_imports():
             "tools/geom/plan.py", "tools/geom/engine.py", "tools/mfrun/spy.py"} <= names
 
 
+
+def test_engine_code_leaves_out_the_font_compiler():
+    """Masters carry their kerns and ligatures (tools.build.kerning, liga),
+    but the outline and plan digest does not follow the compiler: editing
+    it does not rebuild every outline."""
+    from tools.space.masters import ENGINE_CODE, ROOT
+
+    names = {p.relative_to(ROOT).as_posix() for p in ENGINE_CODE}
+    assert {"tools/build/kerning.py", "tools/build/liga.py"} <= names
+    assert not {"tools/build/variable.py", "tools/build/quantize.py", "tools/build/ufo.py"} & names
+
 def test_tools_imports_sees_lazy_and_from_imports(tmp_path):
     from tools.space.masters import tools_imports
 

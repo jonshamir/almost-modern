@@ -270,3 +270,15 @@ def test_x_and_cap_height_are_knuths(tmp_path, loc, x_height, cap_height):
     write_ufo("cmr10", [outline("The letter o", square(0, 100))], tmp_path / "t.ufo", loc=loc)
     info = ufoLib2.Font.open(tmp_path / "t.ufo").info
     assert (info.xHeight, info.capHeight) == (round(x_height), round(cap_height))
+
+
+def test_kerning_and_features_written(tmp_path):
+    write_ufo("t", [outline("The letter A", square(0, 10))], tmp_path / "t.ufo",
+              kerning={("A", "A"): -56}, features="feature liga { } liga;")
+    f = ufoLib2.Font.open(tmp_path / "t.ufo")
+    assert dict(f.kerning) == {("A", "A"): -56} and "liga" in f.features.text
+
+
+def test_kerning_scales_with_the_upm(tmp_path):
+    write_ufo("t", [outline("The letter A", square(0, 10))], tmp_path / "t.ufo", upm=1000, kerning={("A", "A"): -55})
+    assert dict(ufoLib2.Font.open(tmp_path / "t.ufo").kerning) == {("A", "A"): -28}

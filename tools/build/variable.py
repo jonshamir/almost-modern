@@ -13,6 +13,13 @@ other branch as `a.alt` and `seven.alt`), `ComputerPostmodern.designspace` and
   `seven` -> `seven.alt`. varLib turns them into GSUB FeatureVariations; with
   `rulesProcessingLast` left off (the default) under the feature `rvrn`.
 - Named instances: the 21 anchors, by INSTANCE_NAMES.
+- Kerns: each master's (Master.kerning), every pair in every UFO
+  (kerning_union, 0 where a master has none); ufo2ft's kern feature writer
+  makes GPOS of them, and exact_kerning makes each master's kerns exact.
+- Ligatures: the masters' f-ligatures (the same in every master,
+  check_ligatures) as `liga` in every UFO's features.fea
+  (tools.build.liga.liga_fea); add_liga_off empties `liga` in the ligs=1
+  region, through GSUB FeatureVariations beside the rules' `rvrn`.
 - Coordinates: tools.build.quantize.quantize_masters converts every master
   to quadratic together (interpolatable), within CUBIC_ERROR_UNITS, and
   rounds it (to integers, or, at a master that takes fractions of others'
@@ -60,7 +67,8 @@ from fontTools.designspaceLib import (
 from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
-from tools.build.kerning import exact_kerning
+from tools.build.kerning import Pair, kerning_union, pair_subtables
+from tools.build.liga import add_liga_off, liga_fea
 from tools.build.quantize import advance_deltas, master_model, quantize_masters, variation_model
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
@@ -153,6 +161,19 @@ def check_glyph_sets(masters: list[Master]) -> None:
     ]
     if missing:
         raise ValueError("masters have different glyphs: " + "; ".join(missing))
+
+
+def check_ligatures(masters: list[Master]) -> dict[tuple[str, ...], str]:
+    """The masters' ligatures, masters[0]'s; ValueError naming the first
+    master whose ligatures differ (the font has one `liga` for all)."""
+    first = masters[0].ligatures
+    for m in masters[1:]:
+        if m.ligatures != first:
+            odd = sorted(m.ligatures.items() ^ first.items())
+            raise ValueError(
+                f"master at {location_text(m.loc)}: other ligatures than the default's: {odd}"
+            )
+    return first
 
 
 def designspace_rules() -> list[RuleDescriptor]:
@@ -273,7 +294,8 @@ def compile_designspace(
     `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
     font units, at the UFOs' units per em, else `upm`), its outlines,
     advances (exact_variations) and kerns (exact_kerning) each master's
-    exactly, with fixed timestamps and the overlap flags. Returns the
+    exactly, `liga` off in the ligs=1 region (add_liga_off), with fixed
+    timestamps and the overlap flags. Returns the
     seconds that took and quantize_masters' report (defects left, by
     master and glyph; a UserWarning names them).
 
@@ -310,6 +332,7 @@ def compile_designspace(
     exact_variations(vf, fonts, model, supports)
     if "GPOS" in vf:
         exact_kerning(vf, [dict(f.kerning) for f in fonts], model, supports)
+    add_liga_off(vf)
     seconds = time.perf_counter() - start
     set_overlap_flags(vf)
     vf.recalcTimestamp = False
@@ -447,6 +470,84 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     varLib._add_VHVAR(vf, [a.axisTag for a in vf["fvar"].axes], varLib.HVAR_FIELDS, lambda: (advances, {}))
 
 
+def exact_kerning(vf, kerning: list[dict[Pair, int]], model, supports) -> None:
+    """GPOS's kern deltas, in place, so that the font at each master kerns
+    each pair exactly that master's kern, as exact_variations makes its
+    advances (`kerning`: each master's UFO kerning, in the sources' order;
+    `model` and `supports`: as exact_variations takes them).
+
+    varLib takes each kern's deltas as advances' are taken, rounded in the
+    variation model's arithmetic: where a master's base (its share of the
+    others' deltas) sits on a half, the font's kern there rounds a unit off.
+    Here every PairPos format-1 record's Value1 gets advance_deltas' deltas:
+    XAdvance the default's, XAdvDevice a VariationIndex device into a new
+    GDEF VarStore (None where every other delta is 0), optimized.
+
+    ValueError for a format-2 (class) subtable, a pair record not in every
+    master's `kerning`, a default kern not the default master's, or a device
+    in GPOS or GDEF other than the kerns' XAdvDevice (it would point into
+    the store this replaces). RuntimeError unless check_pinned() passes."""
+    import copy
+
+    from fontTools.misc.roundTools import noRound
+    from fontTools.ttLib import newTable
+    from fontTools.ttLib.tables import otTables as ot
+    from fontTools.ttLib.tables.otBase import ValueRecord
+    from fontTools.varLib.builder import buildVarDevTable
+    from fontTools.varLib.varStore import OnlineVarStoreBuilder, _visit
+
+
+    check_pinned()
+    gpos = vf["GPOS"].table
+    devices = []  # varLib's: every one must be a kern's XAdvDevice
+    _visit(gpos, devices.append)
+    if "GDEF" in vf:
+        _visit(vf["GDEF"].table, devices.append)
+    builder = OnlineVarStoreBuilder([a.axisTag for a in vf["fvar"].axes])
+    builder.setSupports(supports)
+    replaced, new = set(), []
+    for i, st in pair_subtables(gpos):
+        if st.Format != 1:
+            raise ValueError(f"GPOS lookup {i}: a PairPos format-{st.Format} subtable")
+        for first, ps in zip(st.Coverage.glyphs, st.PairSet):
+            for rec in ps.PairValueRecord:
+                pair = (first, rec.SecondGlyph)
+                try:
+                    deltas = advance_deltas([k[pair] for k in kerning], model)
+                except KeyError:
+                    raise ValueError(f"GPOS lookup {i}: {pair} is not in every master's kerning") from None
+                value = copy.copy(rec.Value1) if rec.Value1 is not None else ValueRecord()
+                if getattr(value, "XAdvance", 0) != deltas[0]:
+                    raise ValueError(f"GPOS lookup {i}: {pair}'s default kern is not the default master's")
+                if getattr(value, "XAdvDevice", None) is not None:
+                    replaced.add(id(value.XAdvDevice))
+                value.XAdvance = deltas[0]
+                value.XAdvDevice = None
+                if any(deltas[1:]):
+                    value.XAdvDevice = buildVarDevTable(builder.storeDeltas(deltas, round=noRound))
+                    new.append(value.XAdvDevice)
+                    st.ValueFormat1 |= 0x0080
+                st.ValueFormat1 |= 0x0004
+                rec.Value1 = value
+    others = [d for d in devices if id(d) not in replaced]
+    if others:
+        raise ValueError(f"{len(others)} GPOS or GDEF device(s) other than the kerns' XAdvDevice")
+    if not new:
+        if "GDEF" in vf:
+            vf["GDEF"].table.VarStore = None
+        return
+    if "GDEF" not in vf:  # as varLib makes one
+        vf["GDEF"] = newTable("GDEF")
+        gdef = vf["GDEF"].table = ot.GDEF()
+        gdef.GlyphClassDef = gdef.AttachList = gdef.LigCaretList = None
+        gdef.MarkAttachClassDef = gdef.MarkGlyphSetsDef = None
+        gdef.Version = 0x00010003
+    gdef = vf["GDEF"].table
+    gdef.Version = max(gdef.Version, 0x00010003)
+    gdef.VarStore = builder.finish()
+    gpos.remap_device_varidxes(gdef.VarStore.optimize())
+
+
 def _upm(fonts, default: int) -> int:
     """The masters' units per em (their UFOs'), else `default`: quantize's
     pixels and distances follow it."""
@@ -522,8 +623,9 @@ def build_variable(
     names each axis end no master reaches.
 
     ValueError if masters[0] is not at DEFAULT, two masters share a location,
-    a master lies outside AXES, or the masters' glyph sets differ (naming the
-    glyph and the location of the master that lacks it)."""
+    a master lies outside AXES, the masters' glyph sets differ (naming the
+    glyph and the location of the master that lacks it), or their ligatures
+    differ (check_ligatures)."""
     _check_masters(masters)
     ends = uncovered_axis_ends(masters)
     if ends:
@@ -533,17 +635,21 @@ def build_variable(
             stacklevel=2,
         )
     check_glyph_sets(masters)
+    ligatures = check_ligatures(masters)
+    features = liga_fea(ligatures) if ligatures else None
+    kernings = kerning_union([m.kerning for m in masters])
     if plans is None:
         plans = font_plan(masters, workers)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     sources = []
-    for m in masters:
+    for m, kerning in zip(masters, kernings):
         outlines, alternates = master_outlines(m, plans, workers, cache=outline_cache)
         path = out_dir / _ufo_name(m.loc)
         write_ufo(
-            _master_style(m.loc), outlines, path, upm=upm, alternates=alternates, loc=m.loc
+            _master_style(m.loc), outlines, path, upm=upm, alternates=alternates, loc=m.loc,
+            kerning=kerning, features=features,
         )
         sources.append((m, path))
     doc = designspace(sources)

@@ -22,6 +22,9 @@ baseline and 3.5 pt below (a 12 pt line, no line gap), the same at every
 location, for hhea, OS/2's typo values (USE_TYPO_METRICS set) and its win
 values. xHeight and capHeight are Knuth's x_height# and cap_height# at the
 UFO's location.
+
+Kerning (glyph-name pairs, in font units at UPM) is scaled the same way and
+rounded; feature file text goes in as it is.
 """
 
 from __future__ import annotations
@@ -104,12 +107,16 @@ def write_ufo(
     upm: int = UPM,
     alternates: dict[str, Outline] | None = None,
     loc: Location | None = None,
+    kerning: dict[tuple[str, str], int] | None = None,
+    features: str | None = None,
 ) -> None:
     """Write the outlines, all of them, as the UFO at `path` (replacing it).
 
     `alternates` maps a glyph name ("a", "seven") to the outline of its other
     branch, written as `<name>.alt` with no code point. `loc`: the font's
     location, for xHeight and capHeight (without it they are left unset).
+    `kerning`: pairs of glyph names to kerns in units at UPM (scaled by
+    upm / UPM and rounded). `features`: the UFO's feature file text.
 
     ValueError if two outlines share a glyph name.
     """
@@ -133,4 +140,8 @@ def write_ufo(
         _write_glyph(ufo, name, code_point, o, upm / UPM)
     for name, o in (alternates or {}).items():
         _write_glyph(ufo, alternate_name(name), None, o, upm / UPM)
+    for pair, value in (kerning or {}).items():
+        ufo.kerning[pair] = round(value * upm / UPM)
+    if features is not None:
+        ufo.features.text = features
     ufo.save(path, overwrite=True)
