@@ -25,6 +25,9 @@ def test_text_covers_the_ligatures_and_avoids_texs_ascii_ones():
     assert all(s in joined for s in ("ff", "fi", "fl", "ffi", "ffl", "f)", "f]", "f\u2019"))
     assert not any(s in joined for s in ("--", "``", "''", "!`", "?`", "'", '"', "\u2013-"))
     assert set(joined) <= set(OT1) | {" "}
+    codes = [OT1.get(c) for c in joined]
+    pairs = set(zip(codes, codes[1:]))
+    assert not pairs & {(39, 39), (ord("!"), 96), (ord("?"), 96), (96, 96), (ord("-"), ord("-")), (123, ord("-"))}
 
 
 def test_tex_setting_forms_ff_and_kerns_it():
@@ -60,6 +63,8 @@ def test_a_listed_normalization_advance_is_known_and_a_tie_is_not():
     assert cause_of(m, {"w": (-1, "normalization or tie")}) == "tie"
     assert cause_of(m, {}) == "other"
     assert cause_of(m, {"w": (1, "normalization")}) == "other"  # not the advance Task 2 measured
+    two = GlyphMismatch(1, 1, "word", 0, "w", "w", 1767, 1769, 1769.2)
+    assert cause_of(two, {"w": (-2, "normalization")}) == "other"  # (a) covers one unit only
     named = GlyphMismatch(1, 1, "word", 0, "f_f", "f", 0, 0, 0.0)
     assert cause_of(named, {"f": (0, "normalization")}) == "other"
 

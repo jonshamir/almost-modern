@@ -265,14 +265,14 @@ def cause_of(m: GlyphMismatch, listed: dict[str, tuple[int, str]]) -> str:
     """The cause of `m`, from shaper_rounding's mismatches at its anchor
     (`listed`: glyph -> (HarfBuzz's advance - round(TFM width), cause)):
     known when the glyph is listed with the cause normalization and `m` is
-    off by exactly that advance (the kern TeX's); tie when it is listed
+    off by exactly that advance, one unit (the kern TeX's); tie when it is listed
     with a tie among the causes; else other (a kern, a name, anything
     shaper_rounding does not explain)."""
     if m.index < 0 or m.ours != m.tex or m.ours not in listed:
         return "other"
     off, cause = listed[m.ours]
-    if m.advance - m.tex_advance != off:
-        return "other"
+    if m.advance - m.tex_advance != off or abs(off) != 1:
+        return "other"  # (a) covers a one-unit advance, as Task 2 measured it
     if cause == "normalization":
         return KNOWN
     return "tie" if "tie" in cause else "other"
