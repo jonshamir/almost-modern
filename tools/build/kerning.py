@@ -7,12 +7,14 @@ kerns after f or ff, as Knuth's cmr5 has none (romlig.mf:10-13).
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 from fontTools.tfmLib import TFM
 
 from tools.build.glyphs import alternate_name, glyph_identity
-from tools.check.make_reference import REFERENCE
+from tools.check.compare import reference_tfm
 from tools.check.raster import UPM
 from tools.mfrun.spy import Char
 from tools.space.axes import Location, ligs_at
@@ -76,7 +78,9 @@ def master_kerning(loc: Location, chars: dict[int, Char], tfm: Path) -> dict[Pai
 
 
 def knuth_tfm(font: str) -> Path:
-    return REFERENCE / font / f"{font}.tfm"
+    """Knuth's TFM of `font` (compare.reference_tfm): the stored reference's,
+    else a METAFONT run's in a directory of this process's (reused)."""
+    return reference_tfm(font, Path(tempfile.gettempdir()) / f"cpm-knuth-tfm-{os.getpid()}")
 
 
 def knuth_kerning(font: str, names: dict[int, str]) -> dict[Pair, int]:

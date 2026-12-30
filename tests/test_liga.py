@@ -13,6 +13,7 @@ from tools.build.liga import (
     split_for_box,
     tfm_ligatures,
 )
+from tools.check.make_reference import MetafontError
 from tools.space.axes import ANCHORS
 from tools.space.generate import chars_at
 
@@ -23,8 +24,11 @@ FIVE = {("f", "f"): "f_f", ("f", "i"): "f_i", ("f", "l"): "f_l",
 
 
 def needs_tfm(font: str) -> None:
-    if not knuth_tfm(font).exists():
-        pytest.skip(f"no {knuth_tfm(font)}")
+    """Skip without reference/<font> and METAFONT (knuth_tfm needs one)."""
+    try:
+        knuth_tfm(font)
+    except MetafontError:
+        pytest.skip(f"no reference TFM of {font}, no METAFONT")
 
 
 @pytest.mark.parametrize("font", ["cmr10", "cmbx5"])

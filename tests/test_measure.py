@@ -505,3 +505,22 @@ def test_missing_ligatures_are_a_failure(two_master_font, monkeypatch):
 def test_measure_point_reports_text_failures(two_master_font, monkeypatch):
     monkeypatch.setattr(measure, "text_failures", lambda *a: ["X Y: kern 1 != 0 (TFM)"])
     assert "X Y: kern 1 != 0 (TFM)" in measure_point(two_master_font, DEFAULT, anchor="cmr10").failures
+
+
+@tex
+def test_text_failures_come_after_the_glyphs(two_master_font, monkeypatch):
+    """Views that show the first few failures show the outlines' first."""
+    monkeypatch.setattr(measure, "text_failures", lambda *a: ["X Y: kern 1 != 0 (TFM)"])
+    r = measure_point(two_master_font, ANCHORS["cmsl10"], anchor="cmsl10")
+    # cmsl10 has outline failures here: the font has no slant master
+    assert "ring: advance 1500 != 1617 (TFM 1617.290)" in r.failures
+    assert r.failures[-1] == "X Y: kern 1 != 0 (TFM)" and r.failures.count("X Y: kern 1 != 0 (TFM)") == 1
+
+
+@tex
+def test_an_interior_point_has_no_text_failures(two_master_font, monkeypatch):
+    def called(*a):
+        raise AssertionError("text_failures at an interior point")
+
+    monkeypatch.setattr(measure, "text_failures", called)
+    measure_point(two_master_font, Location(550, 100, 10, 0))

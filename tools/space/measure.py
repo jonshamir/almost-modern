@@ -641,8 +641,6 @@ def measure_point(
                 store.new_refs[name] = new_ref
     if store is not None:
         store.save()
-    if anchor is not None:
-        failures += text_failures(ttf, loc, anchor, chars)
     worst, worst_glyph, distances, accepted = 0.0, "", {}, []
     for name in names:
         d, f = found[name]
@@ -654,6 +652,8 @@ def measure_point(
         distances[name] = d
         if d > worst or not worst_glyph:
             worst, worst_glyph = d, name
+    if anchor is not None:  # after the glyphs' (views show the first few)
+        failures += text_failures(ttf, loc, anchor, chars)
     return PointResult(loc, anchor, worst, worst_glyph, failures, distances, accepted)
 
 
