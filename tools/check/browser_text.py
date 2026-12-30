@@ -6,8 +6,9 @@ setting of the same text (Goal 5, visual).
 writes specimen.html, the TeX PNGs tex-<font>.png and specimen.png (headless
 Chrome's picture of the page) into DIR (default
 notes/evidence/phase3/browser-text). The font is the committed font's WOFF2
-unless --woff2 names another. Exits 2 without a font, 1 without Chrome or if
-TeX fails.
+unless --woff2 names another. Exits 2 without a font, 1 without Chrome, if
+TeX fails, or if the page's web font does not load in Chrome (a screenshot in
+a fallback face is no evidence).
 
 Each block is one of SPECIMEN_FONTS: `TEXT` in the variable font at that
 Knuth font's location, with TeX's setting of it in Knuth's font beside it
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import html
+from html import unescape
 import os
 import re
 import shutil
@@ -155,9 +157,14 @@ def _chrome() -> str | None:
     return shutil.which("google-chrome") or shutil.which("chromium")
 
 
+class FontNotLoaded(RuntimeError):
+    """A web font of the page did not load in Chrome."""
+
+
 def screenshot(html: Path, png: Path, width: int = 1600) -> bool:
     """Headless Chrome's picture of the whole page `html`, `width` px wide,
-    into `png`. False, saying so, without Chrome."""
+    into `png`. False, saying so, without Chrome. Raises FontNotLoaded, with
+    no picture, if any of the page's @font-face fonts did not load."""
     chrome = _chrome()
     if chrome is None:
         print("no Chrome or Chromium: no screenshot", file=sys.stderr)
@@ -178,21 +185,29 @@ def screenshot(html: Path, png: Path, width: int = 1600) -> bool:
         return subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=120).stdout
 
     # --screenshot takes the window, so first ask the page how tall it is: a
-    # copy of it beside it (same relative URLs) that writes its height down
+    # copy of it beside it (same relative URLs) that writes its height down,
+    # and each web font's status ("loaded", or "error" for a bad file)
     probe = html.with_name(f".probe-{html.name}")
     probe.write_text(
         html.read_text(encoding="utf-8")
-        + "<script>onload = () => document.fonts.ready.then(() => "
-        "document.body.dataset.height = document.documentElement.getBoundingClientRect().height)</script>\n",
+        + "<script>onload = () => document.fonts.ready.then(() => {"
+        "document.body.dataset.fonts = [...document.fonts].map(f => f.family + ' ' + f.status).join(';');"
+        "document.body.dataset.height = document.documentElement.getBoundingClientRect().height})</script>\n",
         encoding="utf-8",
     )
     try:
-        found = re.search(r'data-height="([\d.]+)"', run(probe, 1000, "--dump-dom"))
+        dom = run(probe, 1000, "--dump-dom")
     finally:
         probe.unlink()
-    if found is None:
-        raise RuntimeError(f"Chrome did not give the height of {html}")
     png.unlink(missing_ok=True)
+    fonts = re.search(r'data-fonts="([^"]*)"', dom)
+    found = re.search(r'data-height="([\d.]+)"', dom)
+    if fonts is None or found is None:
+        raise RuntimeError(f"Chrome did not give the height and fonts of {html}")
+    faces = [f for f in unescape(fonts.group(1)).split(";") if f]
+    bad = [f for f in faces if not f.endswith(" loaded")]
+    if bad or not faces:
+        raise FontNotLoaded(f"the web font did not load in Chrome ({', '.join(bad) or 'no @font-face'}): {html}")
     run(html, int(float(found.group(1))) + 1, f"--screenshot={png}")
     if not png.exists():
         raise RuntimeError(f"Chrome wrote no {png}")
@@ -222,7 +237,11 @@ def main(argv: list[str] | None = None) -> int:
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    if not screenshot(page, out / "specimen.png"):
+    try:
+        if not screenshot(page, out / "specimen.png"):
+            return 1
+    except FontNotLoaded as e:
+        print(e, file=sys.stderr)
         return 1
     print(f"wrote {page} and {out / 'specimen.png'}")
     return 0
