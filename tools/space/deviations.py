@@ -22,7 +22,7 @@ compared with Knuth's the same way. Outlines are built by the engine and
 rasterised on a window around what changed (`compare`).
 
 Not deviations: the a and 7 switch rules (sources/designspace/rules.json) and
-the overlay's `alm_*` branch hooks only select one of Knuth's own branches.
+the overlay's `cpm_*` branch hooks only select one of Knuth's own branches.
 """
 
 from __future__ import annotations
@@ -201,7 +201,7 @@ REGISTER: list[Deviation] = [
         BULB_NICK,
         "Bulb nick: the lens between the ball and the link is filled",
         "One more `filldraw` in `bulb`: the rest of the near-circle from the cut "
-        "plus its centre (`subpath(alm_t_,1) of path_.r--z$$$--cycle`), "
+        "plus its centre (`subpath(cpm_t_,1) of path_.r--z$$$--cycle`), "
         "overlapping the ball and the link rather than abutting them.",
         "Knuth closes the ball with a straight chord from the cut to z$$r; "
         "between that chord and the curved link a thin lens stays unpainted, a "
@@ -259,8 +259,8 @@ def additions_section() -> list[str]:
 
 NOT_DEVIATIONS = (
     "The a and 7 switch rules (`sources/designspace/rules.json`, "
-    "tools/space/branches.py) and the overlay's `alm_*` branch hooks "
-    "(`alm_a_foot`, `alm_arm_flip`) are **not** deviations: they select one of "
+    "tools/space/branches.py) and the overlay's `cpm_*` branch hooks "
+    "(`cpm_a_foot`, `cpm_arm_flip`) are **not** deviations: they select one of "
     "Knuth's own constructions, each drawn by his code. Where the rule's side "
     "differs from Knuth's test between anchors, that is recorded in "
     "notes/evidence/phase2/branches.md."

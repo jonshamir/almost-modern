@@ -249,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fonts", nargs="*", default=FONTS_IN_SCOPE)
     args = ap.parse_args(argv)
     results = []
-    with tempfile.TemporaryDirectory(prefix="almspike-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="cpmspike-") as tmp:
         for font in args.fonts:
             results.append(analyse_font(font, Path(tmp) / font))
             r = results[-1]

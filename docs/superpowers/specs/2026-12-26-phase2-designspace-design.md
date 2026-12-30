@@ -226,7 +226,7 @@ The bulb changes reach every caller of `bulb`, not only the y. All of
 them, and the Phase 1 decision that pixel constants go to zero, are
 listed in one register, `tools/space/deviations.py`, which measures each
 one against Knuth's design and writes `notes/deviations.md` for Jon's
-review. The a/7 switch rules and the `alm_*` hooks are not departures:
+review. The a/7 switch rules and the `cpm_*` hooks are not departures:
 they select Knuth's own branches.
 
 **What "anchors exact" means** (amended 2026-12-26). At an anchor, our

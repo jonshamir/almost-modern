@@ -1,5 +1,5 @@
-% almromlig.mf: GENERATED from Knuth's romlig.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are romlig.mf's.
+% cpmromlig.mf: GENERATED from Knuth's romlig.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are romlig.mf's.
 
 % This file describes five roman ligatures that begin with `f'
 % and puts them in code positions \0013--\0017.

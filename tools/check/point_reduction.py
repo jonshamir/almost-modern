@@ -2,7 +2,7 @@
 
     python -m tools.check.point_reduction --src DIR [--stage STAGE ...] [--workers 6]
 
-DIR holds a placement's masters (AlmostModern.designspace, its cubic UFOs,
+DIR holds a placement's masters (ComputerPostmodern.designspace, its cubic UFOs,
 before cu2qu) and the TTF and WOFF2 built from them
 (tools.build.variable). Nothing here changes a product module: every
 variant is built beside the baseline, under build/point-reduction/, from the
@@ -120,7 +120,7 @@ class Source:
         from tools.space.axes import Location
 
         self.dir = Path(self.dir)
-        self.designspace = self.dir / "AlmostModern.designspace"
+        self.designspace = self.dir / "ComputerPostmodern.designspace"
         self.doc = DesignSpaceDocument.fromfile(self.designspace)
         self.model = master_model(self.doc)
         self.supports = variation_model(self.doc).supports
@@ -128,7 +128,7 @@ class Source:
             _snap(Location(**{AXIS_TAGS[k]: v for k, v in s.location.items()})) for s in self.doc.sources
         ]
         self.ufos = [Path(s.path) for s in self.doc.sources]
-        self.ttf = self.dir / "AlmostModern[wght,wdth,opsz,slnt].ttf"
+        self.ttf = self.dir / "ComputerPostmodern[wght,wdth,opsz,slnt].ttf"
 
     def glyph_fonts(self, name: str):
         """One ufoLib2 font per master holding only `name` (cubic, floats)."""

@@ -55,7 +55,7 @@ KNUTH_ONLY = frozenset(BULB_DEVIATIONS)  # Knuth's own bulb
 def test_driver_text_knuth():
     assert driver_text(P, "knuth", omit=KNUTH_ONLY).splitlines() == [
         "if unknown cmbase: input cmbase fi",
-        'font_identifier:="ALM"; font_size 12pt#;',
+        'font_identifier:="CPM"; font_size 12pt#;',
         "u#:=21.6/36pt#;",
         "slant:=0;",
         "ligs:=2;",
@@ -92,9 +92,9 @@ def test_driver_text_overlay_takes_no_omit():
 
 
 def test_driver_text_overlay_forced():
-    lines = driver_text(P, "overlay", {"alm_arm_flip": 1}).splitlines()
-    assert lines[0] == "if unknown almbase: input almbase fi"
-    assert lines[-2:] == ["alm_arm_flip:=1;", "generate almroman"]
+    lines = driver_text(P, "overlay", {"cpm_arm_flip": 1}).splitlines()
+    assert lines[0] == "if unknown cpmbase: input cpmbase fi"
+    assert lines[-2:] == ["cpm_arm_flip:=1;", "generate cpmroman"]
 
 
 @pytest.mark.tex
@@ -115,7 +115,7 @@ def tfm_widths(path):
 def test_knuth_driver_reproduces_font(tmp_path, font):
     # Raw GF bytes differ (the specials name the job), so compare the
     # characters and the TFM widths.
-    job = "almk"
+    job = "cpmk"
     text = driver_text(read_params(font), "knuth", omit=KNUTH_ONLY)
     (tmp_path / f"{job}.mf").write_text(text)
     ours = run_mf(job, tmp_path / "a", ppe=2000, search=[tmp_path])
@@ -135,4 +135,4 @@ def test_knuth_driver_reproduces_font(tmp_path, font):
 def test_driver_text_interpolated_design_size():
     size = 41 / 3
     line = driver_text(Params({"u#": 0.05}, size), "overlay").splitlines()[1]
-    assert line == 'font_identifier:="ALM"; font_size 13.66666667pt#;'
+    assert line == 'font_identifier:="CPM"; font_size 13.66666667pt#;'

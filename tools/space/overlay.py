@@ -3,14 +3,14 @@
 Every `PATCHES` row (tools/check/pixel_variants.py) is applied at factor 0
 (Ruling 26: "scale" constants are gone, "drop" floors and ceilings are gone,
 `change_width` is a no-op) to renamed copies of cmbase, roman and the roman
-parts the rows touch: cmbase.mf becomes almbase.mf, roman.mf almroman.mf and
+parts the rows touch: cmbase.mf becomes cpmbase.mf, roman.mf cpmroman.mf and
 so on. Two hooks force the construction branches that flip inside the design
 space; each is read only when known, so an unforced run takes Knuth's branch:
 
-    alm_a_foot    1 = the a's foot, 0 = its hook (the test at romanl.mf:38,
+    cpm_a_foot    1 = the a's foot, 0 = its hook (the test at romanl.mf:38,
                   and the same test in adjust_fit at :16, where the foot
                   takes .25u off the right side bearing)
-    alm_arm_flip  1/0 for the test at cmbase.mf:110 in `arm`, for the 7's
+    cpm_arm_flip  1/0 for the test at cmbase.mf:110 in `arm`, for the 7's
                   second `arm` call only (romand.mf:230, the beak's upward
                   extension; the first, :227, keeps Knuth's test)
 
@@ -31,7 +31,7 @@ Knuth's own cmbase loads (tools.space.params.driver_text).
 
 Each line stays at Knuth's line number (hooks go on the line they hook, the
 header replaces Knuth's two-line notice), so a site named as `romanl.mf:38`
-is line 38 of almromanl.mf. The files are generated; rewrite them with
+is line 38 of cpmromanl.mf. The files are generated; rewrite them with
 
     python -m tools.space.overlay
 
@@ -53,14 +53,14 @@ COMMAND = "python -m tools.space.overlay"
 # and romand (the 7's hook).
 _PARTS = sorted({name for name, *_ in PATCHES} - {"cmbase.mf"} | {"romand.mf"})
 OVERLAY_FILES: dict[str, str] = {
-    "cmbase.mf": "almbase.mf",
-    "roman.mf": "almroman.mf",
-    **{name: f"alm{name}" for name in _PARTS},
+    "cmbase.mf": "cpmbase.mf",
+    "roman.mf": "cpmroman.mf",
+    **{name: f"cpm{name}" for name in _PARTS},
 }
 
 # (Knuth file, line, old, new): the branch hooks.
 _A_TEST = "if hair#+.5stem#>1.5u#:"  # the drawing (:38) and the advance (:16)
-_A_HOOK = ("if if known alm_a_foot: alm_a_foot>0 else: "
+_A_HOOK = ("if if known cpm_a_foot: cpm_a_foot>0 else: "
            + _A_TEST.removeprefix("if ").removesuffix(":") + " fi:")  # fmt: skip
 _ARM_TEST = "if (y$$>y$) <> (ypart precontrol 1 of p_ > ypart postcontrol 1 of p_):"
 # Only the beak's upward extension: Knuth's tests for the 7's two arms are
@@ -70,21 +70,21 @@ _SEVEN_ARM = "arm(2',3,b,beak_darkness,x3r-x.a0);"
 HOOKS: list[tuple[str, int, str, str]] = [
     ("romanl.mf", 16, _A_TEST, _A_HOOK),
     ("romanl.mf", 38, _A_TEST, _A_HOOK),
-    ("cmbase.mf", 6, "cmbase:=1;", "almbase:=1; alm_seven_:=0;"),
+    ("cmbase.mf", 6, "cmbase:=1;", "cpmbase:=1; cpm_seven_:=0;"),
     ("cmbase.mf", 110, _ARM_TEST,
-     "if if (known alm_arm_flip) and (alm_seven_=1): alm_arm_flip>0 else: "
+     "if if (known cpm_arm_flip) and (cpm_seven_=1): cpm_arm_flip>0 else: "
      + _ARM_TEST.removeprefix("if ").removesuffix(":") + " fi:"),
-    ("romand.mf", 230, _SEVEN_ARM, "alm_seven_:=1; " + _SEVEN_ARM + " alm_seven_:=0;"),
+    ("romand.mf", 230, _SEVEN_ARM, "cpm_seven_:=1; " + _SEVEN_ARM + " cpm_seven_:=0;"),
 ]  # fmt: skip
 
-# almspy.mp loads cmbase and then hooks its cmchar and font_setup; almbase,
+# cpmspy.mp loads cmbase and then hooks its cmchar and font_setup; cpmbase,
 # loaded after it by an overlay driver, redefines both, so hook them again.
 # (cmbase.mf:491 then appends to extra_endchar twice: r:=r+shrink_fit is
-# r:=r+0 under almspy, so the second copy changes nothing.)
+# r:=r+0 under cpmspy, so the second copy changes nothing.)
 _BASE_TAIL = [
-    "% Almost Modern: almspy.mp hooks cmchar and font_setup after loading",
+    "% Computer Postmodern: cpmspy.mp hooks cmchar and font_setup after loading",
     "% cmbase; this file has just redefined both, so hook them again.",
-    "if known alm_spy_: alm_hook_base_; fi",
+    "if known cpm_spy_: cpm_hook_base_; fi",
     "",
 ]
 
@@ -100,13 +100,13 @@ _KNUTH_BALL = [
     "  --z$$r{0,y$$r-y$r}..cycle; % bulb",
     " enddef;",
 ]
-_CUT_TIME = " alm_t_:=xpart(path_.r intersectiontimes path_.l);"
+_CUT_TIME = " cpm_t_:=xpart(path_.r intersectiontimes path_.l);"
 # if the extension misses as well, stop with an error rather than draw
 # Knuth's degenerate ball (no piece depends on the test)
-_NO_CUT = ' if alm_t_<0: errmessage "bulb: no cut"; fi'
-_CUT_FALLBACK = (" if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes"
+_NO_CUT = ' if cpm_t_<0: errmessage "bulb: no cut"; fi'
+_CUT_FALLBACK = (" if cpm_t_<0: cpm_t_:=xpart(path_.r intersectiontimes"
                  " ((z$l-(x$$r-x$r,0))--z$l));" + _NO_CUT + " fi")  # fmt: skip
-_NICK = " filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle;"
+_NICK = " filldraw subpath(cpm_t_,1) of path_.r--z$$$--cycle;"
 
 
 def _check_omit(omit: frozenset[str]) -> None:
@@ -135,10 +135,10 @@ def bulb_lines(omit: frozenset[str] = frozenset()) -> list[str]:
     if not (cut or nick):
         return knuth
     ball = _CUT_TIME + (_CUT_FALLBACK if cut else "")
-    ball += " filldraw subpath(0,alm_t_) of path_.r"
-    ball += f" % Almost Modern: {BULB_CUT}" if cut else ""
+    ball += " filldraw subpath(0,cpm_t_) of path_.r"
+    ball += f" % Computer Postmodern: {BULB_CUT}" if cut else ""
     end = (_NICK if nick else "") + " enddef;"
-    end += f" % Almost Modern: {BULB_NICK}" if nick else ""
+    end += f" % Computer Postmodern: {BULB_NICK}" if nick else ""
     return knuth[:5] + [ball, knuth[6], end]
 
 
@@ -154,7 +154,7 @@ def knuth_prelude(omit: frozenset[str] = frozenset()) -> str:
 
 def _header(knuth: str, ours: str, omit: frozenset[str]) -> list[str]:
     """Two lines, in place of Knuth's notice (which names his file)."""
-    changes = "pixel constants at zero, alm_* branch hooks"
+    changes = "pixel constants at zero, cpm_* branch hooks"
     if knuth == "cmbase.mf":  # the deviations all live in `bulb`
         kept = [d for d in BULB_DEVIATIONS if d not in omit]
         changes += (
@@ -163,7 +163,7 @@ def _header(knuth: str, ours: str, omit: frozenset[str]) -> list[str]:
         )  # fmt: skip
     return [
         f"% {ours}: GENERATED from Knuth's {knuth} by `{COMMAND}`; do not edit.",
-        f"% Almost Modern overlay: {changes}; line numbers are {knuth}'s.",
+        f"% Computer Postmodern overlay: {changes}; line numbers are {knuth}'s.",
     ]
 
 
@@ -171,7 +171,7 @@ def _rename(text: str) -> str:
     for knuth, ours in OVERLAY_FILES.items():
         text = re.sub(rf"\binput {knuth.removesuffix('.mf')}\b",
                       f"input {ours.removesuffix('.mf')}", text)  # fmt: skip
-    return re.sub(r"\bcmbase\b", "almbase", text)
+    return re.sub(r"\bcmbase\b", "cpmbase", text)
 
 
 def render_overlay(omit: frozenset[str] = frozenset()) -> dict[str, str]:
@@ -198,7 +198,7 @@ def render_overlay(omit: frozenset[str] = frozenset()) -> dict[str, str]:
         if not body[0].startswith("% THIS IS THE OFFICIAL COMPUTER MODERN SOURCE FILE"):
             raise ValueError(f"{knuth}: no notice on line 1")
         body = _header(knuth, ours, omit) + [_rename(t) for t in body[2:]]
-        if ours == "almbase.mf":
+        if ours == "cpmbase.mf":
             body = body[:-1] + _BASE_TAIL if body[-1] == "" else body + _BASE_TAIL
         out[ours] = "\n".join(body)
     return out

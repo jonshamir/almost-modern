@@ -1,9 +1,9 @@
-% almbase.mf: GENERATED from Knuth's cmbase.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks, deviations bulb-cut, bulb-nick in bulb (notes/deviations.md); line numbers are cmbase.mf's.
+% cpmbase.mf: GENERATED from Knuth's cmbase.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks, deviations bulb-cut, bulb-nick in bulb (notes/deviations.md); line numbers are cmbase.mf's.
 
 % The base file for Computer Modern (a supplement to {\tt plain.mf})
 
-almbase:=1; alm_seven_:=0; % when |almbase| is known, this file has been input
+cpmbase:=1; cpm_seven_:=0; % when |cpmbase| is known, this file has been input
 
 let cmchar=\; % `|cmchar|' should precede each character
 let generate=input; % `|generate|' should follow the parameters
@@ -107,7 +107,7 @@ vardef arm(suffix $,$$,@)(expr darkness,jut) =  % arm from |z$| to |z$$|
   z@2=.5[z$l,z@1];
   path p_; p_= z$$l{z@1-z$$l}...darkness[z@1,.5[z@2,z$$l] ]...z@2
     ---z$l--z$r--z@0--z$$r--cycle;
-  if if (known alm_arm_flip) and (alm_seven_=1): alm_arm_flip>0 else: (y$$>y$) <> (ypart precontrol 1 of p_ > ypart postcontrol 1 of p_) fi:
+  if if (known cpm_arm_flip) and (cpm_seven_=1): cpm_arm_flip>0 else: (y$$>y$) <> (ypart precontrol 1 of p_ > ypart postcontrol 1 of p_) fi:
     p_:=z$$l{z@1-z$$l}...darkness[z@1,.5[z@2,z$$l] ]
      ---z$l--z$r--z@0--z$$r--cycle; fi
   filldraw p_; % arm and beak
@@ -125,9 +125,9 @@ def bulb(suffix $,$$,$$$) =
  path_.l:=z$l{x$$r-x$r,0}...{0,y$$r-y$r}z$$l;
  filldraw path_.l--z$$r{0,y$r-y$$r}...{x$r-x$$r,0}z$r--cycle; % link
  path_.r:=z$$$l{0,y$r-y$$r}..z$$$r{0,y$$r-y$r}; % near-circle
- alm_t_:=xpart(path_.r intersectiontimes path_.l); if alm_t_<0: alm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l)); if alm_t_<0: errmessage "bulb: no cut"; fi fi filldraw subpath(0,alm_t_) of path_.r % Almost Modern: bulb-cut
+ cpm_t_:=xpart(path_.r intersectiontimes path_.l); if cpm_t_<0: cpm_t_:=xpart(path_.r intersectiontimes ((z$l-(x$$r-x$r,0))--z$l)); if cpm_t_<0: errmessage "bulb: no cut"; fi fi filldraw subpath(0,cpm_t_) of path_.r % Computer Postmodern: bulb-cut
   --z$$r{0,y$$r-y$r}..cycle; % bulb
- filldraw subpath(alm_t_,1) of path_.r--z$$$--cycle; enddef; % Almost Modern: bulb-nick
+ filldraw subpath(cpm_t_,1) of path_.r--z$$$--cycle; enddef; % Computer Postmodern: bulb-nick
 
 def v_bulb(suffix $,$$)= % |pos$| is known
  y$$+.5curve=x_height+oo; x$$+.5curve=w-u;
@@ -702,6 +702,6 @@ def fix_=let ;=semi_; let endchar=endchar_; outer cmchar; enddef;
 def always_iff = let : = endgroup; killboolean enddef;
 def killboolean text t = use_it enddef;
 outer cmchar;
-% Almost Modern: almspy.mp hooks cmchar and font_setup after loading
+% Computer Postmodern: cpmspy.mp hooks cmchar and font_setup after loading
 % cmbase; this file has just redefined both, so hook them again.
-if known alm_spy_: alm_hook_base_; fi
+if known cpm_spy_: cpm_hook_base_; fi

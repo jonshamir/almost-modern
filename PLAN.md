@@ -1,4 +1,4 @@
-# Almost Modern: implementation plan
+# Computer Postmodern: implementation plan
 
 A variable-font port of Donald Knuth's Computer Modern, generated from the
 original METAFONT programs.
@@ -20,13 +20,13 @@ runner within 6 h). Last updated 2026-12-30.
 
 | Topic | Decision |
 |---|---|
-| Name | **Almost Modern** (companions: Almost Modern Sans, Almost Modern Mono) |
+| Name | **Computer Postmodern** (companions: Computer Postmodern Sans, Computer Postmodern Mono) |
 | Pipeline | Own pipeline from Knuth's public-domain METAFONT sources |
 | Fidelity | **Faithful default.** The default instance reproduces cmr10. Tuning for screens comes later, through axes and presets, not by redrawing the default. |
 | Scope for 1.0 | Roman (weight, width, slant, optical size), grade and contrast axes, true italic, sans and mono companions |
 | Release | GitHub with web fonts first; Google Fonts as a goal |
 | Licenses | Fonts: SIL OFL 1.1, no Reserved Font Name. Build code: MIT |
-| Copyright notice | "Copyright 2026 The Almost Modern Project Authors (https://github.com/jonshamir/almost-modern)", with Jon Shamir listed in `AUTHORS.txt`. This is the form Google Fonts asks for (verify against their license-file guide). |
+| Copyright notice | "Copyright 2026 The Computer Postmodern Project Authors (https://github.com/jonshamir/computer-postmodern)", with Jon Shamir listed in `AUTHORS.txt`. This is the form Google Fonts asks for (verify against their license-file guide). |
 | Repository | Public from day one |
 | Reference grade | `GRAD = 0` is METAFONT's ideal shape (`blacker = 0`) |
 | Optical-size scale | Honest point sizes; revisit under "later tuning" |
@@ -40,7 +40,7 @@ runner within 6 h). Last updated 2026-12-30.
 | Pixel constants | **Zero**: every MetaPost-pixel constant the audit marks "scale" is removed, and its "drop" floors and ceilings go (2026-12-25; `notes/phase2-pixel-constants.md`) |
 | Companion files | Three files for 1.0 (roman, sans, mono). Serif-axis spike done (2026-12-26): a serif axis is feasible after 1.0 only with a "roman-construction sans", not cmss10 itself (`notes/phase2-shared-designspace.md`). Re-run 2026-12-29 against the Phase 2 structure plan, recommendation unchanged: the structural cost is lower than first estimated (a zero-depth dish rule or a sub-unit `dish#` floor, a one-line bulb fallback, the `arm` hook made general), and the real cost is size (the roman is already 7.6 KB of WOFF2 per glyph against 2.5 KB; a sans side adds masters and serif points to gvar) and the sans terminals. Revisit after per-glyph masters (Phase 3) |
 | Axis ranges | wght 300–800, wdth 80–135 (widened from 90–125 by Jon, 2026-12-29, after the extrapolation specimens: both ends sound at wght 400 and 700), opsz 5–24, slnt 0 to −12°; beyond Knuth's anchors the parameters extrapolate linearly, except that the hairlines that trip Knuth's "bad pos" check at wght 300, `hair#` and `cap_hair#`, are held at least 4 units (at 2000 UPM) wider than the `tiny` pen (Jon, 2026-12-26; narrowed from four parameters to these two in Task 6b, since `vair#` and `thin_join#` are at or below `tiny#` at Knuth's own anchors; the floor changes no anchor). A registered departure: `notes/deviations.md`, `hairline-floor`. Watch point: wght 300 × opsz 24 hairlines |
-| Departures from Knuth's shapes | Every deliberate change to what Knuth's programs draw is in one register, `tools/space/deviations.py`, measured and listed in `notes/deviations.md` for review at the end: pixel constants at zero, the hairline floor, and the `bulb` cut fix and nick fill (Jon, 2026-12-26). The anchors are exact against METAFONT running this shipped design; the a/7 switch rules and `alm_*` hooks are not departures |
+| Departures from Knuth's shapes | Every deliberate change to what Knuth's programs draw is in one register, `tools/space/deviations.py`, measured and listed in `notes/deviations.md` for review at the end: pixel constants at zero, the hairline floor, and the `bulb` cut fix and nick fill (Jon, 2026-12-26). The anchors are exact against METAFONT running this shipped design; the a/7 switch rules and `cpm_*` hooks are not departures |
 | Degenerate elements | The engine never deletes an element: a piece that shrinks to nothing stays as a zero-length element, so structure doesn't change with parameters. The structure plan still drops elements zero-length in every master (2026-12-26) |
 
 ### Open
@@ -49,7 +49,7 @@ runner within 6 h). Last updated 2026-12-30.
    separate true italic is unusual; ask the Google Fonts team before
    submitting.
 2. **Courtesy contacts.** Amine Anane (DigitalKhatt CM, prior art): write
-   once Almost Modern is complete (decided 2026-12-23; see Phase 7). Poem
+   once Computer Postmodern is complete (decided 2026-12-23; see Phase 7). Poem
    Editions (their unrelated family is called "Almost").
 
 ### Later tuning (deliberately deferred)
@@ -105,7 +105,7 @@ runner within 6 h). Last updated 2026-12-30.
   (Google Fonts bars copyright holders' names in family names).
 - **Outputs:** OFL 1.1 without a Reserved Font Name (a Google Fonts
   requirement). An open license still needs a copyright holder to grant it, so
-  the notice names "The Almost Modern Project Authors" and `AUTHORS.txt` lists
+  the notice names "The Computer Postmodern Project Authors" and `AUTHORS.txt` lists
   Jon Shamir. Build code is MIT.
 - **Optical-size note for users:** browsers map CSS px to `opsz` units
   one-to-one (verify), so 16–18px body text lands near the delicate cmr17
@@ -226,7 +226,7 @@ Key engineering points:
 
 ## 6. Axes
 
-### Almost Modern (roman)
+### Computer Postmodern (roman)
 
 | Axis | Tag | Faithful anchors | CM parameters driven | Notes |
 |---|---|---|---|---|
@@ -255,19 +255,19 @@ Bold at sizes other than 10pt: cmbx5–cmbx12 exist only as bold extended.
 Derive the non-extended bold by removing the width component with the
 cmb10:cmbx10 ratios.
 
-### Almost Modern Italic (separate file)
+### Computer Postmodern Italic (separate file)
 
 - Programs: the text-italic driver and italic lowercase.
 - Anchors: cmti7–cmti12, cmbxti10; cmu10 (unslanted italic) as the upright end
   of its slant axis.
 - Linked to the roman through `ital` in the STAT table.
 
-### Almost Modern Sans
+### Computer Postmodern Sans
 
 - Anchors: cmss8–cmss17, cmssi (slant), cmssbx10 (bold extended), cmssdc10
   (demibold condensed), cmssq8 (quotation).
 
-### Almost Modern Mono
+### Computer Postmodern Mono
 
 - Anchors: cmtt8–cmtt12, cmsltt10, cmitt10, cmvtt10 (variable-width
   typewriter, a ready midpoint for a proportional axis), cmtcsc10.
@@ -510,8 +510,9 @@ Requirements to design for from the start:
 - [ ] Google Fonts Latin Core glyph set at minimum.
 - [ ] Upstream repo in their preferred structure, with complete sources.
 - [ ] FontBakery `googlefonts` profile passing.
-- [ ] Family name unique on namecheck.fontdata.com ("Almost Modern": no exact
-      match as of 2026-12-22; re-check before submitting).
+- [ ] Family name unique on namecheck.fontdata.com. "Computer Postmodern" is
+      not checked yet (renamed 2026-12-30; the old name, "Almost Modern", had
+      no exact match on 2026-12-22); check before submitting.
 - [ ] Only axes from their axis registry in the submitted build; file names in
       their axis-ordering convention.
 - [ ] Contributor License Agreement signed.

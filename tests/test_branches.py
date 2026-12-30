@@ -40,7 +40,7 @@ def test_a_flip_points():  # spec: about 486 at 5 pt, 559 at 10 pt, 644 at 10 pt
 
 
 def test_branches_and_default_side():
-    assert BRANCHES == {"a": ("alm_a_foot", ord("a")), "seven": ("alm_arm_flip", ord("7"))}
+    assert BRANCHES == {"a": ("cpm_a_foot", ord("a")), "seven": ("cpm_arm_flip", ord("7"))}
     assert DEFAULT_SIDE["a"] == knuth_side("a", DEFAULT) == 0
 
 
@@ -90,8 +90,8 @@ def test_rules_file_is_read_and_reproduces_the_anchors():
 
 
 def test_forced_for_names_both_hooks():
-    assert forced_for(DEFAULT) == {"alm_a_foot": DEFAULT_SIDE["a"], "alm_arm_flip": DEFAULT_SIDE["seven"]}
-    assert forced_for(ANCHORS["cmb10"])["alm_a_foot"] == 1
+    assert forced_for(DEFAULT) == {"cpm_a_foot": DEFAULT_SIDE["a"], "cpm_arm_flip": DEFAULT_SIDE["seven"]}
+    assert forced_for(ANCHORS["cmb10"])["cpm_a_foot"] == 1
 
 
 def test_grid():

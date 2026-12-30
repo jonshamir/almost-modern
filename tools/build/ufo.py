@@ -115,7 +115,7 @@ def write_ufo(
     """
     ufo = ufoLib2.Font()
     ufo.info.unitsPerEm = upm
-    ufo.info.familyName = "Almost Modern"
+    ufo.info.familyName = "Computer Postmodern"
     ufo.info.styleName = font
     _set_vertical_metrics(ufo.info, upm / UPM)
     if loc is not None:

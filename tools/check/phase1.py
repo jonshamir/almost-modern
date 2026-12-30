@@ -223,12 +223,12 @@ def signature_flips(signatures: dict[str, dict[str, tuple]]) -> list[tuple[str, 
 def load_chars(font: str, tmp: Path, forced: dict[str, int] | None = None) -> list[Char]:
     """`font`'s characters, run under MetaPost through the zero overlay:
     the overlay driver of Knuth's parameters (read_params), written as
-    alm<font without cm>.mf so that no Knuth name is shadowed. `forced`
+    cpm<font without cm>.mf so that no Knuth name is shadowed. `forced`
     sets the overlay's branch hooks (default: Knuth's own tests)."""
     tag = "".join(f"-{h}{v}" for h, v in sorted((forced or {}).items()))
     outdir = tmp / f"mp-{font}{tag}"
     outdir.mkdir(parents=True, exist_ok=True)
-    job = "alm" + font.removeprefix("cm")
+    job = "cpm" + font.removeprefix("cm")
     text = driver_text(read_params(font), "overlay", forced)
     (outdir / f"{job}.mf").write_text(text, encoding="latin-1")
     res = run_mp(job, outdir, search=[outdir])

@@ -1,7 +1,7 @@
 [project]
-name = "almost-modern-tools"
+name = "computer-postmodern-tools"
 version = "0.0.0"
-description = "Build tools for the Almost Modern fonts"
+description = "Build tools for the Computer Postmodern fonts"
 license = "MIT"
 requires-python = ">=3.12"  # numpy 2.5 and scipy 1.18, pinned below, need 3.12
 # Every package the font's bytes depend on is pinned (variable.PINNED, which

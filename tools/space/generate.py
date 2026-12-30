@@ -1,6 +1,6 @@
 """Direct generation: any location of the axes, run by TeX itself, cached.
 
-A location's parameters (params_at) are written as a driver file alm_<key>.mf
+A location's parameters (params_at) are written as a driver file cpm_<key>.mf
 and run under MetaPost through the overlay (chars_at: the outlines' geometry)
 or under METAFONT from Knuth's pristine sources with the overlay's `bulb`
 redefined after cmbase loads (reference_at: bitmaps and advance widths of the
@@ -85,7 +85,7 @@ def cache_key(
     forced: dict[str, int],
     omit: frozenset[str] = frozenset(),
 ) -> str:
-    """16 hex digits of the driver text, the overlay (almspy.mp too) and its
+    """16 hex digits of the driver text, the overlay (cpmspy.mp too) and its
     variant without `omit`'s bulb deviations, CODE_FILES and UPM. (`params`
     already has or lacks the floors.)"""
     bulb = _split(omit)[1]
@@ -145,7 +145,7 @@ def chars_at(
     cached = CACHE / key / "chars.pkl"
     if cached.exists():
         return pickle.loads(cached.read_bytes())
-    job = f"alm_{key}"
+    job = f"cpm_{key}"
     with _run_dir(key, cached.name) as work:
         _write_driver(work, job, driver_text(params, "overlay", forced))
         for name, text in overlay_variant(bulb).items():
@@ -193,7 +193,7 @@ def reference_of(
     key = cache_key(params, "knuth", {}, bulb)
     gf, tfm = CACHE / key / "ref.gf", CACHE / key / "ref.tfm"
     if not (gf.exists() and tfm.exists()):
-        job = f"alm_{key}"
+        job = f"cpm_{key}"
         with _run_dir(key, gf.name) as work:
             _write_driver(work, job, driver_text(params, "knuth", omit=bulb))
             try:

@@ -1,5 +1,5 @@
-% almromand.mf: GENERATED from Knuth's romand.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are romand.mf's.
+% cpmromand.mf: GENERATED from Knuth's romand.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are romand.mf's.
 
 % Computer Modern Roman digits:
 % This file contains the ten digits in so-called roman style.
@@ -227,7 +227,7 @@ lft x1r=hround(.75u+.5top_shift); y1=good.y(y2l-beak/2)-eps;
 arm(2,1,a,.3beak_darkness,-beak_jut);  % arm and beak
 pos3(hair,180); y3=good.y(y2r+beak/6)+eps; z3r=whatever[z1r,z.a0];
 penpos2'(eps,-90); z2'=z2r;
-alm_seven_:=1; arm(2',3,b,beak_darkness,x3r-x.a0); alm_seven_:=0;  % upward extension of beak
+cpm_seven_:=1; arm(2',3,b,beak_darkness,x3r-x.a0); cpm_seven_:=0;  % upward extension of beak
 pickup tiny.nib; pos4(top_hair,0); pos6(bot_width,0);
 bot y4=max(h-arm_thickness,h-slab,bot y2l); rt x4r=crisp.rt x2;
 lft x6l=hround(3.5u+top_shift-.5bot_width);

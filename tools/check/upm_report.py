@@ -23,7 +23,7 @@ SAMPLE_LINE = "The analysis of algorithms is a branch of computer science that"
 
 def load_tfms(fonts: list[str]) -> dict[str, TFM]:
     out = {}
-    with tempfile.TemporaryDirectory(prefix="almupm-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="cpmupm-") as tmp:
         for font in fonts:
             path = REFERENCE / font / f"{font}.tfm"
             if not path.exists():

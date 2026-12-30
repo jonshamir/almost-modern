@@ -1,5 +1,5 @@
-% almromspl.mf: GENERATED from Knuth's romspl.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are romspl.mf's.
+% cpmromspl.mf: GENERATED from Knuth's romspl.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are romspl.mf's.
 
 % This file contains special letters and letter combinations,
 % compatible with the alphabet `{\tt romanl}'.

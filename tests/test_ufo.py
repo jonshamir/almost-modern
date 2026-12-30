@@ -108,7 +108,7 @@ def test_round_trip_keeps_cubics_identifiers_and_info(tmp_path):
     write_ufo("cmr10", [o, cross], tmp_path / "t.ufo")
     font = ufoLib2.Font.open(tmp_path / "t.ufo")
     assert font.info.unitsPerEm == 2000
-    assert font.info.familyName == "Almost Modern"
+    assert font.info.familyName == "Computer Postmodern"
     assert font.info.styleName == "cmr10"
     assert font["o"].width == 556
     assert font["o"].unicodes == [0x6F]

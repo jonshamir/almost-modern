@@ -56,9 +56,9 @@ def _fill(ax, outlines, x0=0.0, colour="black"):
 def failing_glyphs(loc: Location) -> list[str]:
     """Characters whose program stops with "bad pos" at `loc`, and the line."""
     d = Path(tempfile.mkdtemp())
-    (d / "almprobe.mf").write_text(driver_text(params_at(loc, NO_FLOOR), "overlay"))
-    run_mp("almprobe", d, search=[d])
-    log = (d / "almprobe.log").read_text(errors="replace")
+    (d / "cpmprobe.mf").write_text(driver_text(params_at(loc, NO_FLOOR), "overlay"))
+    run_mp("cpmprobe", d, search=[d])
+    log = (d / "cpmprobe.log").read_text(errors="replace")
     found, last = [], None
     for tok in re.finditer(r"\[(\d+)\]|! bad pos\.|^l\.\d+ (.*)$", log, re.M):
         if tok.group(1):
@@ -169,33 +169,33 @@ def clamp_option() -> Path:
 # the y's bulb, instrumented: Knuth's bulb macro (cmbase.mf:123) with its two
 # construction paths and the crossing time written to the log
 _DUMP = r"""
-def alm_dump_(expr name, p) = message "ALMP " & name;
- for i=0 upto length p: message "ALMK " & decimal xpart point i of p
+def cpm_dump_(expr name, p) = message "CPMP " & name;
+ for i=0 upto length p: message "CPMK " & decimal xpart point i of p
   & " " & decimal ypart point i of p & " " & decimal xpart precontrol i of p
   & " " & decimal ypart precontrol i of p & " " & decimal xpart postcontrol i of p
   & " " & decimal ypart postcontrol i of p; endfor enddef;
 """
 _NEAR = " path_.r:=z$$$l{0,y$r-y$$r}..z$$$r{0,y$$r-y$r}; % near-circle\n"
-_HOOK = (' if charcode=121: alm_dump_("l",path_.l); alm_dump_("r",path_.r);'
-         ' message "ALMT " & decimal xpart(path_.r intersectiontimes path_.l); fi\n')  # fmt: skip
+_HOOK = (' if charcode=121: cpm_dump_("l",path_.l); cpm_dump_("r",path_.r);'
+         ' message "CPMT " & decimal xpart(path_.r intersectiontimes path_.l); fi\n')  # fmt: skip
 
 
 def bulb_paths(loc: Location):
     """(link's inner edge, near-circle, crossing time) of the y's bulb, in MetaPost
     pixels, from an instrumented run (time -1: no crossing)."""
     d = Path(tempfile.mkdtemp())
-    base = render_overlay(KNUTH_BULB)["almbase.mf"]
+    base = render_overlay(KNUTH_BULB)["cpmbase.mf"]
     assert _NEAR in base
-    (d / "almbase.mf").write_text(_DUMP + base.replace(_NEAR, _NEAR + _HOOK))
-    (d / "almprobe.mf").write_text(driver_text(params_at(loc), "overlay"))
-    run_mp("almprobe", d, search=[d])
-    log = (d / "almprobe.log").read_text(errors="replace").replace("\n", "")
-    log = log[log.find("ALMP l", log.rfind("[120]")):]
-    t = float(re.search(r"ALMT (-?[\d.]+)", log).group(1))
+    (d / "cpmbase.mf").write_text(_DUMP + base.replace(_NEAR, _NEAR + _HOOK))
+    (d / "cpmprobe.mf").write_text(driver_text(params_at(loc), "overlay"))
+    run_mp("cpmprobe", d, search=[d])
+    log = (d / "cpmprobe.log").read_text(errors="replace").replace("\n", "")
+    log = log[log.find("CPMP l", log.rfind("[120]")):]
+    t = float(re.search(r"CPMT (-?[\d.]+)", log).group(1))
     paths = []
     for name in "lr":
-        body = log.split(f"ALMP {name}")[1].split("ALMP")[0].split("ALMT")[0]
-        ks = [list(map(float, m.split())) for m in re.findall(r"ALMK ([-\d.]+(?: [-\d.]+){5})", body)]
+        body = log.split(f"CPMP {name}")[1].split("CPMP")[0].split("CPMT")[0]
+        ks = [list(map(float, m.split())) for m in re.findall(r"CPMK ([-\d.]+(?: [-\d.]+){5})", body)]
         paths.append([((k[0], k[1]), (k[2], k[3]), (k[4], k[5])) for k in ks])
     return paths[0], paths[1], t
 

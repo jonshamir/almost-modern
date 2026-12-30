@@ -1,5 +1,5 @@
-% almromanp.mf: GENERATED from Knuth's romanp.mf by `python -m tools.space.overlay`; do not edit.
-% Almost Modern overlay: pixel constants at zero, alm_* branch hooks; line numbers are romanp.mf's.
+% cpmromanp.mf: GENERATED from Knuth's romanp.mf by `python -m tools.space.overlay`; do not edit.
+% Computer Postmodern overlay: pixel constants at zero, cpm_* branch hooks; line numbers are romanp.mf's.
 
 % This file contains `\$' and `\&' and `?' in the so-called roman style.
 

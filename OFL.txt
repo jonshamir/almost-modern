@@ -1,4 +1,4 @@
-Copyright 2026 The Almost Modern Project Authors (https://github.com/jonshamir/almost-modern)
+Copyright 2026 The Computer Postmodern Project Authors (https://github.com/jonshamir/computer-postmodern)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -121,7 +121,7 @@ def test_sign_detection_does_not_depend_on_the_mode(tmp_path):
     env = dict(os.environ, MPINPUTS=search, MFINPUTS=search)
     subprocess.run(
         ["mpost", "-mem=mfplain", "-jobname=cmr10", "-interaction=nonstopmode",
-         r"\relax input almspy; input cmr10"],
+         r"\relax input cpmspy; input cmr10"],
         cwd=tmp_path, env=env, capture_output=True,
     )  # fmt: skip
     chars = parse_spy((tmp_path / "cmr10.spy").read_text())

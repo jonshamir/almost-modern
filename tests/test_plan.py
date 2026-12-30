@@ -339,8 +339,8 @@ def _chars_with(code, **params):
     p = Params({**p.values, **params}, p.design_size)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        (work / "almtest.mf").write_text(driver_text(p, "overlay"), encoding="latin-1")
-        res = run_mp("almtest", work, overlay=OVERLAY, search=[work])
+        (work / "cpmtest.mf").write_text(driver_text(p, "overlay"), encoding="latin-1")
+        res = run_mp("cpmtest", work, overlay=OVERLAY, search=[work])
         return {c.code: c for c in parse_spy(res.spy.read_text())}[code]
 
 
