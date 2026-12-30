@@ -14,6 +14,10 @@ Where every part of Computer Postmodern comes from.
   `tests/test_sources.py` fails if any file changes, appears or disappears.
 - **Rule:** never edit these files. Changes go in new, differently named files
   in `sources/overlay/`.
+- **Straight quotes:** `quotesingle` and `quotedbl` are Knuth's "Straight
+  single quote" (`romsub.mf:18-27`) and "Straight double quotes"
+  (`sym.mf:406-422`), copied by `tools/space/overlay.py` into
+  `sources/overlay/cpmquote.mf` at codes 128 and 129.
 
 ## Knuth's Concrete Roman sources
 

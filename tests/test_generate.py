@@ -54,8 +54,11 @@ def test_cmr10_anchor_equals_phase1_overlay_run(tmp_path):
 
 @pytest.mark.tex
 def test_reference_at_anchor_matches_knuth_tfm():
+    # Knuth's codes, and the straight quotes (0o200, 0o201) merged in
     _, widths = reference_at(ANCHORS["cmr10"])
-    assert widths == pytest.approx(reference_widths("cmr10", Path(tempfile.mkdtemp())))
+    assert {0o200, 0o201} <= widths.keys()
+    roman = {c: w for c, w in widths.items() if c < 128}
+    assert roman == pytest.approx(reference_widths("cmr10", Path(tempfile.mkdtemp())))
 
 
 @pytest.mark.tex
@@ -67,6 +70,13 @@ def test_second_call_is_served_from_the_cache(monkeypatch):
     again, widths_again = reference_at(DEFAULT)
     assert again.chars.keys() == gf.chars.keys()
     assert widths_again == widths
+
+
+def test_cache_key_dispatches_quotes_to_their_driver():
+    p = params_at(DEFAULT)
+    assert cache_key(p, "quotes", {}) not in (cache_key(p, "knuth", {}), cache_key(p, "overlay", {}))
+    with pytest.raises(ValueError):
+        cache_key(p, "quotes", {"cpm_a_foot": 1})
 
 
 def test_cache_key_changes_with_overlay(tmp_path, monkeypatch):

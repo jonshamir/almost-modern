@@ -174,3 +174,9 @@ def test_space_is_an_addition_in_the_note():
     lines = "\n".join(dv.additions_section())
     assert "## Additions" in lines and "`space`" in lines
     assert lines in dv.NOTE.read_text()
+
+
+def test_straight_quotes_are_an_addition():
+    (q,) = [a for a in dv.ADDITIONS if a.id == "straight-quotes"]
+    assert "romsub.mf:18" in q.change and "sym.mf:406" in q.change and "spread+2" in q.change
+    assert "straight-quotes" not in [d.id for d in dv.REGISTER]
