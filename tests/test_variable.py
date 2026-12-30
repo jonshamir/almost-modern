@@ -561,6 +561,74 @@ def test_hvar_is_the_phantom_points(tmp_path):
         assert shaped == _instance_glyph(ttf, loc)[1], loc
 
 
+def _kern_font(tmp_path, kerns):
+    """Two square glyphs `g` and `h` per HALF_LOCS master, the pair (g, h)
+    kerned `kerns` (by master), compiled without paint."""
+    from tools.build.variable import designspace
+
+    sources = []
+    for i, loc in enumerate(HALF_LOCS):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        for name, code in (("g", 0x67), ("h", 0x68)):
+            g = font.newGlyph(name)
+            g.unicodes = [code]
+            g.width = 200
+            pen = g.getPen()
+            pen.moveTo((10, 0))
+            for p in ((10, 100), (100, 100), (100, 0)):
+                pen.lineTo(p)
+            pen.closePath()
+        font.kerning[("g", "h")] = kerns[i]
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((Master(loc, {}, {}), path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ttf = tmp_path / "t.ttf"
+    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    return ttf, ds, doc
+
+
+def test_an_interior_master_kern_is_exact_on_a_half(tmp_path):
+    """At the interior master the base is -19.5 (the wght master's delta
+    of 1, weighed 0.5): varLib's delta there, round(-20 - -19.5) = 0, leaves
+    -19.5, which rounds (otRound) to -19. The delta is chosen in the font's
+    arithmetic instead (-1: -20.5, which rounds to -20)."""
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    from tools.build.kerning import font_kerning
+
+    ttf, _, _ = _kern_font(tmp_path, [-20, -19, -20, -20])
+    got = [font_kerning(instantiateVariableFont(TTFont(ttf), vars(loc)))[("g", "h")] for loc in HALF_LOCS]
+    assert got == [-20, -19, -20, -20]
+
+
+def test_without_exact_kerning_the_half_misses(tmp_path, monkeypatch):
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    from tools.build import variable
+    from tools.build.kerning import font_kerning
+
+    monkeypatch.setattr(variable, "exact_kerning", lambda *a, **k: None)
+    ttf, _, _ = _kern_font(tmp_path, [-20, -19, -20, -20])
+    assert font_kerning(instantiateVariableFont(TTFont(ttf), vars(HALF_LOCS[3])))[("g", "h")] != -20
+
+
+def test_exact_kerning_refuses_a_pair_it_has_no_kerns_for(tmp_path):
+    """A pair record that is in no master's kerning is an error, not a
+    kern left as varLib made it."""
+    from tools.build.kerning import exact_kerning
+    from tools.build.quantize import master_model, variation_model
+
+    ttf, _, doc = _kern_font(tmp_path, [-20, -19, -20, -20])
+    with pytest.raises(ValueError, match="'g', 'h'"):
+        exact_kerning(TTFont(ttf), [{}] * 4, master_model(doc), variation_model(doc).supports)
+
+
 def test_build_packages_are_pinned():
     import tomllib
 

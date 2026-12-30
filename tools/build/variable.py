@@ -60,6 +60,7 @@ from fontTools.designspaceLib import (
 from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
+from tools.build.kerning import exact_kerning
 from tools.build.quantize import advance_deltas, master_model, quantize_masters, variation_model
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
@@ -270,10 +271,11 @@ def compile_designspace(
 ) -> tuple[float, dict]:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
     `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
-    font units, at the UFOs' units per em, else `upm`), with fixed
-    timestamps and the overlap flags. Returns the seconds that took and
-    quantize_masters' report (defects left, by master and glyph; a
-    UserWarning names them).
+    font units, at the UFOs' units per em, else `upm`), its outlines,
+    advances (exact_variations) and kerns (exact_kerning) each master's
+    exactly, with fixed timestamps and the overlap flags. Returns the
+    seconds that took and quantize_masters' report (defects left, by
+    master and glyph; a UserWarning names them).
 
     `chars` is required: each source's characters by glyph name
     (tools.space.masters.master_glyphs, as build_variable passes them), whose
@@ -304,7 +306,10 @@ def compile_designspace(
     vf = ufo2ft.compileVariableTTF(
         doc, convertCubics=False, reverseDirection=False, optimizeGvar=False
     )
-    exact_variations(vf, fonts, model, variation_model(doc).supports)
+    supports = variation_model(doc).supports
+    exact_variations(vf, fonts, model, supports)
+    if "GPOS" in vf:
+        exact_kerning(vf, [dict(f.kerning) for f in fonts], model, supports)
     seconds = time.perf_counter() - start
     set_overlap_flags(vf)
     vf.recalcTimestamp = False
