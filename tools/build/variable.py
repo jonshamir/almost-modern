@@ -75,7 +75,7 @@ from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
 from tools.build.quantize import QuantizeReport, advance_deltas, master_model, quantize_fonts, variation_model
-from tools.build.redundant import drop_redundant
+from tools.build.redundant import deltas_by_position, drop_redundant
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -488,7 +488,9 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     gives a delta of round(n + 0.5) for its n, a unit off half of the time
     (cmr8's 3: 505.5 read as 506, the font 506.5). Here each delta is the
     master's coordinates less the earlier deltas weighed as `model` weighs
-    them, rounded: quantize_across's whole numbers exactly.
+    them, rounded: quantize_across's whole numbers exactly
+    (tools.build.redundant.deltas_by_position, the one definition: the
+    drop judges its conditions on these very rows).
 
     Advances: the phantom points' deltas and HVAR's are advance_deltas', so
     that the advance the font rounds to at each master is its width (varLib
@@ -503,7 +505,6 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     from fontTools import varLib
     from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-    order, weights = model
     gvar, glyf, hmtx = vf["gvar"], vf["glyf"], vf["hmtx"]
     advances = {}
     for name in vf.getGlyphOrder():
@@ -527,10 +528,7 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
                 np.array([(p.x, p.y) for c in f[name].contours for p in c.points], dtype=float).reshape(-1, 2)
                 for f in fonts
             ]
-            deltas: list[np.ndarray] = []
-            for k, i in enumerate(order):
-                base = sum((w * deltas[j] for j, w in weights[k].items()), np.zeros_like(masters[i]))
-                deltas.append(np.round(masters[i] - base))
+            deltas = deltas_by_position(np.array(masters), model)  # the rows the drop judged
             points = [[(int(x), int(y)) for x, y in d] for d in deltas]
             if points[0] != [tuple(p) for p in g.coordinates]:
                 raise ValueError(f"{name}: the default outline is not the default master's")
