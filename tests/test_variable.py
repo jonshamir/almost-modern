@@ -436,6 +436,46 @@ def test_compile_refits_and_stays_exact(tmp_path):
     assert master_deviations(tmp_path / "t.ttf", ds, workers=1, chars=NO_PAINT) == {}
 
 
+def _squares_with_side_midpoints(tmp_path):
+    """Two masters (DEFAULT and cmb10) of two glyphs, "square" and "wide":
+    a rectangle with a point at the middle of its top side (collinear in
+    both masters)."""
+    from tools.build.variable import designspace
+
+    sizes = {"square": ((400, 400), (600, 600)), "wide": ((800, 400), (1000, 500))}
+    sources = []
+    for i, m in enumerate((Master(DEFAULT, {}, {}), Master(ANCHORS["cmb10"], {}, {}))):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        for name, whs in sizes.items():
+            w, h = whs[i]
+            g = font.newGlyph(name)
+            g.width = w + 100
+            pen = g.getPen()
+            pen.moveTo((0, 0))
+            for p in ((0, h), (w // 2, h), (w, h), (w, 0)):
+                pen.lineTo(p)
+            pen.closePath()
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((m, path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    return ds
+
+
+def test_drop_keeps_masters_exact(tmp_path):
+    ds = _squares_with_side_midpoints(tmp_path)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    assert rep.dropped_points == 2
+    assert rep.dropped_by_glyph == {"square": {"collinear": 1}, "wide": {"collinear": 1}}
+    assert len(TTFont(tmp_path / "t.ttf")["glyf"]["square"].coordinates) == 4
+    assert master_deviations(tmp_path / "t.ttf", ds, workers=1, chars=NO_PAINT) == {}
+
+
 def test_tolerances_are_checked(tmp_path):
     bad = tmp_path / "t.json"
     bad.write_text(json.dumps({"glyphs": {"o": 2.0}}))

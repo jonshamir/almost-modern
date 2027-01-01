@@ -23,7 +23,10 @@ other branch as `a.alt` and `seven.alt`), `ComputerPostmodern.designspace` and
   integers, or, at a master that takes fractions of others' deltas, to
   those fractions plus whole numbers), repairing what rounding breaks (a
   pinhole at a cusp, a slit at a crotch), so that each master's outline
-  keeps the engine's ink. With `quantize_cache` (tools.space.place passes
+  keeps the engine's ink. Then the points redundant in every master (an
+  implied, collinear or coincident point, exactly, in the default and every
+  tuple's deltas) go from every master alike (tools.build.redundant, step 3
+  of the point reduction; not a shape change). With `quantize_cache` (tools.space.place passes
   QUANTIZE_CACHE) each glyph's result is kept by a digest of its inputs and
   of the quantize code, and the same inputs give the same bytes from the
   cache or not, with one worker or several. ufo2ft.compileVariableTTF then
@@ -72,6 +75,7 @@ from fontTools.ttLib import TTFont
 
 from tools.build.glyphs import alternate_name
 from tools.build.quantize import QuantizeReport, advance_deltas, master_model, quantize_fonts, variation_model
+from tools.build.redundant import drop_redundant
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -143,14 +147,16 @@ class BuildReport:
     quantize_computed: int = 0  # glyphs quantized in this build
     quantize_cached: int = 0  # glyphs read from the quantize cache
     merged_knots: int = 0  # the refit's
-    dropped_points: int = 0
+    dropped_points: int = 0  # redundant points dropped (tools.build.redundant), once per glyph, not per master
+    dropped_by_glyph: dict | None = None  # {glyph: {reason: points}}, where any were dropped
 
 
 @dataclass
 class CompileReport:
     seconds: float  # quantize_fonts and ufo2ft.compileVariableTTF
     quantize: QuantizeReport
-    dropped_points: int = 0
+    dropped_points: int = 0  # redundant points dropped (tools.build.redundant), once per glyph, not per master
+    dropped_by_glyph: dict = field(default_factory=dict)  # {glyph: {reason: points}}, where any were dropped
 
 
 def committed_tolerances(path: Path = TOLERANCES) -> dict[str, float]:
@@ -350,8 +356,12 @@ def compile_designspace(
     units, at the UFOs'
     units per em, else `upm`; refit within REFIT_UNITS; results kept in
     `quantize_cache`, a directory, if given), with fixed timestamps and the
-    overlap flags. Returns the seconds that took and quantize_fonts' report
-    (with the defects left, by master and glyph; a UserWarning names them).
+    overlap flags; after quantizing, the points redundant in every master
+    dropped (tools.build.redundant.drop_redundant, after the cache: the
+    cache holds the quantized points). Returns the seconds that took,
+    quantize_fonts' report (with the defects left, by master and glyph; a
+    UserWarning names them) and the points dropped (in all, and by glyph
+    and reason).
 
     `chars` is required: each source's characters by glyph name
     (tools.space.masters.master_glyphs, as build_variable passes them), whose
@@ -369,6 +379,8 @@ def compile_designspace(
     fonts = [s.font for s in doc.sources]
     model = master_model(doc)
     report = _quantize(fonts, doc, upm, workers, chars, tolerances, quantize_cache)
+    by_glyph: dict[str, dict[str, int]] = {}
+    dropped = drop_redundant(fonts, model, by_glyph)
     left = report.left
     if left:
         warnings.warn(
@@ -391,7 +403,7 @@ def compile_designspace(
     vf.save(ttf)
     vf.flavor = "woff2"
     vf.save(woff2)
-    return CompileReport(seconds, report)
+    return CompileReport(seconds, report, dropped, by_glyph)
 
 
 def _quantize(fonts, doc, upm: int, workers, chars, tolerances, cache) -> QuantizeReport:
@@ -562,7 +574,8 @@ def master_deviations(
     instancer, coordinates unrounded) lies from that master's quantized
     coordinates (_quantize again, from the UFOs, with the `chars` and
     `tolerances` the font was compiled with, `chars` required as
-    compile_designspace's; `quantize_cache` as its): the largest
+    compile_designspace's; `quantize_cache` as its; the redundant points
+    dropped, as compile_designspace drops them): the largest
     coordinate difference, in units, by (source name, glyph), where it is
     not zero, or the instance's advance's difference from the master's own
     width where that is larger. Empty, but for floating-point noise, when
@@ -573,6 +586,7 @@ def master_deviations(
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
     own = [{g.name: g.width for g in font} for font in fonts]  # the masters' own advances
     _quantize(fonts, doc, UPM, workers, chars, tolerances, quantize_cache)
+    drop_redundant(fonts, master_model(doc))
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
     for src, font, widths in zip(doc.sources, fonts, own):
@@ -671,6 +685,7 @@ def build_variable(
         quantize_cached=q.cached,
         merged_knots=q.merged_knots,
         dropped_points=rep.dropped_points,
+        dropped_by_glyph=rep.dropped_by_glyph,
     )
 
 

@@ -149,3 +149,15 @@ def test_the_tolerance_histogram_is_read_only_for_the_tolerance_record(tmp_path,
     data = json.loads(record("tolerance", pl, masters, tmp_path / "steps").read_text())
     assert data["tolerances"] == {"1": 2, "0.5": 1, "0.25": 1}
     assert "cu2qu tolerances (units): 2 at 1, 1 at 0.5, 1 at 0.25" in report(tmp_path / "steps", tmp_path)
+
+
+def test_the_dropped_points_by_reason_are_recorded_and_reported(tmp_path):
+    pl, masters = fake_placement(tmp_path)
+    loaded = place.load_placement(pl)
+    loaded.report.dropped_points = 3
+    loaded.report.dropped_by_glyph = {"g1": {"collinear": 1}, "g2": {"implied": 1, "collinear": 1}}
+    place.save_placement(loaded, pl)
+    data = json.loads(record("drop", pl, masters, tmp_path / "steps").read_text())
+    assert data["dropped_by_glyph"] == {"g1": {"collinear": 1}, "g2": {"collinear": 1, "implied": 1}}
+    text = report(tmp_path / "steps", tmp_path)
+    assert "points dropped by reason: collinear 2, implied 1; by glyph: g2 2, g1 1" in text

@@ -5,7 +5,8 @@ glyph, then dropping redundant points) is measured on the whole font by one
 `place --from-committed --strict` run. `record STEP` then reads the
 placement that run saved (tools.space.place.PLACEMENT) and writes
 STEP_DIR/STEP.json: the font's sizes and points (font_stats), the run's
-timings, the refit's merged knots and the dropped points, the anchors'
+timings, the refit's merged knots and the dropped points (by glyph and
+reason), the anchors'
 failures and each glyph's worst tight distance over the 21 anchors, and the
 interior failures and accepted entries (placement_stats). `report` writes
 EVIDENCE/steps.md, steps.png (points per glyph by step) and glyphs.png
@@ -151,6 +152,8 @@ def placement_stats(pl: Placement) -> dict:
         "timings": timings,
         "merged_knots": int(rep.merged_knots),
         "dropped_points": int(rep.dropped_points),
+        # {glyph: {reason: points}}; a report pickled before Task 7 has none
+        "dropped_by_glyph": {g: dict(rs) for g, rs in (getattr(rep, "dropped_by_glyph", None) or {}).items()},
         "anchors": {"count": sum(1 for r in pl.results if r.anchor), "failures": anchor_failures,
                     "worst_tight": worst},
         "interior": {"count": sum(1 for r in pl.results if not r.anchor), "failures": interior_failures,
@@ -361,6 +364,15 @@ def markdown(steps: dict[str, dict], steps_dir: Path = STEP_DIR) -> str:
             ts = sorted(r["tolerances"], key=float, reverse=True)  # the JSON's keys are sorted as text
             hist = ", ".join(f"{r['tolerances'][t]} at {t}" for t in ts)
             lines.append(f"  - cu2qu tolerances (units): {hist}")
+        dropped = r.get("dropped_by_glyph") or {}
+        if dropped:
+            why = Counter()
+            for rs in dropped.values():
+                why.update(rs)
+            per = sorted(dropped, key=lambda g: (-sum(dropped[g].values()), g))
+            lines.append("  - points dropped by reason: "
+                         + ", ".join(f"{k} {n}" for k, n in sorted(why.items(), key=lambda kv: (-kv[1], kv[0])))
+                         + "; by glyph: " + ", ".join(f"{g} {sum(dropped[g].values())}" for g in per))
     lines.append("")
     last = steps[names[-1]]
     lines += [f"## The {TOP_CHANGED} glyphs whose points changed most", ""]
