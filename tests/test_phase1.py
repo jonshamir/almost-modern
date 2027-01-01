@@ -411,7 +411,7 @@ def test_every_glyph_passes_through_the_overlay(font, tmp_path):
     # a gap would loosen the loose limit, so ok alone no longer rules it out
     assert all(c.ref_loose <= LOOSE_UNITS for c in rep.checks.values())
     assert rep.errors == {} and rep.missing == []
-    assert len(rep.checks) == rep.glyphs == 128
+    assert len(rep.checks) == rep.glyphs == (128 if font == "cmr5" else 130)
 
 
 @tex
@@ -533,7 +533,7 @@ def test_planned_compatibility_carries_cmb10s_a_fl_and_ffl(tmp_path):
     assert flip_kinds(compat.signatures) == {}
     for name in ("a", "a.alt", "seven", "seven.alt", "f_l", "f_f_l"):
         assert name in compat.signatures["cmb10"]
-    assert len(compat.signatures["cmb10"]) == 130
+    assert len(compat.signatures["cmb10"]) == 132
 
 
 def test_planned_compatibility_matches_glyphs_by_name_not_slot(tmp_path, monkeypatch):

@@ -6,7 +6,9 @@ A master carries its characters twice. `chars` has both branch hooks
 the other side; only the a and the 7 are taken from `alt_chars`, as the
 glyphs `a.alt` and `seven.alt`. Every master carries both constructions, so
 each is planned across all masters, and the designspace rule (Task 10) picks
-one per location.
+one per location. A master also carries its kerns and its f-ligatures, by
+glyph name, from the TFM of its `chars`' run (tools.build.kerning,
+tools.build.liga).
 
 font_plan() plans every glyph from its Char in every master
 (tools.geom.plan.make_plan, masters[0] the default), one glyph per job in
@@ -25,13 +27,15 @@ import hashlib
 import os
 import pickle
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache as memo
 from pathlib import Path
 
 import numpy as np
 
 from tools.build.glyphs import alternate_name, glyph_identity
+from tools.build.kerning import Pair, font_names, master_kerning
+from tools.build.liga import tfm_ligatures
 from tools.geom.engine import EngineConfig, build_outline
 from tools.geom.outline import Outline
 from tools.geom.plan import GlyphPlan, PlanError, make_plan
@@ -47,6 +51,8 @@ class Master:
     loc: Location
     chars: dict[int, Char]  # by code, both hooks at DEFAULT_SIDE
     alt_chars: dict[int, Char]  # by code, both hooks on the other side
+    kerning: dict[Pair, int] = field(default_factory=dict)  # font units, a.alt's too
+    ligatures: dict[tuple[str, ...], str] = field(default_factory=dict)  # (f, f, i) -> f_f_i
 
 
 def sides(alt: bool) -> dict[str, int]:
@@ -61,7 +67,8 @@ def master_at(loc: Location) -> Master:
 
 def masters_at(locs: list[Location], workers: int | None = None) -> list[Master]:
     """The masters at `locs`. Every location's two runs go to the pool (of
-    `workers`) at once to fill generate's cache, and are then read from it."""
+    `workers`) at once to fill generate's cache, and are then read from it,
+    with the kerns and ligatures of the default side's TFM."""
     jobs = [(generate.chars_at, (loc,), {"forced": sides(alt)}) for loc in locs for alt in (False, True)]
     results = run_parallel(jobs, workers, quiet=True, keep=False)
     failed = [
@@ -71,10 +78,19 @@ def masters_at(locs: list[Location], workers: int | None = None) -> list[Master]
     ]
     if failed:
         raise generate.GenerationError("; ".join(failed))
-    return [
-        Master(loc, generate.chars_at(loc, forced=sides(False)), generate.chars_at(loc, forced=sides(True)))
-        for loc in locs
-    ]
+    return [_master(loc) for loc in locs]
+
+
+def _master(loc: Location) -> Master:
+    chars = generate.chars_at(loc, forced=sides(False))
+    tfm = generate.tfm_at(loc, forced=sides(False))
+    return Master(
+        loc,
+        chars,
+        generate.chars_at(loc, forced=sides(True)),
+        kerning=master_kerning(loc, chars, tfm),
+        ligatures=tfm_ligatures(tfm, font_names(chars)),
+    )
 
 
 def _by_name(chars: dict[int, Char], where: object = "") -> dict[str, Char]:

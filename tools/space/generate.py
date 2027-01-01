@@ -4,7 +4,9 @@ A location's parameters (params_at) are written as a driver file cpm_<key>.mf
 and run under MetaPost through the overlay (chars_at: the outlines' geometry)
 or under METAFONT from Knuth's pristine sources with the overlay's `bulb`
 redefined after cmbase loads (reference_at: bitmaps and advance widths of the
-shipped design). The key covers the driver, the overlay and the code that runs
+shipped design). Knuth's f-ligature fonts have no straight quotes, so their
+reference is a run of its own, his romsub.mf at ligs=0 (quote_driver_text),
+merged in at our codes. The key covers the driver, the overlay and the code that runs
 and reads TeX, so each result is computed once, in CACHE/<key>/.
 
 `omit` leaves out deliberate departures from Knuth's shapes by id
@@ -20,6 +22,7 @@ that fails or dies leaves no marker and is rerun next time.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import pickle
@@ -38,8 +41,8 @@ from tools.check.raster import UPM
 from tools.mfrun.run import OVERLAY, MetaPostError, run_mp
 from tools.mfrun.spy import Char, parse_spy
 from tools.space.axes import PARAM_DEVIATIONS, Location, params_at
-from tools.space.overlay import BULB_DEVIATIONS, render_overlay
-from tools.space.params import Params, driver_text
+from tools.space.overlay import BULB_DEVIATIONS, KNUTH_QUOTE_CODES, render_overlay
+from tools.space.params import Params, driver_text, quote_driver_text
 
 CACHE = ROOT / "build" / "cache"
 # the code a cached result depends on
@@ -87,9 +90,16 @@ def cache_key(
 ) -> str:
     """16 hex digits of the driver text, the overlay (cpmspy.mp too) and its
     variant without `omit`'s bulb deviations, CODE_FILES and UPM. (`params`
-    already has or lacks the floors.)"""
+    already has or lacks the floors.) `base` is a driver_text base, or
+    "quotes": the straight quotes' METAFONT run, whose driver is
+    quote_driver_text (driver_text has no such base)."""
     bulb = _split(omit)[1]
-    text = driver_text(params, base, forced, bulb if base == "knuth" else frozenset())
+    if base == "quotes":
+        if forced:
+            raise ValueError("the quotes' run has no branch hooks")
+        text = quote_driver_text(params, bulb)
+    else:
+        text = driver_text(params, base, forced, bulb if base == "knuth" else frozenset())
     h = hashlib.sha256(text.encode("latin-1"))
     overlay = [
         p for p in sorted(OVERLAY.iterdir()) if p.is_file() and p.name[0] != "."
@@ -131,6 +141,15 @@ def _write_driver(work: Path, job: str, text: str) -> None:
     (work / f"{job}.mf").write_text(text, encoding="latin-1")
 
 
+def _overlay_run(
+    loc: Location, forced: dict[str, int] | None, omit: frozenset[str]
+) -> tuple[str, Params, frozenset[str]]:
+    """(cache key, parameters, bulb deviations) of chars_at's run."""
+    floor, bulb = _split(omit)
+    params = params_at(loc, floor)
+    return cache_key(params, "overlay", forced or {}, bulb), params, bulb
+
+
 def chars_at(
     loc: Location,
     forced: dict[str, int] | None = None,
@@ -139,9 +158,7 @@ def chars_at(
     """The characters at `loc` by code, as MetaPost paints them through the
     overlay; `forced` sets the overlay's branch hooks, `omit` leaves out
     deviations."""
-    floor, bulb = _split(omit)
-    params = params_at(loc, floor)
-    key = cache_key(params, "overlay", forced or {}, bulb)
+    key, params, bulb = _overlay_run(loc, forced, omit)
     cached = CACHE / key / "chars.pkl"
     if cached.exists():
         return pickle.loads(cached.read_bytes())
@@ -167,8 +184,18 @@ def chars_at(
         chars = {c.code: c for c in parse_spy("\n".join(lines))}
         if len(chars) != begun:
             raise GenerationError(f"{loc}: {begun} CHAR records, {len(chars)} codes")
+        if not res.tfm.exists():
+            raise GenerationError(f"{loc}: no TFM")
         (work / cached.name).write_bytes(pickle.dumps(chars))
     return chars
+
+
+def tfm_at(loc: Location, forced: dict[str, int] | None = None) -> Path:
+    """The TFM MetaPost wrote in chars_at(loc, forced)'s run (its kerns, and
+    the widths the advances come from); runs chars_at first."""
+    chars_at(loc, forced)
+    key = _overlay_run(loc, forced, frozenset())[0]
+    return CACHE / key / f"cpm_{key}.tfm"
 
 
 def reference_at(
@@ -181,21 +208,14 @@ def reference_at(
     return reference_of(params_at(loc, floor), bulb, str(loc))
 
 
-def reference_of(
-    params: Params, omit: frozenset[str] = frozenset(), label: str = ""
-) -> tuple[GFFont, dict[int, float]]:
-    """reference_at for given parameters (`omit`: bulb deviations only;
-    `label` names the run in errors)."""
-    loc = label or f"{params.design_size:g}pt"
-    floor, bulb = _split(omit)
-    if floor:
-        raise ValueError("the floor is in the parameters, not in reference_of's omit")
-    key = cache_key(params, "knuth", {}, bulb)
-    gf, tfm = CACHE / key / "ref.gf", CACHE / key / "ref.tfm"
+def _metafont_run(key: str, stem: str, driver: str, loc: str) -> tuple[Path, Path]:
+    """(GF, TFM) of METAFONT on `driver`, cached as CACHE/<key>/<stem>.gf and
+    <stem>.tfm (the GF marks a good result)."""
+    gf, tfm = CACHE / key / f"{stem}.gf", CACHE / key / f"{stem}.tfm"
     if not (gf.exists() and tfm.exists()):
         job = f"cpm_{key}"
         with _run_dir(key, gf.name) as work:
-            _write_driver(work, job, driver_text(params, "knuth", omit=bulb))
+            _write_driver(work, job, driver)
             try:
                 res = run_mf(job, work, ppe=UPM, search=[work], timeout=TIMEOUT)
             except subprocess.TimeoutExpired as e:
@@ -208,6 +228,35 @@ def reference_of(
                 raise GenerationError(f"{loc}: {first}") from e
             os.replace(res.tfm, work / tfm.name)
             os.replace(res.gf, work / gf.name)
+    return gf, tfm
+
+
+def _widths(tfm: Path) -> dict[int, float]:
     # fontTools gives TFM widths in em (one em = the design size)
-    widths = {code: c["width"] * UPM for code, c in TFM(str(tfm)).chars.items()}
-    return read_gf(gf), widths
+    return {code: c["width"] * UPM for code, c in TFM(str(tfm)).chars.items()}
+
+
+def reference_of(
+    params: Params, omit: frozenset[str] = frozenset(), label: str = ""
+) -> tuple[GFFont, dict[int, float]]:
+    """reference_at for given parameters (`omit`: bulb deviations only;
+    `label` names the run in errors). When ligs>1, the straight quotes'
+    run (cache_key base "quotes") is merged in: its two quotes at our codes
+    (KNUTH_QUOTE_CODES), its other characters dropped."""
+    loc = label or f"{params.design_size:g}pt"
+    floor, bulb = _split(omit)
+    if floor:
+        raise ValueError("the floor is in the parameters, not in reference_of's omit")
+    key = cache_key(params, "knuth", {}, bulb)
+    gf_path, tfm = _metafont_run(key, "ref", driver_text(params, "knuth", omit=bulb), loc)
+    gf, widths = read_gf(gf_path), _widths(tfm)
+    if params.values["ligs"] > 1:
+        key = cache_key(params, "quotes", {}, bulb)
+        q_gf, q_tfm = _metafont_run(key, "quotes", quote_driver_text(params, bulb), f"{loc} quotes")
+        q_chars, q_widths = read_gf(q_gf).chars, _widths(q_tfm)
+        for knuth, ours in KNUTH_QUOTE_CODES.items():
+            if ours in gf.chars or ours in widths:
+                raise GenerationError(f"{loc}: code {ours:#o} is taken")
+            gf.chars[ours] = dataclasses.replace(q_chars[knuth], code=ours)
+            widths[ours] = q_widths[knuth]
+    return gf, widths

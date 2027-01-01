@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from tools.space.axes import ANCHORS, AXES, DEFAULT, SLNT_SL, Location, params_at
+from tools.space.axes import ANCHORS, AXES, DEFAULT, SLNT_SL, Location, ligs_at, params_at
 from tools.space.params import read_params
 
 
@@ -244,3 +244,18 @@ def test_the_docstring_states_the_apex_boundary():
     text = " ".join(axes.__doc__.split())
     assert (f"from about wght {apex_zero_wght(24):.0f} at opsz 24 and "
             f"{apex_zero_wght(20):.0f} at opsz 20; never at opsz 17.28 or below") in text
+
+
+# --- the ligs=1 region (Knuth's cmr5 forms no f-ligatures) ---
+
+
+@pytest.mark.parametrize("font", list(ANCHORS))
+def test_ligs_at_is_knuths(font):
+    assert ligs_at(ANCHORS[font]) == read_params(font).values["ligs"]
+
+
+def test_ligs1_region():
+    assert ligs_at(Location(400, 100, 5.4, 0)) == 1 and ligs_at(Location(540, 135, 5, -12)) == 1
+    assert ligs_at(Location(400, 100, 5.6, 0)) == 2 and ligs_at(Location(560, 80, 5, 0)) == 2
+    # strict: ligatures form at exactly the bounds
+    assert ligs_at(Location(400, 100, 5.5, 0)) == 2 and ligs_at(Location(550, 100, 5, 0)) == 2

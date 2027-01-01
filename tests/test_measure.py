@@ -8,11 +8,14 @@ import pytest
 from fontTools.cu2qu import curve_to_quadratic
 from fontTools.ttLib import TTFont
 
+from tools.build.kerning import pair_subtables
 from tools.check.compare import boundary_distance
 from tools.check.raster import winding
 from tools.geom.outline import Contour, Element, Outline, Piece
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
+from tools.space import measure
 from tools.space.branches import switch_rule
+from tools.space.generate import chars_at
 from tools.space.measure import (
     INTERP_UNITS,
     InstanceOutline,
@@ -21,6 +24,7 @@ from tools.space.measure import (
     instance,
     interior_distance,
     measure_point,
+    text_failures,
 )
 
 needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
@@ -428,3 +432,95 @@ def test_accepted_interior_is_capped(loc, name, d, ceiling):
     moved = dataclasses.replace(loc, opsz=loc.opsz + 1)
     assert accept_interior(moved, name, d, f)[0] == f
     assert accept_interior(loc, name, d, [f"{name}: not in the font"])[0]
+
+
+def test_anchor_point_key_covers_the_quotes_reference(monkeypatch):
+    """reference_at merges the straight quotes' own METAFONT run, keyed by
+    quote_driver_text's output; an anchor's point key must change with it,
+    even when the overlay and knuth runs' keys do not."""
+    from tools.space import generate, measure
+    from tools.space.axes import params_at
+
+    loc, params = ANCHORS["cmr10"], params_at(ANCHORS["cmr10"])
+    before = [measure.point_key(loc, "cmr10"), measure.point_key(loc)]
+    keys = [generate.cache_key(params, b, {}) for b in ("overlay", "knuth", "quotes")]
+    real = generate.quote_driver_text
+    monkeypatch.setattr(generate, "quote_driver_text", lambda p, omit=frozenset(): real(p, omit) + "% changed\n")
+    after = [generate.cache_key(params, b, {}) for b in ("overlay", "knuth", "quotes")]
+    assert after[:2] == keys[:2] and after[2] != keys[2]
+    assert measure.point_key(loc, "cmr10") != before[0]
+    assert measure.point_key(loc) == before[1]  # an interior point reads no reference
+
+
+# --- kerns and ligatures at the anchors -------------------------------------
+
+
+def bump_kern(font: TTFont, pair: tuple[str, str], by: int) -> None:
+    """Add `by` to Value1.XAdvance of the record of `pair` that font_kerning
+    reads (the first lookup's)."""
+    first, second = pair
+    for _, st in pair_subtables(font["GPOS"].table):
+        if st.Format == 1 and first in st.Coverage.glyphs:
+            ps = st.PairSet[st.Coverage.glyphs.index(first)]
+            for rec in ps.PairValueRecord:
+                if rec.SecondGlyph == second:
+                    rec.Value1.XAdvance += by
+                    return
+    raise KeyError(pair)
+
+
+@tex
+@pytest.mark.parametrize("anchor", ["cmr10", "cmb10"])
+def test_anchor_kerns_and_ligatures_are_knuths(two_master_font, anchor):
+    loc = ANCHORS[anchor]
+    assert text_failures(two_master_font, loc, anchor, chars_at(loc)) == []
+
+
+@tex
+def test_no_ligatures_at_cmr5(two_master_font):
+    """cmr5 (ligs=1) has no f-ligatures, and the font turns `liga` off there
+    (add_liga_off's FeatureVariations, which instancing applies). Only the
+    ligatures: a font with no master off opsz 10 has cmr10's kerns at cmr5."""
+    loc = ANCHORS["cmr5"]
+    out = text_failures(two_master_font, loc, "cmr5", chars_at(loc))
+    assert [f for f in out if f.startswith("liga: ")] == []
+
+
+@tex
+def test_a_kern_off_by_one_is_a_failure(two_master_font, tmp_path):
+    f = TTFont(two_master_font)
+    bump_kern(f, ("A", "V"), +1)
+    f.save(tmp_path / "bad.ttf")
+    out = text_failures(tmp_path / "bad.ttf", DEFAULT, "cmr10", chars_at(DEFAULT))
+    assert out == ["A V: kern -221 != -222 (TFM)"]
+
+
+@tex
+def test_missing_ligatures_are_a_failure(two_master_font, monkeypatch):
+    monkeypatch.setattr(measure, "font_ligatures", lambda font: {})
+    assert any(f.startswith("liga: ") for f in text_failures(two_master_font, DEFAULT, "cmr10", chars_at(DEFAULT)))
+
+
+@tex
+def test_measure_point_reports_text_failures(two_master_font, monkeypatch):
+    monkeypatch.setattr(measure, "text_failures", lambda *a: ["X Y: kern 1 != 0 (TFM)"])
+    assert "X Y: kern 1 != 0 (TFM)" in measure_point(two_master_font, DEFAULT, anchor="cmr10").failures
+
+
+@tex
+def test_text_failures_come_after_the_glyphs(two_master_font, monkeypatch):
+    """Views that show the first few failures show the outlines' first."""
+    monkeypatch.setattr(measure, "text_failures", lambda *a: ["X Y: kern 1 != 0 (TFM)"])
+    r = measure_point(two_master_font, ANCHORS["cmsl10"], anchor="cmsl10")
+    # cmsl10 has outline failures here: the font has no slant master
+    assert "ring: advance 1500 != 1617 (TFM 1617.290)" in r.failures
+    assert r.failures[-1] == "X Y: kern 1 != 0 (TFM)" and r.failures.count("X Y: kern 1 != 0 (TFM)") == 1
+
+
+@tex
+def test_an_interior_point_has_no_text_failures(two_master_font, monkeypatch):
+    def called(*a):
+        raise AssertionError("text_failures at an interior point")
+
+    monkeypatch.setattr(measure, "text_failures", called)
+    measure_point(two_master_font, Location(550, 100, 10, 0))

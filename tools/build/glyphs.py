@@ -113,6 +113,9 @@ _OTHERS = {
     "Straight single quote": 0x0027,
     "Less than sign": 0x003C,
     "Greater than sign": 0x003E,
+    # sym.mf, drawn by Knuth only when ligs=0; the overlay's cpmquote.mf
+    # adds both quotes to every ligs>1 run (tools/space/overlay.py)
+    "Straight double quotes": 0x0022,
 }
 
 _LETTERS = {f"The letter {c}": ord(c) for c in string.ascii_letters}

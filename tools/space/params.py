@@ -96,6 +96,19 @@ def _sharp(points: float) -> str:
     return f"{points:.10f}pt#"
 
 
+def _parameter_lines(p: Params, **override: Value) -> list[str]:
+    """`name:=value;` for every parameter of `p`, in order; `override` gives
+    some of them other values."""
+    lines = []
+    for name, value in p.values.items():
+        value = override.get(name, value)
+        if name.endswith("#"):
+            lines.append(f"{name}:={_sharp(value * p.design_size)};")
+        else:
+            lines.append(f"{name}:={_literal(value)};")
+    return lines
+
+
 def driver_text(
     p: Params,
     base: Literal["knuth", "overlay"],
@@ -118,11 +131,26 @@ def driver_text(
         *prelude.splitlines(),
         f'font_identifier:="CPM"; font_size {p.design_size:.10g}pt#;',
     ]
-    for name, value in p.values.items():
-        if name.endswith("#"):
-            lines.append(f"{name}:={_sharp(value * p.design_size)};")
-        else:
-            lines.append(f"{name}:={_literal(value)};")
+    lines += _parameter_lines(p)
     lines += [f"{name}:={_literal(v)};" for name, v in (forced or {}).items()]
     lines.append(f"generate {target}")
+    return "\n".join(lines) + "\n"
+
+
+def quote_driver_text(p: Params, omit: frozenset[str] = frozenset()) -> str:
+    """A METAFONT driver for the straight quotes at `p` (cpmquote.mf's
+    reference): Knuth's own romsub.mf with ligs=0, where he draws "Straight
+    single quote" at oct"015" and "Straight double quotes" at oct"042"
+    (tools.space.overlay.KNUTH_QUOTE_CODES maps them to ours), after his
+    cmbase with the overlay's bulb deviations other than `omit` (as the
+    "knuth" driver). The run draws romsub's other substitutes too."""
+    if "ligs" not in p.values:
+        raise ValueError("no ligs parameter to set to 0")
+    lines = [
+        "if unknown cmbase: input cmbase fi",
+        *knuth_prelude(frozenset(omit)).splitlines(),
+        f'font_identifier:="CPM"; font_size {p.design_size:.10g}pt#;',
+    ]
+    lines += _parameter_lines(p, ligs=0)
+    lines += ["mode_setup; font_setup;", "input romsub;", "bye."]
     return "\n".join(lines) + "\n"

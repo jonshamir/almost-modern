@@ -19,6 +19,7 @@ from tools.space.generate import (
     cache_key,
     chars_at,
     reference_at,
+    tfm_at,
 )
 
 
@@ -53,8 +54,11 @@ def test_cmr10_anchor_equals_phase1_overlay_run(tmp_path):
 
 @pytest.mark.tex
 def test_reference_at_anchor_matches_knuth_tfm():
+    # Knuth's codes, and the straight quotes (0o200, 0o201) merged in
     _, widths = reference_at(ANCHORS["cmr10"])
-    assert widths == pytest.approx(reference_widths("cmr10", Path(tempfile.mkdtemp())))
+    assert {0o200, 0o201} <= widths.keys()
+    roman = {c: w for c, w in widths.items() if c < 128}
+    assert roman == pytest.approx(reference_widths("cmr10", Path(tempfile.mkdtemp())))
 
 
 @pytest.mark.tex
@@ -66,6 +70,13 @@ def test_second_call_is_served_from_the_cache(monkeypatch):
     again, widths_again = reference_at(DEFAULT)
     assert again.chars.keys() == gf.chars.keys()
     assert widths_again == widths
+
+
+def test_cache_key_dispatches_quotes_to_their_driver():
+    p = params_at(DEFAULT)
+    assert cache_key(p, "quotes", {}) not in (cache_key(p, "knuth", {}), cache_key(p, "overlay", {}))
+    with pytest.raises(ValueError):
+        cache_key(p, "quotes", {"cpm_a_foot": 1})
 
 
 def test_cache_key_changes_with_overlay(tmp_path, monkeypatch):
@@ -255,3 +266,24 @@ def test_forced_a_advance_moves_by_a_quarter_u(font, forced, sign):
     quarter_u = 0.25 * params_at(loc).values["u#"] * UPM
     moved = _a_advance(loc, {"cpm_a_foot": forced}) - _a_advance(loc)
     assert moved == pytest.approx(sign * quarter_u, abs=0.1)
+
+
+@pytest.mark.tex
+def test_tfm_at_is_the_overlay_runs_own():
+    path = tfm_at(DEFAULT)
+    assert path.parent == generate.CACHE / path.stem.removeprefix("cpm_") and path.exists()
+
+
+@pytest.mark.tex
+def test_a_run_without_a_tfm_leaves_no_marker(fresh_cache, monkeypatch):
+    real = generate.run_mp
+
+    def no_tfm(*args, **kwargs):
+        res = real(*args, **kwargs)
+        res.tfm.unlink()
+        return res
+
+    monkeypatch.setattr(generate, "run_mp", no_tfm)
+    with pytest.raises(GenerationError, match="no TFM"):
+        chars_at(DEFAULT)
+    assert not list(fresh_cache.glob("*/chars.pkl"))
