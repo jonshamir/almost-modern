@@ -10,18 +10,20 @@ unless --woff2 names another. Exits 2 without a font, 1 without Chrome, if
 TeX fails, or if the page's web font does not load in Chrome (a screenshot in
 a fallback face is no evidence).
 
-    python -m tools.check.browser_text --closeup [--woff2 PATH] [--out DIR]
-
-writes instead straight-quotes-after-f.png and .md: the words of CLOSEUP_WORDS
-at CLOSEUP_EM_PX CSS px per em, with typed straight quotes in the browser and
-TeX's setting with curly quotes beside each, at CLOSEUP_FONTS; the note gives, from the font's kerning and outlines (the TTF
-beside the WOFF2, shaped and drawn by HarfBuzz), the room between f or ff
-and the quote after it.
-
 Each block is one of SPECIMEN_FONTS: `TEXT` in the variable font at that
 Knuth font's location, with TeX's setting of it in Knuth's font beside it
 (under it where the window is too narrow for both). One em is EM_PX CSS px on
 both sides.
+
+    python -m tools.check.browser_text --closeup [--woff2 PATH] [--out DIR]
+
+writes instead straight-quotes-after-f.png and .md. The note tabulates the
+room between f or ff and the quote after it for the words of CLOSEUP_WORDS at
+all 21 anchors, with typed straight quotes and with TeX's curly ones, from the
+font's kerning and outlines (the TTF beside the WOFF2, shaped and drawn by
+HarfBuzz). The picture sets the words at CLOSEUP_EM_PX CSS px per em, in the
+browser beside TeX, at CLOSEUP_FONTS and at every other anchor where a
+straight quote overlaps.
 """
 
 from __future__ import annotations
@@ -232,8 +234,9 @@ def screenshot(html: Path, png: Path, width: int = 1600) -> bool:
 
 # --- f and ff before typed straight quotes, close up --------------------------
 
-# the bold and the slanted anchors beside cmr10; cmbxsl10 is the bold slanted
-CLOSEUP_FONTS = ("cmr10", "cmbx12", "cmsl10", "cmbxsl10")
+# pictured whatever the figures say: cmr10, the bold (cmb10 at the default
+# width, cmbx12 extended), the slanted and the bold slanted
+CLOSEUP_FONTS = ("cmr10", "cmb10", "cmbx12", "cmsl10", "cmbxsl10")
 # (typed, as TeX sets it: its text fonts have only the curly quotes)
 CLOSEUP_WORDS = (
     ("Chief's", "Chief\u2019s"),
@@ -272,11 +275,11 @@ same word in Knuth's font, with its curly quotes. {em} px per em.</p>
 """
 
 
-def closeup_html(woff2_url: str) -> str:
+def closeup_html(woff2_url: str, fonts: tuple[str, ...] = CLOSEUP_FONTS) -> str:
     """The close-up page, with the font at `woff2_url` and TeX's PNGs
     tex-<font>-<word number>.png beside the page."""
     blocks = []
-    for font in CLOSEUP_FONTS:
+    for font in fonts:
         loc = fvar_location(ANCHORS[font])
         settings = ", ".join(f"'{t}' {getattr(loc, t) + 0:.12g}" for t in TAGS)
         rows = "\n".join(
@@ -410,59 +413,105 @@ def pair_gap(ttf: Path, loc, word: str) -> Gap:
     )
 
 
-def closeup_report(woff2: str, ttf: Path, hb_version: str, gaps: dict) -> str:
+def overlap(gap: Gap) -> str:
+    """"CROSS" where the two inks meet, "OVERHANG" where one only reaches
+    over the other side by side (a negative horizontal room, inks clear),
+    else ""."""
+    if gap.distance == 0:
+        return "CROSS"
+    return "OVERHANG" if gap.horizontal is not None and gap.horizontal < 0 else ""
+
+
+def closeup_fonts(gaps: dict) -> tuple[str, ...]:
+    """The anchors to picture: CLOSEUP_FONTS, and any other where a straight
+    quote of `gaps` (closeup_report's) overlaps."""
+    over = {font for (font, *_), (typed, _) in gaps.items() if overlap(typed)}
+    return tuple(a for a in ANCHORS if a in CLOSEUP_FONTS or a in over)
+
+
+def _overlaps(gaps: dict, which: int) -> str:
+    """Every anchor and word whose quote (0: straight, 1: curly) overlaps,
+    one entry per word: its anchors, each with the horizontal room."""
+    words: dict[str, list[str]] = {}
+    for (font, *names), pair in gaps.items():
+        g = pair[which]
+        if overlap(g):
+            room = "no shared height" if g.horizontal is None else f"{g.horizontal:+.1f}"
+            clear = ", inks clear" if overlap(g) == "OVERHANG" else ""
+            words.setdefault(names[which], []).append(f"{font} {room}{clear}")
+    return "; ".join(f"`{w}` at {', '.join(at)}" for w, at in words.items()) or "none"
+
+
+def closeup_report(woff2: str, ttf: Path, woff2_sha256: str, hb_version: str, gaps: dict) -> str:
     """The close-up's note: `gaps` is {(font, typed, as TeX sets it):
     (Gap, Gap)}, typed's and curly's."""
 
     def room(g: Gap) -> str:
         horizontal = "none" if g.horizontal is None else f"{g.horizontal:+.1f}"
-        return f"{g.kern:+d} | {horizontal} | {g.distance:.1f}"
+        mark = overlap(g)
+        return f"{g.kern:+d} | {horizontal} | {g.distance:.1f} | {f'**{mark}**' if mark else ''}"
 
+    shared = [(g.horizontal, font, typed) for (font, typed, _), (g, _) in gaps.items() if g.horizontal is not None]
+    tightest = min(shared, default=None)
     lines = [
         f"`python -m tools.check.browser_text --closeup --woff2 {shlex.quote(woff2)}`",
         "",
         "# f and ff before typed straight quotes",
         "",
-        f"Font: `{ttf.name}`, sha256 `{_sha256(ttf)}` (the picture uses the WOFF2",
-        f"beside it). uharfbuzz {hb_version}. Picture: `straight-quotes-after-f.png`, the",
-        f"browser's setting at {CLOSEUP_EM_PX} px per em (1 px = {UPM / CLOSEUP_EM_PX:.1f} units) with TeX's curly",
-        "setting beside each word. No kerning was changed for this note.",
+        f"Font: `{ttf.name}`, sha256 `{_sha256(ttf)}` (measured). The picture,",
+        f"`straight-quotes-after-f.png`, uses the WOFF2 beside it, sha256 `{woff2_sha256}`.",
+        f"uharfbuzz {hb_version}. It shows the browser's setting at {CLOSEUP_EM_PX} px per em",
+        f"(1 px = {UPM / CLOSEUP_EM_PX:.1f} units) with TeX's curly setting beside each word, at",
+        f"{', '.join(closeup_fonts(gaps))}. No kerning was changed for this note.",
         "",
         f"Font units ({UPM} per em), from the font's kerns and outlines as HarfBuzz sets",
         "and draws them. `gap` is the least horizontal room, at any height both glyphs",
         "ink, from the rightmost ink of f or ff to the leftmost ink of the quote",
         "(negative: they overlap by that much side by side). `nearest` is the shortest",
-        "distance between the two inks in any direction (0: they touch or cross).",
-        "The curly columns are the same word with TeX's quotes.",
+        "distance between the two inks in any direction. **CROSS**: the two inks touch",
+        "or cross. **OVERHANG**: a negative gap, the inks still clear of each other.",
         "",
-        "| font | word | pair | kern | gap | nearest | curly pair | kern | gap | nearest |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "The curly columns are the same word with TeX's quotes: Knuth's setting, his",
+        "kerns included (the font's kerns are his at every anchor, `shaping.md`),",
+        "measured on the same outlines of this font, not on Knuth's bitmaps. cmr5 has",
+        'no ff ligature, so the pair there is the second f of "off" and "staff".',
+        "",
+        f"Straight quotes overlapping f or ff: {_overlaps(gaps, 0)}.",
+        "",
+        f"Curly quotes (TeX's setting) overlapping f or ff: {_overlaps(gaps, 1)}.",
+        "",
+    ]
+    if tightest:
+        lines += [f"Tightest straight-quote gap: {tightest[0]:+.1f}, `{tightest[2]}` at {tightest[1]}.", ""]
+    lines += [
+        "| anchor | word | straight pair | kern | gap | nearest | overlap | curly pair | kern | gap | nearest | overlap |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for (font, typed, _), (g, c) in gaps.items():
-        lines.append(
-            f"| {font} | `{typed}` | {' '.join(g.pair)} | {room(g)} | {' '.join(c.pair)} | {room(c)} |"
-        )
+        lines.append(f"| {font} | `{typed}` | {' '.join(g.pair)} | {room(g)} | {' '.join(c.pair)} | {room(c)} |")
     return "\n".join(lines) + "\n"
 
 
 def closeup(woff2: Path, out: Path) -> int:
-    """Writes straight-quotes-after-f.png and .md into `out`, from the font at `woff2` and the TTF beside it."""
+    """Writes straight-quotes-after-f.png and .md into `out`, from the font
+    at `woff2` and the TTF beside it."""
     ttf = woff2.with_suffix(".ttf")
     if not ttf.is_file():
         print(f"no font at {ttf} (the gaps are measured on the TTF beside the WOFF2)", file=sys.stderr)
         return 2
     gaps = {
         (font, typed, curly): tuple(pair_gap(ttf, ANCHORS[font], w) for w in (typed, curly))
-        for font in CLOSEUP_FONTS
+        for font in ANCHORS
         for typed, curly in CLOSEUP_WORDS
     }
+    fonts = closeup_fonts(gaps)
     png = out / "straight-quotes-after-f.png"
     # the page and TeX's PNGs are only the picture's parts: not kept
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         page = work / "straight-quotes-after-f.html"
-        page.write_text(closeup_html(woff2.resolve().as_uri()), encoding="utf-8")
-        words = [(font, i, curly) for font in CLOSEUP_FONTS for i, (_, curly) in enumerate(CLOSEUP_WORDS)]
+        page.write_text(closeup_html(woff2.resolve().as_uri(), fonts), encoding="utf-8")
+        words = [(font, i, curly) for font in fonts for i, (_, curly) in enumerate(CLOSEUP_WORDS)]
         jobs = [
             (tex_png, (f, work / f"tex-{f}-{i}.png"), {"lines": (w,), "em": CLOSEUP_EM_PX, "line_px": CLOSEUP_LINE_PX})
             for f, i, w in words
@@ -477,7 +526,7 @@ def closeup(woff2: Path, out: Path) -> int:
         except FontNotLoaded as e:
             print(e, file=sys.stderr)
             return 1
-    note = closeup_report(_shown(woff2), ttf, _hb_version(), gaps)
+    note = closeup_report(_shown(woff2), ttf, _sha256(woff2), _hb_version(), gaps)
     (out / "straight-quotes-after-f.md").write_text(note, encoding="utf-8")
     print(f"wrote {png} and {out / 'straight-quotes-after-f.md'}")
     return 0

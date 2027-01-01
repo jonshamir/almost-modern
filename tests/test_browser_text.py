@@ -1,5 +1,7 @@
 """The browser specimen (tools/check/browser_text.py)."""
 
+import hashlib
+
 import pytest
 
 from tools.check import browser_text
@@ -7,6 +9,7 @@ from tools.check.browser_text import QUOTES_TEXT, SPECIMEN_FONTS, specimen_html,
 
 needs_chrome = pytest.mark.skipif(browser_text._chrome() is None, reason="needs Chrome or Chromium")
 from tools.check.shaping import TEXT
+from tools.space.axes import ANCHORS
 
 
 def test_specimen_html():
@@ -99,12 +102,32 @@ def test_cli_exits_1_when_the_web_font_does_not_load(tmp_path, monkeypatch, caps
 
 def test_closeup_html_sets_straight_quotes_beside_texs_curly_ones():
     html = browser_text.closeup_html("font.woff2")
-    assert browser_text.CLOSEUP_FONTS == ("cmr10", "cmbx12", "cmsl10", "cmbxsl10")
+    assert browser_text.CLOSEUP_FONTS == ("cmr10", "cmb10", "cmbx12", "cmsl10", "cmbxsl10")
     assert html.count("font-variation-settings") == len(browser_text.CLOSEUP_FONTS)
     assert f"font-size: {browser_text.CLOSEUP_EM_PX}px" in html
     for word in ("Chief's", '"off"', "staff's", '"if"'):
         assert f'<div class="set">{word}</div>' in html
     assert all(f'src="tex-{f}-{i}.png"' in html for f in browser_text.CLOSEUP_FONTS for i in range(4))
+    assert "cmr5" not in html and "tex-cmr5-0.png" in browser_text.closeup_html("font.woff2", ("cmr5",))
+
+
+def _gap(horizontal, distance):
+    return browser_text.Gap(("f", "quotesingle"), 0, horizontal, distance)
+
+
+@pytest.mark.parametrize(
+    "gap, mark",
+    [((12.0, 11.5), ""), ((-26.2, 0.0), "CROSS"), ((-3.0, 40.0), "OVERHANG"), ((None, 0.0), "CROSS")],
+)
+def test_overlap_mark(gap, mark):
+    assert browser_text.overlap(_gap(*gap)) == mark
+
+
+def test_closeup_fonts_take_in_every_anchor_whose_straight_quote_overlaps():
+    clear, over = _gap(12.0, 11.5), _gap(-1.0, 0.0)
+    gaps = {("cmbx8", "staff's", "c"): (over, clear), ("cmr5", "staff's", "c"): (clear, over)}
+    # in the anchors' order; a curly overlap alone adds no anchor
+    assert browser_text.closeup_fonts(gaps) == ("cmr10", "cmb10", "cmbx8", "cmbx12", "cmsl10", "cmbxsl10")
 
 
 def test_tex_source_takes_other_lines_and_sizes():
@@ -184,3 +207,7 @@ def test_cli_closeup_writes_the_note_and_the_picture(tmp_path, monkeypatch):
     note = (tmp_path / "out" / "straight-quotes-after-f.md").read_text()
     assert note.startswith("`python -m tools.check.browser_text --closeup") and "+12.0" in note
     assert "Chief's" in pages[0]
+    # every anchor is in the table, and the overlaps are said, or that there are none
+    assert all(f"| {a} | `staff's` |" in note for a in ANCHORS)
+    assert "Straight quotes overlapping f or ff: none." in note
+    assert f"sha256 `{hashlib.sha256(b'woff2').hexdigest()}`" in note
