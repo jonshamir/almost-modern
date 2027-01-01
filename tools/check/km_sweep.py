@@ -25,8 +25,10 @@ stands, one job per setting and glyph (sweep_job):
 5. the redundant points dropped (drop_glyph).
 
 `run` then counts each setting's TrueType points over the sample, names the
-glyphs failing at the anchors (at the tolerance used: at the floor, which
-the search keeps unjudged, they are judged here), and splices the sample
+glyphs failing an anchor check and the rounding defects left (judged,
+at the tolerance used: at the floor, which the search keeps unjudged, they
+are judged here; the font ships with some defects, so only more than the
+current setting's count against a setting), and splices the sample
 into the step 3 font (`src`'s TTF) for the whole-font WOFF2, against that
 font's own compiled the same way. CURRENT's row is the check that the sweep
 reproduces the font: its points must be steps/drop.json's for the sample,
@@ -64,6 +66,16 @@ COMMAND = "python -m tools.check.km_sweep"
 
 SETTINGS = [(m, k_max) for m in (1, 2) for k_max in (2, 3, 4, 5)]
 CURRENT = (EngineConfig().m, plan.K_MAX)
+M_VALUES = (1, 2)
+
+
+def settings_for(ms) -> list[tuple[int, int]]:
+    """The SETTINGS whose m is one of `ms`, in SETTINGS' order. ValueError
+    if that leaves out CURRENT (the row that checks the sweep)."""
+    out = [s for s in SETTINGS if s[0] in set(ms)]
+    if CURRENT not in out:
+        raise ValueError(f"m {sorted(set(ms))}: the current setting {CURRENT} must be swept")
+    return out
 
 
 @contextmanager
@@ -201,9 +213,11 @@ def _pool(jobs, workers, quiet=False):
     return run_parallel(jobs, workers, quiet=quiet)
 
 
-def run(src: Path = SRC, workers: int | None = None, say=lambda line: print(line, flush=True)) -> dict:
-    """Every setting x sample glyph in one pool, then the sample spliced per
-    setting into the step 3 font (see the module's doc)."""
+def run(
+    src: Path = SRC, workers: int | None = None, ms=M_VALUES, say=lambda line: print(line, flush=True)
+) -> dict:
+    """Every setting (of settings_for(ms)) x sample glyph in one pool, then
+    the sample spliced per setting into the step 3 font (see the module's doc)."""
     from tools.build.quantize import PaintInk
     from tools.check.point_reduction import SAMPLE, counts
     from tools.space.axes import DEFAULT
@@ -212,6 +226,7 @@ def run(src: Path = SRC, workers: int | None = None, say=lambda line: print(line
     from tools.space.tolerance import anchor_checks, anchor_refs, committed_caps, read_src
 
     start = time.perf_counter()
+    settings = settings_for(ms)
     src = Path(src)
     source = read_src(src)
     if source.locs[0] != DEFAULT:
@@ -231,7 +246,7 @@ def run(src: Path = SRC, workers: int | None = None, say=lambda line: print(line
         )
     # the new settings first, the largest glyphs first: the pool's tail is short
     order = sorted(
-        ((s, n) for s in SETTINGS for n in SAMPLE),
+        ((s, n) for s in settings for n in SAMPLE),
         key=lambda sn: (sn[0] == CURRENT, -_count(source.cubic[sn[1]][0])),
     )
     jobs = [
@@ -240,7 +255,7 @@ def run(src: Path = SRC, workers: int | None = None, say=lambda line: print(line
         for (m, k), n in order
         for g in [per_glyph[n]]
     ]  # fmt: skip
-    say(f"{len(jobs)} jobs: {len(SETTINGS)} settings x {len(SAMPLE)} glyphs, workers {workers or 'default'}")
+    say(f"{len(jobs)} jobs: {len(settings)} settings x {len(SAMPLE)} glyphs, workers {workers or 'default'}")
     results = _pool(jobs, workers)
     pool_seconds = time.perf_counter() - start
     by = {}
@@ -249,17 +264,17 @@ def run(src: Path = SRC, workers: int | None = None, say=lambda line: print(line
     WORK.mkdir(parents=True, exist_ok=True)
     (WORK / "results.pkl").write_bytes(pickle.dumps(by, protocol=4))
     say(f"pool: {pool_seconds / 60:.1f} min wall; results in {WORK / 'results.pkl'}")
-    return summarize(by, src, source, workers, start)
+    return summarize(by, src, source, workers, start, settings)
 
 
-def summarize(by: dict, src: Path, source, workers, start: float) -> dict:
+def summarize(by: dict, src: Path, source, workers, start: float, settings=SETTINGS) -> dict:
     """The sweep's data from the jobs' results (`by`: (setting, glyph) ->
     sweep_job's dict): the splices, the current row's checks, the rows."""
     from tools.check.point_reduction import SAMPLE
     from tools.space.tolerance import FLOOR, TOLERANCE_CHOICES
 
     ttf = src / "ComputerPostmodern[wght,wdth,opsz,slnt].ttf"
-    ok = [s for s in SETTINGS if not any("plan_error" in by[(s, n)] for n in SAMPLE)]
+    ok = [s for s in settings if not any("plan_error" in by[(s, n)] for n in SAMPLE)]
     jobs = [(font_job, (str(ttf),), {})] + [
         (splice_job, (str(ttf), str(src), {n: by[(s, n)] for n in SAMPLE}), {}) for s in ok
     ]
@@ -285,7 +300,7 @@ def summarize(by: dict, src: Path, source, workers, start: float) -> dict:
         )
 
     rows = []
-    for m, k in SETTINGS:
+    for m, k in settings:
         glyphs = {n: {key: v for key, v in by[((m, k), n)].items() if key not in ("masters", "on", "ends")}
                   for n in SAMPLE}  # fmt: skip
         errors = {n: g["plan_error"] for n, g in glyphs.items() if "plan_error" in g}
@@ -296,7 +311,7 @@ def summarize(by: dict, src: Path, source, workers, start: float) -> dict:
             "points": [sum(g["points"][0] for g in good), sum(g["points"][1] for g in good)],
             "cubic_points": sum(g["cubic_points"] for g in good),
             "tolerances": {f"{t:g}": sum(1 for g in good if g["tolerance"] == t) for t in TOLERANCE_CHOICES},
-            "failing": sorted(n for n, g in glyphs.items() if g.get("failures")),
+            **judged(glyphs),
             "plan_errors": errors,
             "woff2": spliced[(m, k)]["bytes"]["woff2"] if (m, k) in spliced else None,
             "bytes": spliced[(m, k)]["bytes"] if (m, k) in spliced else None,
@@ -311,6 +326,7 @@ def summarize(by: dict, src: Path, source, workers, start: float) -> dict:
         "floor": FLOOR,
         "font": font,
         "settings": rows,
+        "m_not_run": sorted({m for m, _ in SETTINGS} - {m for m, _ in settings}),
         "current_check": {"points": True, "cubic": True, "coordinates": True, "bytes": True,
                           "drop_record": str(DROP_RECORD.relative_to(ROOT))},  # fmt: skip
         "workers": workers,
@@ -322,8 +338,36 @@ def _total(row: dict) -> int:
     return sum(row["points"])
 
 
-def _passes(row: dict) -> bool:
-    return not row["plan_errors"] and not row["failing"]
+DEFECTS = "defects left: "  # judge's failure for rounding's defects, the others are anchor checks
+
+
+def judged(glyphs: dict) -> dict:
+    """A row's verdicts from its glyphs (sweep_job's results): `failing`,
+    the glyphs failing a check of measure.anchor_check, and `defects`, the
+    defect pixels rounding left, by glyph (summed over the masters). The
+    build ships with rounding's defects (a warning, not a failure): they
+    count against a setting only where they exceed the current setting's."""
+    failing, defects = [], {}
+    for n, g in glyphs.items():
+        fs = g.get("failures", [])
+        if any(not f.startswith(DEFECTS) for f in fs):
+            failing.append(n)
+        px = sum(int(f[len(DEFECTS):].split()[0]) for f in fs if f.startswith(DEFECTS))
+        if px:
+            defects[n] = px
+    return {"failing": sorted(failing), "defects": defects}
+
+
+def _more_defects(row: dict, cur: dict) -> list[str]:
+    """The glyphs with more rounding defects in `row` than in `cur`."""
+    d, c = row.get("defects", {}), cur.get("defects", {})
+    return sorted(n for n in d if d[n] > c.get(n, 0))
+
+
+def _passes(row: dict, cur: dict) -> bool:
+    """Planned, no glyph failing an anchor check, and no glyph with more
+    rounding defects than at the current setting."""
+    return not row["plan_errors"] and not row["failing"] and not _more_defects(row, cur)
 
 
 def _row(data: dict, setting) -> dict:
@@ -331,16 +375,17 @@ def _row(data: dict, setting) -> dict:
 
 
 def best(data: dict) -> dict | None:
-    """The setting with the fewest sample points among those passing every
-    anchor (planned, no glyph failing), if it has fewer than the current
-    setting; else None."""
+    """The setting with the fewest sample points among those that pass
+    (_passes: planned, every anchor check passing, no more rounding defects
+    than the current setting's), if it has fewer than the current setting;
+    else None."""
     cur = _row(data, data["current"])
-    passing = [r for r in data["settings"] if _passes(r) and _total(r) < _total(cur)]
+    passing = [r for r in data["settings"] if _passes(r, cur) and _total(r) < _total(cur)]
     return min(passing, key=_total) if passing else None
 
 
 def _pct(a: float, b: float) -> str:
-    return f"{100 * (a - b) / b:+.1f}%"
+    return f"{100 * (a - b) / b:+.2f}%"
 
 
 def markdown(data: dict) -> str:
@@ -360,13 +405,21 @@ def markdown(data: dict) -> str:
         f"({', '.join(data['sample'])}) through the build as it stands: the plan across the "
         "masters, the outlines, the refit, the per-glyph cu2qu search (1, 0.5, then 0.25 "
         "units), judged at the anchors that are masters, and the redundant-point drop. Points "
-        "are TrueType points of the default master, over the sample. A glyph fails when a "
-        "check of `measure.anchor_check` fails at the tolerance it gets (at 0.25, kept "
-        "unjudged by the build's search, it is judged here). Interior points are not measured.",
+        "are TrueType points of the default master, over the sample. Each glyph is judged at "
+        "the tolerance it gets (at 0.25, kept unjudged by the build's search, it is judged "
+        "here): it fails when a check of `measure.anchor_check` fails at an anchor. Rounding's "
+        "defects left (pixels, summed over the masters) are shown apart: the font ships with "
+        "some (a build warning, not a failure), so a setting fails on them only where a glyph "
+        "has more than at the current setting. A setting passes when it is planned, no glyph "
+        "fails an anchor check and no glyph has more defects. Interior points are not measured.",
         "",
+        *([f"m = {', '.join(map(str, data['m_not_run']))} was not run, at Jon's call: the extra arc "
+           "cubics per join or cap add points, so it would only cost time (about 35 minutes).", ""]
+          if data.get("m_not_run") else []),
         "| m | K_MAX | points (on + off) | vs current | cubic points | tolerances 1 / 0.5 / 0.25 "
-        "| failing at the anchors | whole-font WOFF2 (B) | vs the font | job minutes |",
-        "|---|---|---:|---:|---:|---|---|---:|---:|---:|",
+        "| failing an anchor check | rounding defects left (px) | passes | whole-font WOFF2 (B) "
+        "| vs the font | job minutes |",
+        "|---|---|---:|---:|---:|---|---|---|---|---:|---:|---:|",
     ]
     for r in data["settings"]:
         mark = " **(current)**" if [r["m"], r["k_max"]] == list(data["current"]) else ""
@@ -375,21 +428,25 @@ def markdown(data: dict) -> str:
             fails = "cannot be planned: " + ", ".join(sorted(r["plan_errors"]))
         else:
             fails = ", ".join(r["failing"]) or "none"
+        more = _more_defects(r, cur)
+        defects = ", ".join(f"{n} {px}" + (" (more)" if n in more else "")
+                            for n, px in sorted(r.get("defects", {}).items())) or "none"  # fmt: skip
+        verdict = "yes" if _passes(r, cur) else "no"
         on, off = r["points"]
         vs = _pct(_total(r), _total(cur)) if not r["plan_errors"] else "—"
         w = f"{r['woff2']}" if r["woff2"] is not None else "—"
         wv = _pct(r["woff2"], font) if r["woff2"] is not None else "—"
         out.append(
             f"| {r['m']} | {r['k_max']}{mark} | {on} + {off} = {on + off} | {vs} | {r['cubic_points']} | {tol} "
-            f"| {fails} | {w} | {wv} | {r['seconds'] / 60:.1f} |"
+            f"| {fails} | {defects} | {verdict} | {w} | {wv} | {r['seconds'] / 60:.1f} |"
         )
     b = best(data)
     out += [""]
     if b is None:
-        out.append("No setting passing every anchor has fewer sample points than the current one.")
+        out.append("No setting that passes has fewer sample points than the current one.")
     else:
         out.append(
-            f"The setting with the fewest sample points that passes every anchor: m = {b['m']}, "
+            f"The setting with the fewest sample points that passes: m = {b['m']}, "
             f"K_MAX = {b['k_max']}, {_total(b)} points against {_total(cur)} "
             f"({_pct(_total(b), _total(cur))}), whole-font WOFF2 {b['woff2']} B against the "
             f"font's {font} B ({_pct(b['woff2'], font)})."
@@ -461,7 +518,7 @@ def figure(data: dict, path: Path) -> None:
             xs = [r["k_max"] for r in rows]
             ax.plot(xs, ys, color=colors.get(m, "#333"), lw=1.2, label=f"m = {m}")
             for r, x, y in zip(rows, xs, ys):
-                ok = _passes(r)
+                ok = _passes(r, cur)
                 ax.scatter([x], [y], s=36, zorder=3, color=colors.get(m, "#333") if ok else "white",
                            edgecolors=colors.get(m, "#333"), lw=1.2)  # fmt: skip
                 if r is cur or (r["m"], r["k_max"]) == tuple(data["current"]):
@@ -474,7 +531,7 @@ def figure(data: dict, path: Path) -> None:
         ax.set_xlabel("K_MAX (most cubics per offset segment)")
         ax.set_title(title, fontsize=9)
         ax.grid(alpha=0.3)
-    axes[0].legend(fontsize=8, title="filled: passes every anchor; ringed: current", title_fontsize=7)
+    axes[0].legend(fontsize=8, title="filled: passes; ringed: current", title_fontsize=7)
     axes[1].axhline(0, color="#888", lw=0.6)
     axes[1].set_ylabel("%")
     fig.suptitle("k/m sweep after the point reduction: a measurement only, nothing adopted", fontsize=10)
@@ -497,17 +554,22 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--src", type=Path, default=SRC, help="the step 3 font's build directory")
     ap.add_argument("--workers", type=int)
+    ap.add_argument("--m", type=int, nargs="+", default=list(M_VALUES), metavar="M",
+                    help="sweep only the settings with these m (default: %(default)s)")
     ap.add_argument("--report-only", action="store_true",
                     help=f"rewrite the markdown and figure from {EVIDENCE / 'km-sweep.json'}")  # fmt: skip
     args = ap.parse_args(argv)
     if args.report_only:
         data = json.loads((EVIDENCE / "km-sweep.json").read_text())
+        for r in data["settings"]:
+            if r["glyphs"]:
+                r.update(judged(r["glyphs"]))
     else:
-        data = run(args.src.resolve(), args.workers)
+        data = run(args.src.resolve(), args.workers, args.m)
     paths = write(data)
     b = best(data)
     print("written: " + ", ".join(str(p.relative_to(ROOT)) for p in paths))
-    print("best passing every anchor: " + ("none" if b is None else f"m {b['m']}, K_MAX {b['k_max']}"))
+    print("best that passes: " + ("none" if b is None else f"m {b['m']}, K_MAX {b['k_max']}"))
     return 0
 
 

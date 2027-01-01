@@ -1,6 +1,6 @@
 """The k/m sweep after the point reduction (tools/check/km_sweep.py)."""
 
-from tools.check.km_sweep import CURRENT, SETTINGS, best, markdown, with_k_max
+from tools.check.km_sweep import CURRENT, SETTINGS, best, judged, markdown, settings_for, with_k_max
 from tools.geom import plan
 from tools.geom.engine import EngineConfig
 
@@ -52,3 +52,25 @@ def test_best_is_the_smallest_setting_passing_every_anchor():
     assert best(data)["k_max"] == 3  # (1, 2) fails at o, (2, 2) cannot be planned
     data["settings"] = data["settings"][:1] + data["settings"][2:]
     assert best(data) is None  # nothing passing beats the current setting
+
+
+def test_m_1_restricts_the_sweep_to_the_four_m_1_settings():
+    assert settings_for([1]) == [(1, 2), (1, 3), (1, 4), (1, 5)] and CURRENT in settings_for([1])
+    assert settings_for([1, 2]) == SETTINGS
+    data = fake_sweep_data()
+    data["settings"], data["m_not_run"] = data["settings"][:3], [2]
+    assert "m = 2 was not run, at Jon's call" in markdown(data)
+
+
+def test_defects_count_only_beyond_the_current_settings():
+    glyphs = {"e": {"failures": ["defects left: 4 px at master 13"]},
+              "g": {"failures": ["defects left: 1 px at master 2", "defects left: 3 px at master 5"]},
+              "o": {"failures": ["o: tight 2.5 > 2"]}, "H": {"failures": []}}  # fmt: skip
+    assert judged(glyphs) == {"failing": ["o"], "defects": {"e": 4, "g": 4}}
+    data = fake_sweep_data()
+    data["settings"][0]["defects"] = {"e": 4}  # the current setting ships with them
+    data["settings"][1]["defects"] = {"e": 4}
+    assert best(data)["k_max"] == 3
+    data["settings"][1]["defects"] = {"e": 5}
+    assert best(data) is None
+    assert "e 5 (more)" in markdown(data)
