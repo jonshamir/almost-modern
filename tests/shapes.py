@@ -131,3 +131,38 @@ def outline_without_negatives(ch: Char) -> Outline:
     anti-goal case, small distances and the feature gone."""
     keep = [i for i in ch.items if i.sign > 0 and i.op not in NEG_OPS]
     return build_outline(dataclasses.replace(ch, items=keep))
+
+
+def squares_font(tmp_path, locs, sizes, glyphs=12):
+    """A designspace of square glyphs, one master per location, compiled
+    without paint (NO_PAINT: synthetic glyphs have none, so rounding is held
+    to their own outlines only)."""
+    import ufoLib2
+
+    from tools.build.variable import NO_PAINT, compile_designspace, designspace
+    from tools.space.masters import Master
+
+    sources = []
+    for i, (loc, (w, h)) in enumerate(zip(locs, sizes)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        for k in range(glyphs):
+            g = font.newGlyph(f"g{k}")
+            g.width = 300
+            pen = g.getPen()
+            x0, top, right = k * 0.37 * (i + 1), h + k, w + 3 * k + k * 0.37 * (i + 1)
+            pen.moveTo((x0, 0))
+            for p in ((x0, top), (right, top), (right, 0)):
+                pen.lineTo(p)
+            pen.closePath()
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((Master(loc, {}, {}), path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ttf = tmp_path / "t.ttf"
+    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    return ttf, ds

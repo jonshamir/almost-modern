@@ -451,8 +451,9 @@ def test_workers_reach_the_plans_and_the_build(tmp_path, monkeypatch):
         seen["plan"] = workers
         return {}
 
-    def build(ms, out_dir, plans=None, outline_cache=None, workers=None):
+    def build(ms, out_dir, plans=None, outline_cache=None, workers=None, quantize_cache=None):
         seen["build"] = workers
+        seen["caches"] = (outline_cache, quantize_cache)
 
     monkeypatch.setattr(P, "build_variable", build)
     path = tmp_path / "masters.json"
@@ -460,7 +461,8 @@ def test_workers_reach_the_plans_and_the_build(tmp_path, monkeypatch):
         {"location": {"wght": 400, "wdth": 100, "opsz": 10, "slnt": 0}, "reason": "default (cmr10)"},
     ]}))
     P.build_committed(tmp_path / "a", path, lambda locs: locs, plan, build, workers=4)
-    assert seen == {"plan": 4, "build": 4}
+    assert seen == {"plan": 4, "build": 4, "caches": (P.OUTLINE_CACHE, P.QUANTIZE_CACHE)}
+    assert P.QUANTIZE_CACHE == P.CACHE / "quantize"
     search = P._Search([], None, build, None, plan, 3, tmp_path, False, lambda s: None)
     assert search.build_kwargs["workers"] == 3
 

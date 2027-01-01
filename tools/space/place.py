@@ -115,6 +115,7 @@ EVIDENCE = ROOT / "notes" / "evidence" / "phase2" / "placement.md"
 BUILD = ROOT / "build" / "place"
 PLAN_CACHE = CACHE / "plans"
 OUTLINE_CACHE = CACHE / "outlines"
+QUANTIZE_CACHE = CACHE / "quantize"  # tools.build.convert's, by glyph_key
 COMMAND = "python -m tools.space.place"
 MAX_MASTERS = 120  # a search that needs more is stopped
 
@@ -426,11 +427,12 @@ def _generate(generate: Callable, locs: list[Location], workers: int | None) -> 
 
 def _build_kwargs(build: Callable, workers: int | None) -> dict:
     """What build_variable takes besides the masters and plans: the outline
-    cache, and `workers` (its own default, all cores but two, is 2 on a
-    4-core CI runner). Nothing for a test's stand-in."""
+    and quantize caches, and `workers` (its own default, all cores but two,
+    is 2 on a 4-core CI runner). Nothing for a test's stand-in."""
     if build is not build_variable:
         return {}
-    return {"outline_cache": OUTLINE_CACHE, **({} if workers is None else {"workers": workers})}
+    caches = {"outline_cache": OUTLINE_CACHE, "quantize_cache": QUANTIZE_CACHE}
+    return {**caches, **({} if workers is None else {"workers": workers})}
 
 
 class _Search:

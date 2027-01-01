@@ -13,7 +13,12 @@ merged into `main`: Knuth's kerns and f-ligatures (`kern`,
 and HarfBuzz sets English text as TeX does at the 21 anchors but for
 one-unit normalization differences Jon accepted: HarfBuzz is a unit off on 6
 advances at cmbx8 (`shaper-rounding.md`), 2 of which the test text reaches
-(`shaping.md`, both in `notes/evidence/phase3/browser-text/`). The Mac build is the source of
+(`shaping.md`, both in `notes/evidence/phase3/browser-text/`). Phase 3b
+(point reduction) complete, 2027-01-01, merged into `main`:
+points −29.2% and WOFF2 −17.7% with every anchor and interior point
+passing (`notes/evidence/phase3/point-reduction/steps.md`, measured before
+the browser-text merge; the merged font, 135 glyphs, passes 133 of 133 test
+points, and its hashes are in `masters.json`). The Mac build is the source of
 truth: the hashes in `sources/designspace/masters.json` are recorded from it,
 and CI's Linux designspace jobs run only by hand (a cold build does not
 finish on a 4-core runner within 6 h). Last updated 2027-01-01.
@@ -435,12 +440,20 @@ since exact anchors win over the budget.
       the 2.5 KB budget; accepted until then. Every anchor stays exact, and
       the four interior points in `measure.ACCEPTED_INTERIOR` should come
       back under 80 units.
-- [ ] Point reduction (`notes/phase3-point-reduction.md`, measured
+- [x] Point reduction (`notes/phase3-point-reduction.md`, measured
       2026-12-29): refit runs of cubics, cu2qu tolerance per glyph (at most
       1 unit) in the real build, then drop implied, collinear and coincident
       points; about −27% points and −19% WOFF2 with every anchor passing.
       Keep TrueType (CFF2 fails the anchors). Register the shape changes as
       deviations. Then re-run the k/m sweep (carried over from Phase 2).
+      Done (Phase 3b, 2027-01-01): points 22,434 → 15,874 (−29.2%), WOFF2
+      1,014,900 → 834,912 B (−17.7%), 0 of 21 anchors and 0 of 112 interior
+      points failing (`notes/evidence/phase3/point-reduction/steps.md`).
+      The k/m sweep (m = 1 only, Jon's call) is reported and awaits Jon:
+      K_MAX 3 saves 0.04% of the sample's points, 2 leaves more rounding
+      defects (ampersand, 61 px; no anchor check fails), 5 adds points
+      (`notes/evidence/phase3/km-sweep/km-sweep.md`). Rulings in
+      `notes/phase3-point-reduction-rulings.md`.
 - [ ] Overlap removal for static instances (carried over from Phase 2; the
       variable font keeps its overlaps and flags).
 - [ ] Look again at two hidden-master items from Phase 2: the 7 at wght 800,

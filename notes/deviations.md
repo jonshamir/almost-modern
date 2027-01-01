@@ -41,6 +41,38 @@ What the font has and Knuth's fonts do not. No shape of his changes.
 
 **Code.** tools/space/overlay.py (quote_text); tools/build/glyphs.py
 
+## Build-stage departures
+
+Made when the font is built, after the engine drew the shipped design: the reference the anchors are held to is unchanged, and the anchors' check measures the built font against it. Each effect is the difference of two step records (`tools/check/point_steps.py`; the records are in [steps/](evidence/phase3/point-reduction/steps)).
+
+### `refit-cubics`: Runs of cubics refitted as one
+
+**What changes.** Before cu2qu, consecutive cubics become one cubic with the run's end points and tangents wherever it lies within 0.25 units (UPM 2000) of the run in every master.
+
+**Why.** Fewer, longer segments (the spike's idea 6). 0.25 units is an eighth of the anchors' 2.
+
+**Decided.** Jon, 2026-12-30, the approved spec
+
+**Code.** tools/build/refit.py; tools/build/variable.py (REFIT_UNITS)
+
+**Evidence.** [notes/phase3-point-reduction.md](phase3-point-reduction.md), [notes/evidence/phase3/point-reduction/steps.md](evidence/phase3/point-reduction/steps.md)
+
+**Measured effect.** From `baseline` to `refit`: the largest rise of a glyph's worst tight distance over the 21 anchors is +0.50 units (quotedblleft); the largest fall −0.50 units (f_l); 6 glyphs rose; the worst tight after is 2.00 units (slash); points 22,434 → 19,963 (−11.0%) and WOFF2 1,014,900 → 963,020 bytes (−5.1%).
+
+### `cu2qu-per-glyph`: cu2qu tolerance per glyph
+
+**What changes.** Each glyph's cubics go to quadratics within its own tolerance, 1, 0.5 or 0.25 units (UPM 2000), the loosest at which it passes every check. It was 0.25 for every glyph.
+
+**Why.** The spike's idea 5, with "not above 1: at 2 the repair strains", from the spec.
+
+**Decided.** Jon, 2026-12-30, the approved spec
+
+**Code.** sources/designspace/cu2qu.json; tools/space/tolerance.py; tools/build/variable.py (committed_tolerances)
+
+**Evidence.** [notes/phase3-point-reduction.md](phase3-point-reduction.md), [notes/evidence/phase3/point-reduction/tolerance-search.md](evidence/phase3/point-reduction/tolerance-search.md), [notes/evidence/phase3/point-reduction/steps.md](evidence/phase3/point-reduction/steps.md)
+
+**Measured effect.** From `refit` to `tolerance`: the largest rise of a glyph's worst tight distance over the 21 anchors is +0.71 units (zero); the largest fall −0.88 units (quotedblleft); 42 glyphs rose; the worst tight after is 2.00 units (slash); points 19,963 → 15,887 (−20.4%) and WOFF2 963,020 → 835,644 bytes (−13.2%).
+
 ## How the effects are measured
 
 Each measured deviation is applied alone to Knuth's design (pixel constants at zero, every other deviation left out: `chars_at(loc, omit=...)`) and compared with Knuth's design; the last section compares the whole shipped design. Locations: the 21 anchors, the box's corners (wght 300/800 × wdth 80/135 × opsz 5/24, slnt 0), slnt −12 at the default, and one witness, wght 700 wdth 100 opsz 6, where Knuth's y loses its cut. Outlines come from the engine (build_outline) and are rasterised (up to 8 px per unit) on a window 40 units around the paint items that differ. *Added* and *removed* are ink areas in font units² (UPM 2000); the boundary distance is the Hausdorff distance between the two outlines' boundaries. A (glyph, location) pair is listed when its ink changes by at least 0.5 u² or Knuth's own pieces change their knot counts; bulb-nick's extra piece, painted at every location, is not counted by itself. Every comparison runs in a pool of worker processes, and outlines are built only for glyphs whose logged paint differs.

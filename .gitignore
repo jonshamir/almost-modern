@@ -9,6 +9,7 @@ venv/
 sources/designspace/*
 !sources/designspace/rules.json
 !sources/designspace/masters.json
+!sources/designspace/cu2qu.json
 /build/
 *.log
 *.mpx

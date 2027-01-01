@@ -20,14 +20,26 @@ other branch as `a.alt` and `seven.alt`), `ComputerPostmodern.designspace` and
   check_ligatures) as `liga` in every UFO's features.fea
   (tools.build.liga.liga_fea); add_liga_off empties `liga` in the ligs=1
   region, through GSUB FeatureVariations beside the rules' `rvrn`.
-- Coordinates: tools.build.quantize.quantize_masters converts every master
-  to quadratic together (interpolatable), within CUBIC_ERROR_UNITS, and
-  rounds it (to integers, or, at a master that takes fractions of others'
-  deltas, to those fractions plus whole numbers), repairing what rounding
-  breaks (a pinhole at a cusp, a slit at a crotch), so that each master's
-  outline keeps the engine's ink. ufo2ft.compileVariableTTF then compiles those
-  coordinates as they are, every point with its own delta (no IUP), so that
-  the font at a master's location is that master's coordinates exactly.
+- Coordinates: tools.build.quantize.quantize_fonts, glyph by glyph (one
+  tools.build.convert.convert_glyph job each, in a pool), refits runs of
+  cubics as one cubic where it lies within REFIT_UNITS (0.25 font units) of
+  the run in every master (tools.build.refit; a build-stage deviation,
+  tools.space.deviations), converts the glyph
+  in every master to quadratic together (interpolatable), within its
+  tolerance (`tolerances`, else CUBIC_ERROR_UNITS), and rounds it (to
+  integers, or, at a master that takes fractions of others' deltas, to
+  those fractions plus whole numbers), repairing what rounding breaks (a
+  pinhole at a cusp, a slit at a crotch), so that each master's outline
+  keeps the engine's ink. Then the points redundant in every master (an
+  implied, collinear or coincident point, exactly, in the default and every
+  tuple's deltas) go from every master alike (tools.build.redundant, step 3
+  of the point reduction; not a shape change). With `quantize_cache` (tools.space.place passes
+  QUANTIZE_CACHE) each glyph's result is kept by a digest of its inputs and
+  of the quantize code, and the same inputs give the same bytes from the
+  cache or not, with one worker or several. ufo2ft.compileVariableTTF then
+  compiles those coordinates as they are, every point with its own delta
+  (no IUP), so that the font at a master's location is that master's
+  coordinates exactly.
 - Overlaps stay: OVERLAP_SIMPLE (0x40) is set on every simple glyph's first
   flag.
 - Reproducible: head.created is SOURCE_DATE_EPOCH if set, else FIXED_EPOCH,
@@ -46,11 +58,13 @@ default) and prints the report.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
 import time
 import warnings
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,7 +83,8 @@ from fontTools.ttLib import TTFont
 from tools.build.glyphs import alternate_name
 from tools.build.kerning import Pair, kerning_union, pair_subtables
 from tools.build.liga import add_liga_off, liga_fea
-from tools.build.quantize import advance_deltas, master_model, quantize_masters, variation_model
+from tools.build.quantize import QuantizeReport, advance_deltas, master_model, quantize_fonts, variation_model
+from tools.build.redundant import deltas_by_position, drop_redundant
 from tools.build.ufo import write_ufo
 from tools.check.raster import UPM
 from tools.geom.plan import GlyphPlan
@@ -87,6 +102,25 @@ VF_NAME = f"{FILE_STEM}[{','.join(TAGS)}]"
 # the tight check in float and failed it as integers, 2.06 to 2.55 units
 # (notes/evidence/phase2/rounding.md); at 0.25 none does
 CUBIC_ERROR_UNITS = 0.25
+# font units: runs of cubics merged where one cubic lies this close to the
+# run in every master (tools.build.refit), before conversion; None: no refit.
+# Read when the build quantizes (_quantize). 0.25, an eighth of the anchors'
+# tight 2 units: step 1 of the point reduction
+# (docs/superpowers/specs/2026-12-30-point-reduction-design.md), where the
+# spike measured points -7.9% and WOFF2 -4.7% (notes/phase3-point-reduction.md,
+# idea 6); the whole font's figures are in
+# notes/evidence/phase3/point-reduction/steps.md. A build-stage deviation
+# (tools.space.deviations, BUILD_DEVIATIONS "refit-cubics")
+REFIT_UNITS: float | None = 0.25
+# font units: each glyph's cu2qu tolerance, chosen per glyph from
+# TOLERANCE_CHOICES by tools.space.tolerance (step 2 of the point reduction,
+# a build-stage deviation, BUILD_DEVIATIONS "cu2qu-per-glyph"): the loosest
+# at which the glyph passes every check, never above 1 (at 2 the repair
+# strains, the spec). The last, the floor, is CUBIC_ERROR_UNITS, the
+# tolerance of a glyph the table does not name. With `tolerances=None`,
+# compile_designspace, master_deviations and build_variable read the table
+TOLERANCES = ROOT / "sources" / "designspace" / "cu2qu.json"
+TOLERANCE_CHOICES = (1.0, 0.5, CUBIC_ERROR_UNITS)
 # compile_designspace's and master_deviations' `chars` for glyphs that have
 # no paint (synthetic test fonts): rounding is then held to the masters' own
 # outlines only, a weaker guarantee than the tight check of the paint
@@ -115,9 +149,54 @@ class BuildReport:
     gvar: int  # bytes
     woff2_bytes: int
     masters: int
-    compile_seconds: float = 0.0  # quantize_masters and ufo2ft.compileVariableTTF
-    # defect pixels quantize_masters could not repair, by (master index, glyph)
+    compile_seconds: float = 0.0  # quantize_fonts and ufo2ft.compileVariableTTF
+    # defect pixels quantize_fonts could not repair, by (master index, glyph)
     quantize_left: dict = field(default_factory=dict)
+    quantize_cpu_seconds: float = 0.0  # the quantize jobs' own seconds, cached ones included
+    quantize_computed: int = 0  # glyphs quantized in this build
+    quantize_cached: int = 0  # glyphs read from the quantize cache
+    merged_knots: int = 0  # the refit's
+    dropped_points: int = 0  # redundant points dropped (tools.build.redundant), once per glyph, not per master
+    dropped_by_glyph: dict | None = None  # {glyph: {reason: points}}, where any were dropped
+
+
+@dataclass
+class CompileReport:
+    seconds: float  # quantize_fonts and ufo2ft.compileVariableTTF
+    quantize: QuantizeReport
+    dropped_points: int = 0  # redundant points dropped (tools.build.redundant), once per glyph, not per master
+    dropped_by_glyph: dict = field(default_factory=dict)  # {glyph: {reason: points}}, where any were dropped
+
+
+def committed_tolerances(path: Path = TOLERANCES) -> dict[str, float]:
+    """The committed table's tolerances by glyph (its "glyphs"), as floats
+    (a tolerance's repr is part of the quantize cache's key), or {} if there
+    is no table. ValueError naming each value not in TOLERANCE_CHOICES."""
+    try:
+        data = json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return {}
+    glyphs = data.get("glyphs", {})
+    bad = [f"{name} at {v}" for name, v in sorted(glyphs.items()) if v not in TOLERANCE_CHOICES]
+    if bad:
+        choices = ", ".join(f"{c:g}" for c in TOLERANCE_CHOICES)
+        raise ValueError(f"{path}: tolerances not one of {choices}: " + ", ".join(bad))
+    return {name: float(v) for name, v in glyphs.items()}
+
+
+def check_tolerances(tolerances: Mapping[str, float], names: Iterable[str]) -> None:
+    """ValueError naming each glyph of `tolerances` that is not in `names`
+    (the masters' glyphs, alternates included): a stale table."""
+    have = set(names)
+    odd = sorted(set(tolerances) - have)
+    if odd:
+        raise ValueError("the cu2qu table names glyphs the masters lack: " + ", ".join(odd))
+
+
+def _tolerances(tolerances: Mapping[str, float] | None) -> Mapping[str, float]:
+    """`tolerances`, or the committed table's (TOLERANCES, as it is when
+    called) for None."""
+    return committed_tolerances(TOLERANCES) if tolerances is None else tolerances
 
 
 def location_text(loc: Location) -> str:
@@ -289,15 +368,24 @@ def compile_designspace(
     workers: int | None = None,
     *,
     chars: list[dict] | tuple,
-) -> tuple[float, dict]:
+    tolerances: Mapping[str, float] | None = None,
+    quantize_cache: Path | None = None,
+) -> CompileReport:
     """Compile the designspace at `path` (UFOs beside it) to `ttf` and
-    `woff2`: the masters quantized (quantize_masters, CUBIC_ERROR_UNITS
-    font units, at the UFOs' units per em, else `upm`), its outlines,
-    advances (exact_variations) and kerns (exact_kerning) each master's
-    exactly, `liga` off in the ligs=1 region (add_liga_off), with fixed
-    timestamps and the overlap flags. Returns the
-    seconds that took and quantize_masters' report (defects left, by
-    master and glyph; a UserWarning names them).
+    `woff2`: the masters quantized (_quantize: quantize_fonts, at
+    `tolerances` by glyph (None: the committed table, committed_tolerances;
+    its names that the UFOs lack do not apply), else CUBIC_ERROR_UNITS font
+    units, at the UFOs'
+    units per em, else `upm`; refit within REFIT_UNITS; results kept in
+    `quantize_cache`, a directory, if given), with fixed timestamps and the
+    overlap flags; after quantizing, the points redundant in every master
+    dropped (tools.build.redundant.drop_redundant, after the cache: the
+    cache holds the quantized points); its outlines, advances
+    (exact_variations) and kerns (exact_kerning) each master's exactly,
+    `liga` off in the ligs=1 region (add_liga_off). Returns the seconds that took,
+    quantize_fonts' report (with the defects left, by master and glyph; a
+    UserWarning names them) and the points dropped (in all, and by glyph
+    and reason).
 
     `chars` is required: each source's characters by glyph name
     (tools.space.masters.master_glyphs, as build_variable passes them), whose
@@ -314,7 +402,10 @@ def compile_designspace(
     start = time.perf_counter()
     fonts = [s.font for s in doc.sources]
     model = master_model(doc)
-    left = quantize_masters(fonts, CUBIC_ERROR_UNITS, workers, model, _upm(fonts, upm), _paint(chars, fonts))
+    report = _quantize(fonts, doc, upm, workers, chars, tolerances, quantize_cache)
+    by_glyph: dict[str, dict[str, int]] = {}
+    dropped = drop_redundant(fonts, model, by_glyph)
+    left = report.left
     if left:
         warnings.warn(
             "rounding left defects: "
@@ -340,7 +431,19 @@ def compile_designspace(
     vf.save(ttf)
     vf.flavor = "woff2"
     vf.save(woff2)
-    return seconds, left
+    return CompileReport(seconds, report, dropped, by_glyph)
+
+
+def _quantize(fonts, doc, upm: int, workers, chars, tolerances, cache) -> QuantizeReport:
+    """quantize_fonts on the sources' fonts of `doc`, as compile_designspace
+    and master_deviations both quantize: in the font's arithmetic
+    (master_model), CUBIC_ERROR_UNITS and REFIT_UNITS as they are when
+    called, at `tolerances` (None: the committed table), at the UFOs' units
+    per em (else `upm`), held to `chars`' paint."""
+    return quantize_fonts(
+        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, upm), _paint(chars, fonts),
+        tolerances=_tolerances(tolerances), refit=REFIT_UNITS, cache=cache,
+    )  # fmt: skip
 
 
 # exact_variations uses varLib's private _add_VHVAR and HVAR_FIELDS and rewrites
@@ -413,7 +516,9 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     gives a delta of round(n + 0.5) for its n, a unit off half of the time
     (cmr8's 3: 505.5 read as 506, the font 506.5). Here each delta is the
     master's coordinates less the earlier deltas weighed as `model` weighs
-    them, rounded: quantize_across's whole numbers exactly.
+    them, rounded: quantize_across's whole numbers exactly
+    (tools.build.redundant.deltas_by_position, the one definition: the
+    drop judges its conditions on these very rows).
 
     Advances: the phantom points' deltas and HVAR's are advance_deltas', so
     that the advance the font rounds to at each master is its width (varLib
@@ -428,7 +533,6 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
     from fontTools import varLib
     from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
-    order, weights = model
     gvar, glyf, hmtx = vf["gvar"], vf["glyf"], vf["hmtx"]
     advances = {}
     for name in vf.getGlyphOrder():
@@ -452,10 +556,7 @@ def exact_variations(vf: TTFont, fonts, model, supports) -> None:
                 np.array([(p.x, p.y) for c in f[name].contours for p in c.points], dtype=float).reshape(-1, 2)
                 for f in fonts
             ]
-            deltas: list[np.ndarray] = []
-            for k, i in enumerate(order):
-                base = sum((w * deltas[j] for j, w in weights[k].items()), np.zeros_like(masters[i]))
-                deltas.append(np.round(masters[i] - base))
+            deltas = deltas_by_position(np.array(masters), model)  # the rows the drop judged
             points = [[(int(x), int(y)) for x, y in d] for d in deltas]
             if points[0] != [tuple(p) for p in g.coordinates]:
                 raise ValueError(f"{name}: the default outline is not the default master's")
@@ -555,7 +656,7 @@ def _upm(fonts, default: int) -> int:
 
 
 def _paint(chars, fonts) -> list[dict] | None:
-    """quantize_masters' `chars` from compile_designspace's: None for
+    """quantize_fonts' `chars` from compile_designspace's: None for
     NO_PAINT; ValueError unless there is one dict per source."""
     if chars is NO_PAINT:
         return None
@@ -565,12 +666,20 @@ def _paint(chars, fonts) -> list[dict] | None:
 
 
 def master_deviations(
-    ttf: Path, designspace: Path, workers: int | None = None, *, chars: list[dict] | tuple
+    ttf: Path,
+    designspace: Path,
+    workers: int | None = None,
+    *,
+    chars: list[dict] | tuple,
+    tolerances: Mapping[str, float] | None = None,
+    quantize_cache: Path | None = None,
 ) -> dict[tuple[str, str], float]:
     """At each master's location, how far the font's instance (fontTools'
     instancer, coordinates unrounded) lies from that master's quantized
-    coordinates (quantize_masters again, from the UFOs, with the `chars`
-    the font was compiled with, required as compile_designspace's): the largest
+    coordinates (_quantize again, from the UFOs, with the `chars` and
+    `tolerances` the font was compiled with, `chars` required as
+    compile_designspace's; `quantize_cache` as its; the redundant points
+    dropped, as compile_designspace drops them): the largest
     coordinate difference, in units, by (source name, glyph), where it is
     not zero, or the instance's advance's difference from the master's own
     width where that is larger. Empty, but for floating-point noise, when
@@ -580,9 +689,8 @@ def master_deviations(
     doc = DesignSpaceDocument.fromfile(designspace)
     fonts = [ufoLib2.Font.open(s.path) for s in doc.sources]
     own = [{g.name: g.width for g in font} for font in fonts]  # the masters' own advances
-    quantize_masters(
-        fonts, CUBIC_ERROR_UNITS, workers, master_model(doc), _upm(fonts, UPM), _paint(chars, fonts)
-    )
+    _quantize(fonts, doc, UPM, workers, chars, tolerances, quantize_cache)
+    drop_redundant(fonts, master_model(doc))
     tags = {a.name: a.tag for a in doc.axes}
     out = {}
     for src, font, widths in zip(doc.sources, fonts, own):
@@ -611,12 +719,17 @@ def build_variable(
     plans: dict[str, GlyphPlan] | None = None,
     workers: int | None = None,
     outline_cache: Path | None = None,
+    quantize_cache: Path | None = None,
+    tolerances: Mapping[str, float] | None = None,
 ) -> BuildReport:
     """Write the masters' UFOs and ComputerPostmodern.designspace to `out_dir`, then
     the variable TTF and WOFF2 (compile_designspace, rounding held to the
-    tight check of the masters' paint). `plans` defaults to
-    font_plan(masters). `outline_cache`: a directory where master_outlines
-    keeps outlines by Char, plan and engine code (default: none).
+    tight check of the masters' paint, at `tolerances` by glyph, None: the
+    committed table, check_tolerances against the masters' glyphs). `plans`
+    defaults to font_plan(masters). `outline_cache`: a directory where
+    master_outlines keeps outlines by Char, plan and engine code;
+    `quantize_cache`: one where quantize_fonts keeps each glyph's
+    quantized coordinates (default: none).
 
     A shipping build needs masters at the axis ends: past the outermost
     master on an axis the font falls back toward the default. A UserWarning
@@ -635,6 +748,8 @@ def build_variable(
             stacklevel=2,
         )
     check_glyph_sets(masters)
+    tolerances = _tolerances(tolerances)
+    check_tolerances(tolerances, master_glyphs(masters[0]))
     ligatures = check_ligatures(masters)
     features = liga_fea(ligatures) if ligatures else None
     kernings = kerning_union([m.kerning for m in masters])
@@ -657,9 +772,11 @@ def build_variable(
     doc.write(path)
     ttf = out_dir / f"{VF_NAME}.ttf"
     woff2 = out_dir / f"{VF_NAME}.woff2"
-    seconds, left = compile_designspace(
-        path, ttf, woff2, upm, workers, chars=[master_glyphs(m) for m in masters]
-    )
+    rep = compile_designspace(
+        path, ttf, woff2, upm, workers, chars=[master_glyphs(m) for m in masters],
+        tolerances=tolerances, quantize_cache=quantize_cache,
+    )  # fmt: skip
+    q = rep.quantize
 
     f = TTFont(ttf)
     return BuildReport(
@@ -670,8 +787,14 @@ def build_variable(
         gvar=len(f.getTableData("gvar")),
         woff2_bytes=woff2.stat().st_size,
         masters=len(masters),
-        compile_seconds=seconds,
-        quantize_left=left,
+        compile_seconds=rep.seconds,
+        quantize_left=q.left,
+        quantize_cpu_seconds=q.cpu_seconds,
+        quantize_computed=q.computed,
+        quantize_cached=q.cached,
+        merged_knots=q.merged_knots,
+        dropped_points=rep.dropped_points,
+        dropped_by_glyph=rep.dropped_by_glyph,
     )
 
 

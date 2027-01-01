@@ -1,5 +1,6 @@
 """The variable font build (tools/build/variable.py)."""
 
+import json
 import shutil
 import time
 import warnings
@@ -11,6 +12,7 @@ from fontTools.designspaceLib import processRules
 from fontTools.ttLib import TTFont
 from fontTools.varLib.models import normalizeLocation
 
+from tests.shapes import squares_font
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
 from tools.space.branches import BRANCHES, DEFAULT_SIDE, rule_side, switch_rule
 from tools.space.masters import Master, font_plan, master_glyphs, masters_at
@@ -20,12 +22,15 @@ from tools.build.variable import (
     build_variable,
     FIXED_EPOCH,
     check_glyph_sets,
+    check_tolerances,
+    committed_tolerances,
     check_ligatures,
     compile_designspace,
     designspace_rules,
     head_created,
     location_text,
     NO_PAINT,
+    REFIT_UNITS,
     master_deviations,
     uncovered_axis_ends,
 )
@@ -357,39 +362,6 @@ def test_master_deviations_finds_a_moved_point(tmp_path):
     assert master_deviations(ttf, ds, workers=1, chars=NO_PAINT) == {(doc.sources[1].name, "square"): 1.0}
 
 
-def _squares_font(tmp_path, locs, sizes, glyphs=12):
-    """A designspace of square glyphs, one master per location, compiled
-    without paint (NO_PAINT: synthetic glyphs have none, so rounding is held
-    to their own outlines only)."""
-    from tools.build.variable import compile_designspace, designspace
-    from tools.space.masters import Master
-
-    sources = []
-    for i, (loc, (w, h)) in enumerate(zip(locs, sizes)):
-        font = ufoLib2.Font()
-        font.info.unitsPerEm = 2000
-        for k in range(glyphs):
-            g = font.newGlyph(f"g{k}")
-            g.width = 300
-            pen = g.getPen()
-            x0, top, right = k * 0.37 * (i + 1), h + k, w + 3 * k + k * 0.37 * (i + 1)
-            pen.moveTo((x0, 0))
-            for p in ((x0, top), (right, top), (right, 0)):
-                pen.lineTo(p)
-            pen.closePath()
-        path = tmp_path / f"m{i}.ufo"
-        font.save(path)
-        sources.append((Master(loc, {}, {}), path))
-    doc = designspace(sources)
-    doc.rules = []
-    doc.instances = []
-    ds = tmp_path / "t.designspace"
-    doc.write(ds)
-    ttf = tmp_path / "t.ttf"
-    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
-    return ttf, ds
-
-
 def test_an_interior_master_is_exact(tmp_path):
     """A master inside the others' regions (wght 550, opsz 12, between
     masters at wght 700 and opsz 17.28) gets fractions of their deltas
@@ -403,9 +375,142 @@ def test_an_interior_master_is_exact(tmp_path):
         Location(400, 100, 17.28, 0),
         Location(550, 100, 12, 0),
     ]
-    ttf, ds = _squares_font(tmp_path, locs, [(101, 99), (147, 133), (111, 121), (131, 117)])
+    ttf, ds = squares_font(tmp_path, locs, [(101, 99), (147, 133), (111, 121), (131, 117)])
     dev = master_deviations(ttf, ds, workers=1, chars=NO_PAINT)
     assert max(dev.values(), default=0.0) < 1e-9, dev
+
+
+def test_cached_compile_is_byte_identical(tmp_path):
+    """The same bytes with no quantize cache, a cold one, a warm one, and a
+    fresh one filled by a pool of two workers."""
+    _, ds = squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)])
+    out, reps = {}, {}
+    for run, kw in (
+        ("plain", {}),
+        ("cold", {"quantize_cache": tmp_path / "q"}),
+        ("warm", {"quantize_cache": tmp_path / "q"}),
+        ("pool", {"quantize_cache": tmp_path / "q2"}),
+    ):
+        reps[run] = compile_designspace(
+            ds, tmp_path / f"{run}.ttf", tmp_path / f"{run}.woff2",
+            workers=2 if run == "pool" else 1, chars=NO_PAINT, **kw,
+        )  # fmt: skip
+        out[run] = (tmp_path / f"{run}.ttf").read_bytes(), (tmp_path / f"{run}.woff2").read_bytes()
+    assert out["plain"] == out["cold"] == out["warm"] == out["pool"]
+    assert (reps["cold"].quantize.computed, reps["cold"].quantize.cached) == (12, 0)
+    assert (reps["warm"].quantize.computed, reps["warm"].quantize.cached) == (0, 12)
+    assert reps["pool"].quantize.computed == 12 and reps["pool"].quantize.cached == 0
+    assert reps["warm"].quantize.cpu_seconds == reps["cold"].quantize.cpu_seconds
+    assert reps["plain"].dropped_points == 0 and reps["plain"].seconds > 0
+
+
+def _split_arc_font(tmp_path):
+    """One glyph, two masters (DEFAULT and cmb10): three sides of a square
+    and an arc split in three cubics (tests.test_refit.square_with_split_arc,
+    at scales 1 and 1.3), which the refit merges into one in both."""
+    from tests.test_refit import square_with_split_arc
+    from tools.build.variable import designspace
+
+    sources = []
+    for m, k in ((Master(DEFAULT, {}, {}), 1.0), (Master(ANCHORS["cmb10"], {}, {}), 1.3)):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        g = font.newGlyph("g")
+        g.width = 800
+        segments = [[tuple(map(float, p)) for p in s] for s in square_with_split_arc(k)]
+        pen = g.getPen()
+        pen.moveTo(segments[0][0])
+        for s in segments:
+            (pen.lineTo if len(s) == 2 else pen.curveTo)(*s[1:])
+        pen.closePath()
+        path = tmp_path / f"m{k}.ufo"
+        font.save(path)
+        sources.append((m, path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    return ds
+
+
+def test_compile_refits_and_stays_exact(tmp_path):
+    ds = _split_arc_font(tmp_path)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    assert REFIT_UNITS == 0.25 and rep.quantize.merged_knots == 2
+    assert master_deviations(tmp_path / "t.ttf", ds, workers=1, chars=NO_PAINT) == {}
+
+
+def _squares_with_side_midpoints(tmp_path):
+    """Two masters (DEFAULT and cmb10) of two glyphs, "square" and "wide":
+    a rectangle with a point at the middle of its top side (collinear in
+    both masters)."""
+    from tools.build.variable import designspace
+
+    sizes = {"square": ((400, 400), (600, 600)), "wide": ((800, 400), (1000, 500))}
+    sources = []
+    for i, m in enumerate((Master(DEFAULT, {}, {}), Master(ANCHORS["cmb10"], {}, {}))):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        for name, whs in sizes.items():
+            w, h = whs[i]
+            g = font.newGlyph(name)
+            g.width = w + 100
+            pen = g.getPen()
+            pen.moveTo((0, 0))
+            for p in ((0, h), (w // 2, h), (w, h), (w, 0)):
+                pen.lineTo(p)
+            pen.closePath()
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((m, path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    return ds
+
+
+def test_drop_keeps_masters_exact(tmp_path):
+    ds = _squares_with_side_midpoints(tmp_path)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    assert rep.dropped_points == 2
+    assert rep.dropped_by_glyph == {"square": {"collinear": 1}, "wide": {"collinear": 1}}
+    assert len(TTFont(tmp_path / "t.ttf")["glyf"]["square"].coordinates) == 4
+    assert master_deviations(tmp_path / "t.ttf", ds, workers=1, chars=NO_PAINT) == {}
+
+
+def test_tolerances_are_checked(tmp_path):
+    bad = tmp_path / "t.json"
+    bad.write_text(json.dumps({"glyphs": {"o": 2.0}}))
+    with pytest.raises(ValueError, match="o"):
+        committed_tolerances(bad)
+    with pytest.raises(ValueError, match="nosuch"):
+        check_tolerances({"nosuch": 1.0, "g0": 0.5}, ["g0", "g1"])
+    check_tolerances({"g0": 0.5}, ["g0", "g1"])
+    _, ds = squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)], glyphs=2)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT, tolerances={})
+    assert rep.quantize.tolerances == {"g0": 0.25, "g1": 0.25}   # unnamed glyphs: the floor
+
+
+def test_committed_tolerances_reads_floats_and_a_missing_table(tmp_path):
+    assert committed_tolerances(tmp_path / "missing.json") == {}
+    path = tmp_path / "t.json"
+    path.write_text(json.dumps({"glyphs": {"o": 1, "g": 0.5}}))
+    got = committed_tolerances(path)
+    assert got == {"o": 1.0, "g": 0.5} and all(type(v) is float for v in got.values())  # repr: the cache key
+
+
+def test_none_reads_the_committed_table(tmp_path, monkeypatch):
+    from tools.build import variable
+
+    table = tmp_path / "t.json"
+    table.write_text(json.dumps({"glyphs": {"g1": 1.0}}))
+    monkeypatch.setattr(variable, "TOLERANCES", table)
+    _, ds = squares_font(tmp_path, [DEFAULT, ANCHORS["cmb10"]], [(101, 99), (147, 133)], glyphs=2)
+    rep = compile_designspace(ds, tmp_path / "t.ttf", tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    assert rep.quantize.tolerances == {"g0": 0.25, "g1": 1.0}
 
 
 def test_compile_and_deviations_require_the_paint_or_no_paint(tmp_path):
