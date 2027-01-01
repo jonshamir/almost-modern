@@ -8,7 +8,7 @@ cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 complete,
 2026-12-30, on branch `phase-2`: the four-axis variable roman has 73 masters,
 every anchor is exact, and 133 of 133 test points pass, 4 of them accepted by
 Jon (`notes/phase2-data.md`). Phase 3a (browser text) complete, 2027-01-01,
-on branch `phase3-browser-text`: Knuth's kerns and f-ligatures (`kern`,
+merged into `main`: Knuth's kerns and f-ligatures (`kern`,
 `liga`) and the straight quotes; 135 glyphs, 133 of 133 test points pass,
 and HarfBuzz sets English text as TeX does at the 21 anchors but for
 one-unit normalization differences Jon accepted: HarfBuzz is a unit off on 6
@@ -418,6 +418,8 @@ since exact anchors win over the budget.
       Kern and liga from each master's TFM; no f-ligatures in the ligs=1
       region (opsz < 5.5, wght < 550); exact at the 21 anchors (Phase 3a,
       2027-01-01, `notes/evidence/phase3/browser-text/`).
+      No kern after f or ff before the straight quotes, as in Knuth (Jon,
+      2027-01-01); rulings in `notes/phase3-browser-text-rulings.md`.
 - [ ] Precomposed accented Latin with mark anchors placed by TeX's accent rule.
 - [ ] Missing glyphs as new CM-idiom programs. cmr10 has no
       `< > | \ { } _`, straight quotes, `€ ð þ Ð Þ`, guillemets, ogonek
