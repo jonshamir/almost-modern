@@ -22,11 +22,14 @@ engine's code, so outline cache keys changed with it.
 `masters.json` and nothing else. Its `size` entry (133 glyphs,
 1,015,440 B) is therefore stale: `--record` writes only `font`.
 
-The build warns of "rounding left defects" at some masters (e.g. `seven`
-at wght 800 wdth 135 opsz 5). These come from `quantize_masters`, which this
-branch does not touch: `same-glyphs.md` shows every existing glyph's glyf,
-gvar, hmtx and HVAR byte-identical to main's font, so the warning is
-inherited from it.
+The build warns of "rounding left defects", 31 entries. The large ones are
+`seven` at wght 800 wdth 135 opsz 5: 198 px at slnt -12 and 194 px at slnt 0,
+against 1–4 px for the rest. They are inherited, not new: main's build log
+(main checkout, `build/logs/rename-build.log`, 2026-12-30, gitignored; its
+ttf sha256 is the `bd1d2ce1…` above) has the same 31-entry list. The warning
+comes from `quantize_masters`, which this branch does not touch, and
+`same-glyphs.md` shows every existing glyph's glyf, gvar, hmtx and HVAR
+byte-identical to main's font.
 
 ## Checks
 
@@ -37,7 +40,11 @@ inherited from it.
 - `same-glyphs.md`: 0 changed, 2 added (`quotedbl`, `quotesingle`), 0 removed.
 - `shaping.md`: HarfBuzz against TeX at all 21 anchors; 2 mismatches, both
   one-unit normalization differences at cmbx8 accepted by Jon (decision (a));
-  no half-unit ties, nothing else.
+  no half-unit ties, nothing else. Its every-kern-pair section: 3749 pairs at
+  the 21 anchors, 0 differ.
+- `straight-quotes-after-f.md` and `straight-quotes-after-f.png`: f and ff before typed
+  straight quotes, beside TeX's curly ones
+  (`python -m tools.check.browser_text --closeup`).
 - `specimen.png`: Chrome's setting at six anchors beside TeX's
   (`python -m tools.check.browser_text`). The check fails if the web font
   does not load, so the picture is in this font. `specimen.html` points at

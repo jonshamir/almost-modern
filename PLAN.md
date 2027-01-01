@@ -10,9 +10,10 @@ every anchor is exact, and 133 of 133 test points pass, 4 of them accepted by
 Jon (`notes/phase2-data.md`). Phase 3a (browser text) complete, 2027-01-01,
 on branch `phase3-browser-text`: Knuth's kerns and f-ligatures (`kern`,
 `liga`) and the straight quotes; 135 glyphs, 133 of 133 test points pass,
-and HarfBuzz sets English text as TeX does at the 21 anchors but for two
-one-unit normalization differences Jon accepted
-(`notes/evidence/phase3/browser-text/`). The Mac build is the source of
+and HarfBuzz sets English text as TeX does at the 21 anchors but for
+one-unit normalization differences Jon accepted: HarfBuzz is a unit off on 6
+advances at cmbx8 (`shaper-rounding.md`), 2 of which the test text reaches
+(`shaping.md`, both in `notes/evidence/phase3/browser-text/`). The Mac build is the source of
 truth: the hashes in `sources/designspace/masters.json` are recorded from it,
 and CI's Linux designspace jobs run only by hand (a cold build does not
 finish on a 4-core runner within 6 h). Last updated 2027-01-01.
