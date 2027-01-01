@@ -1,4 +1,4 @@
-`python -m tools.check.shaping --ttf build/place/committed-font/ComputerPostmodern[wght,wdth,opsz,slnt].ttf`
+`python -m tools.check.shaping --ttf 'build/place/committed-font/ComputerPostmodern[wght,wdth,opsz,slnt].ttf'`
 
 # HarfBuzz's setting of English text against TeX's
 
@@ -52,3 +52,11 @@ any mismatch not labeled known.
 |---|---|
 | cmbx8 line 3 word 1 '“Chief’s”' glyph 2 C: 1768 units, TeX's 1769 (1769.459) | known (normalization, Task 2) |
 | cmbx8 line 3 word 5 'was' glyph 1 w: 1700 units, TeX's 1701 (1701.401) | known (normalization, Task 2) |
+
+## Every kern pair
+
+Every kern pair of Knuth's TFM that the font maps, at each anchor: HarfBuzz's
+kern (the first glyph's advance in the pair, less its advance alone) against
+round(TFM kern). The advances above do not enter it, so no pair is exempt.
+
+3749 pairs checked at 21 anchors, 0 differ: exit 0.

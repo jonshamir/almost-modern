@@ -5,6 +5,7 @@ from fontTools.tfmLib import TFM
 
 from tools.build.kerning import kern_units, knuth_tfm
 from tools.check import shaping
+from tools.space.axes import ANCHORS
 from tools.check.shaping import (
     KNOWN,
     OT1,
@@ -93,3 +94,51 @@ def test_two_master_font_sets_text_as_tex(two_master_font, anchor):
     pytest.importorskip("uharfbuzz")
     r = compare_anchor(two_master_font, anchor)
     assert r.mismatches == [] and r.glyphs > 150
+
+
+# --- every kern pair ------------------------------------------------------------
+
+
+def _kerned_font(path):
+    from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+    order = [".notdef", "A", "V", "a.alt"]
+    fb = FontBuilder(2000, isTTF=True)
+    fb.setupGlyphOrder(order)
+    fb.setupCharacterMap({ord("A"): "A", ord("V"): "V"})
+    fb.setupGlyf({n: TTGlyphPen(None).glyph() for n in order})
+    fb.setupHorizontalMetrics({n: (1000, 0) for n in order})
+    fb.setupHorizontalHeader(ascent=1600, descent=-400)
+    fb.setupNameTable({"familyName": "Kerned", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    addOpenTypeFeaturesFromString(fb.font, "feature kern { pos A V -222; } kern;")
+    fb.save(str(path))
+    return path
+
+
+def test_kern_pairs_against_the_wanted_kerns(tmp_path):
+    pytest.importorskip("uharfbuzz")
+    ttf = _kerned_font(tmp_path / "k.ttf")
+    texts = {"A": "A", "V": "V"}
+    ok = shaping.kern_pairs(ttf, ANCHORS["cmr10"], {("A", "V"): -222, ("V", "A"): 0}, texts)
+    assert (ok.pairs, ok.mismatches) == (2, [])
+    off = shaping.kern_pairs(ttf, ANCHORS["cmr10"], {("A", "V"): -221, ("A", "Q"): -5}, texts)
+    assert off.pairs == 1  # the pair it cannot shape is reported, not counted
+    assert off.mismatches == ["A Q: not shaped", "A V: HarfBuzz -222, TFM -221"]
+
+
+def test_the_note_and_exit_status_carry_the_kern_pairs():
+    results = {"cmr10": (AnchorSetting("cmr10", 3, [], 0.0), [])}
+    kerns = {"cmr10": shaping.KernCheck(179, [])}
+    assert "179 pairs checked at 1 anchors, 0 differ: exit 0." in report("f.ttf", "0" * 64, "0.57", results, kerns)
+    kerns = {"cmr10": shaping.KernCheck(179, ["A V: HarfBuzz -222, TFM -221"])}
+    note = report("f.ttf", "0" * 64, "0.57", results, kerns)
+    assert "1 differ: exit 1." in note and "| cmr10 | A V: HarfBuzz -222, TFM -221 |" in note
+
+
+def test_the_printed_command_is_quoted_for_the_shell():
+    note = report("b/F[wght,slnt].ttf", "0" * 64, "0.57", {})
+    assert note.splitlines()[0] == "`python -m tools.check.shaping --ttf 'b/F[wght,slnt].ttf'`"
