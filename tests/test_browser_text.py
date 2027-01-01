@@ -92,3 +92,95 @@ def test_cli_exits_1_when_the_web_font_does_not_load(tmp_path, monkeypatch, caps
     monkeypatch.setattr(browser_text, "screenshot", screenshot)
     assert browser_text.main(["--woff2", str(font), "--out", str(tmp_path / "out")]) == 1
     assert "the web font did not load" in capsys.readouterr().err
+
+
+# --- the close-up of f and ff before typed straight quotes ----------------------
+
+
+def test_closeup_html_sets_straight_quotes_beside_texs_curly_ones():
+    html = browser_text.closeup_html("font.woff2")
+    assert browser_text.CLOSEUP_FONTS == ("cmr10", "cmbx12", "cmsl10", "cmbxsl10")
+    assert html.count("font-variation-settings") == len(browser_text.CLOSEUP_FONTS)
+    assert f"font-size: {browser_text.CLOSEUP_EM_PX}px" in html
+    for word in ("Chief's", '"off"', "staff's", '"if"'):
+        assert f'<div class="set">{word}</div>' in html
+    assert all(f'src="tex-{f}-{i}.png"' in html for f in browser_text.CLOSEUP_FONTS for i in range(4))
+
+
+def test_tex_source_takes_other_lines_and_sizes():
+    source = tex_source("cmr10", lines=("\u201coff\u201d",), em=96, line_px=120)
+    assert "at 48pt" in source and "\\char92 off\\char34" in source and "office" not in source
+
+
+def _box_font(path, boxes, advance=600, kern=None):
+    """A static TTF of rectangles: {character: (x0, y0, x1, y1)}."""
+    from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+    names = {c: f"g{i}" for i, c in enumerate(boxes)}
+    glyphs = {".notdef": TTGlyphPen(None).glyph()}
+    for c, (x0, y0, x1, y1) in boxes.items():
+        pen = TTGlyphPen(None)
+        pen.moveTo((x0, y0)), pen.lineTo((x0, y1)), pen.lineTo((x1, y1)), pen.lineTo((x1, y0)), pen.closePath()
+        glyphs[names[c]] = pen.glyph()
+    fb = FontBuilder(2000, isTTF=True)
+    fb.setupGlyphOrder(list(glyphs))
+    fb.setupCharacterMap({ord(c): n for c, n in names.items()})
+    fb.setupGlyf(glyphs)
+    lsb = {names[c]: box[0] for c, box in boxes.items()}
+    fb.setupHorizontalMetrics({n: (advance, lsb.get(n, 0)) for n in glyphs})
+    fb.setupHorizontalHeader(ascent=1600, descent=-400)
+    fb.setupNameTable({"familyName": "Boxes", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    if kern is not None:
+        (a, b), value = kern
+        addOpenTypeFeaturesFromString(fb.font, f"feature kern {{ pos {names[a]} {names[b]} {value}; }} kern;")
+    fb.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize(
+    "f_right, kern, horizontal, distance",
+    [(500, None, 150.0, 150.0), (500, -100, 50.0, 50.0), (700, None, -50.0, 0.0)],
+)
+def test_pair_gap(tmp_path, f_right, kern, horizontal, distance):
+    # f from 0 to f_right; the quote 50 in from its origin at the advance, 600
+    pytest.importorskip("uharfbuzz")
+    ttf = _box_font(
+        tmp_path / "f.ttf",
+        {"f": (0, 0, f_right, 1400), "'": (50, 1000, 150, 1400)},
+        kern=None if kern is None else (("f", "'"), kern),
+    )
+    gap = browser_text.pair_gap(ttf, None, "f'")
+    assert gap.pair == ("g0", "g1") and gap.kern == (kern or 0)
+    assert gap.horizontal == horizontal and gap.distance == distance
+
+
+def test_pair_gap_without_a_shared_height(tmp_path):
+    pytest.importorskip("uharfbuzz")
+    ttf = _box_font(tmp_path / "f.ttf", {"f": (0, 0, 500, 400), "'": (50, 1000, 150, 1400)})
+    gap = browser_text.pair_gap(ttf, None, "f'")
+    assert gap.horizontal is None and gap.distance == pytest.approx(618.47, abs=0.05)
+
+
+def test_cli_closeup_writes_the_note_and_the_picture(tmp_path, monkeypatch):
+    (tmp_path / "font.ttf").write_bytes(b"ttf")
+    (tmp_path / "font.woff2").write_bytes(b"woff2")
+    pages = []
+
+    def screenshot(page, png, width=1600):
+        pages.append(page.read_text())
+        png.write_bytes(b"png")
+        return True
+
+    gap = browser_text.Gap(("f", "quotesingle"), 0, 12.0, 11.5)
+    monkeypatch.setattr(browser_text, "run_parallel", lambda jobs: [])
+    monkeypatch.setattr(browser_text, "screenshot", screenshot)
+    monkeypatch.setattr(browser_text, "pair_gap", lambda ttf, loc, word: gap)
+    assert browser_text.main(["--closeup", "--woff2", str(tmp_path / "font.woff2"), "--out", str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out" / "straight-quotes-after-f.png").read_bytes() == b"png"
+    note = (tmp_path / "out" / "straight-quotes-after-f.md").read_text()
+    assert note.startswith("`python -m tools.check.browser_text --closeup") and "+12.0" in note
+    assert "Chief's" in pages[0]

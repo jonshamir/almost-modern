@@ -10,6 +10,14 @@ unless --woff2 names another. Exits 2 without a font, 1 without Chrome, if
 TeX fails, or if the page's web font does not load in Chrome (a screenshot in
 a fallback face is no evidence).
 
+    python -m tools.check.browser_text --closeup [--woff2 PATH] [--out DIR]
+
+writes instead straight-quotes-after-f.png and .md: the words of CLOSEUP_WORDS
+at CLOSEUP_EM_PX CSS px per em, with typed straight quotes in the browser and
+TeX's setting with curly quotes beside each, at CLOSEUP_FONTS; the note gives, from the font's kerning and outlines (the TTF
+beside the WOFF2, shaped and drawn by HarfBuzz), the room between f or ff
+and the quote after it.
+
 Each block is one of SPECIMEN_FONTS: `TEXT` in the variable font at that
 Knuth font's location, with TeX's setting of it in Knuth's font beside it
 (under it where the window is too narrow for both). One em is EM_PX CSS px on
@@ -20,18 +28,24 @@ from __future__ import annotations
 
 import argparse
 import html
+import math
 from html import unescape
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
+import numpy as np
+
 from tools.build.variable import INSTANCE_NAMES, TAGS, VF_NAME, location_text
-from tools.check.shaper_rounding import committed_ttf
+from tools.check.raster import UPM
+from tools.check.shaper_rounding import _hb_version, _sha256, _shown, committed_ttf
 from tools.check.shaping import OT1, TEXT
 from tools.space.axes import ANCHORS
 from tools.space.measure import fvar_location
@@ -119,14 +133,15 @@ def _tex_line(line: str) -> str:
     return out
 
 
-def tex_source(font: str) -> str:
-    """Plain TeX setting TEXT in `font`, one paragraph per line."""
-    body = "\n".join(f"{_tex_line(t)}\\par" for t in TEXT)
+def tex_source(font: str, lines: tuple[str, ...] = TEXT, em: int = EM_PX, line_px: int = LINE_PX) -> str:
+    """Plain TeX setting `lines` in `font`, one paragraph per line, at `em`
+    px per em and `line_px` between the lines."""
+    body = "\n".join(f"{_tex_line(t)}\\par" for t in lines)
     # \raggedright after \x: its word space is .3333em of the current font
     return (
         f"\\nopagenumbers \\parindent=0pt \\hsize=100cm\n"
-        f"\\font\\x={font} at {EM_PX // 2}pt\n"
-        f"\\x \\raggedright \\baselineskip={LINE_PX // 2}pt\n"
+        f"\\font\\x={font} at {em // 2}pt\n"
+        f"\\x \\raggedright \\baselineskip={line_px // 2}pt\n"
         f"{body}\n\\bye\n"
     )
 
@@ -137,12 +152,13 @@ def _run(cmd: list[str], cwd: Path) -> None:
         raise RuntimeError(f"{cmd[0]} exited {done.returncode}:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
 
 
-def tex_png(font: str, out: Path) -> Path:
-    """TeX's setting of TEXT in `font` as a PNG at `out`."""
+def tex_png(font: str, out: Path, **setting) -> Path:
+    """TeX's setting of TEXT in `font` as a PNG at `out`; `setting` is
+    tex_source's lines, em and line_px."""
     out = Path(out).resolve()
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
-        (work / "specimen.tex").write_text(tex_source(font))
+        (work / "specimen.tex").write_text(tex_source(font, **setting))
         _run(["tex", "-interaction=nonstopmode", "-halt-on-error", "specimen.tex"], work)
         _run(
             ["dvipng", "-D", str(TEX_DPI), "-T", "tight", "-bg", "White", "-o", str(out), "specimen.dvi"],
@@ -214,10 +230,264 @@ def screenshot(html: Path, png: Path, width: int = 1600) -> bool:
     return True
 
 
+# --- f and ff before typed straight quotes, close up --------------------------
+
+# the bold and the slanted anchors beside cmr10; cmbxsl10 is the bold slanted
+CLOSEUP_FONTS = ("cmr10", "cmbx12", "cmsl10", "cmbxsl10")
+# (typed, as TeX sets it: its text fonts have only the curly quotes)
+CLOSEUP_WORDS = (
+    ("Chief's", "Chief\u2019s"),
+    ('"off"', "\u201coff\u201d"),
+    ("staff's", "staff\u2019s"),
+    ('"if"', "\u201cif\u201d"),
+)
+CLOSEUP_EM_PX = 96
+CLOSEUP_LINE_PX = 120
+CLOSEUP_WIDTH = 1100
+QUOTES = "'\"\u2019\u201d"
+
+CLOSEUP_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>f before straight quotes</title>
+<style>
+@font-face {{ font-family: "cpm-specimen"; src: url("{url}") format("woff2"); }}
+body {{ margin: 24px; background: white; color: black; font-family: Helvetica, Arial, sans-serif; }}
+h2 {{ font-size: 16px; margin: 20px 0 4px; border-top: 1px solid #ccc; padding-top: 8px; }}
+p, span {{ font-size: 13px; color: #666; }}
+.row {{ display: grid; grid-template-columns: 500px 500px; align-items: baseline; }}
+.set {{
+  font-family: "cpm-specimen"; font-size: {em}px; line-height: {line}px; white-space: nowrap;
+  font-optical-sizing: none; font-kerning: normal; font-synthesis: none;
+}}
+</style>
+</head>
+<body>
+<p>Left: the browser, typed straight quotes (U+0027, U+0022). Right: TeX's setting of the
+same word in Knuth's font, with its curly quotes. {em} px per em.</p>
+{blocks}
+</body>
+</html>
+"""
+
+
+def closeup_html(woff2_url: str) -> str:
+    """The close-up page, with the font at `woff2_url` and TeX's PNGs
+    tex-<font>-<word number>.png beside the page."""
+    blocks = []
+    for font in CLOSEUP_FONTS:
+        loc = fvar_location(ANCHORS[font])
+        settings = ", ".join(f"'{t}' {getattr(loc, t) + 0:.12g}" for t in TAGS)
+        rows = "\n".join(
+            f'<div class="row"><div class="set">{_escape(typed)}</div>'
+            f'<div><img src="tex-{font}-{i}.png" alt="TeX\'s setting"></div></div>'
+            for i, (typed, _) in enumerate(CLOSEUP_WORDS)
+        )
+        blocks.append(
+            f"<h2>{font}: {INSTANCE_NAMES[font]} ({location_text(ANCHORS[font])})</h2>\n"
+            f'<div style="font-variation-settings: {settings}">\n{rows}\n</div>'
+        )
+    return CLOSEUP_PAGE.format(url=woff2_url, em=CLOSEUP_EM_PX, line=CLOSEUP_LINE_PX, blocks="\n".join(blocks))
+
+
+@dataclass
+class Gap:
+    """The room between the quote after an f and the glyph before it, in
+    font units, as HarfBuzz sets and draws the two."""
+
+    pair: tuple[str, str]  # glyph names
+    kern: int
+    horizontal: float | None  # least (quote's leftmost ink - f's rightmost) over the heights both have
+    distance: float  # least distance between the two inks, any direction; 0 if they meet
+
+
+Segment = tuple[float, float, float, float]  # x0, y0, x1, y1
+
+
+def _segments(hb_font, gid: int, dx: float, steps: int = 16) -> list[Segment]:
+    """The outline of glyph `gid` moved right by `dx`, as line segments
+    (each curve cut into `steps`)."""
+    from fontTools.pens.basePen import BasePen
+
+    segments: list[Segment] = []
+
+    class Flatten(BasePen):
+        def _moveTo(self, p):
+            self.start = p
+
+        def _lineTo(self, p):
+            q = self._getCurrentPoint()
+            segments.append((q[0] + dx, q[1], p[0] + dx, p[1]))
+
+        def _qCurveToOne(self, p1, p2):
+            p0 = self._getCurrentPoint()
+            last = p0
+            for i in range(1, steps + 1):
+                t = i / steps
+                u = 1 - t
+                p = tuple(u * u * a + 2 * u * t * b + t * t * c for a, b, c in zip(p0, p1, p2))
+                segments.append((last[0] + dx, last[1], p[0] + dx, p[1]))
+                last = p
+
+        def _closePath(self):
+            if self._getCurrentPoint() != self.start:
+                self._lineTo(self.start)
+
+    hb_font.draw_glyph_with_pen(gid, Flatten())
+    return segments
+
+
+def _ink(segments: list[Segment], y: float) -> list[tuple[float, float]]:
+    """The inked intervals of the line at height `y` (nonzero winding)."""
+    crossings = sorted(
+        (x0 + (x1 - x0) * (y - y0) / (y1 - y0), 1 if y1 > y0 else -1)
+        for x0, y0, x1, y1 in segments
+        if min(y0, y1) <= y < max(y0, y1)
+    )
+    intervals, winding, start = [], 0, 0.0
+    for x, turn in crossings:
+        if not winding:
+            start = x
+        winding += turn
+        if not winding:
+            intervals.append((start, x))
+    return intervals
+
+
+def _ends_to_segments(these: list[Segment], those: list[Segment]) -> float:
+    """The least distance from a start point of `these` to a segment of `those`."""
+    p = np.asarray(these)[:, None, :2]
+    s = np.asarray(those)
+    d = s[:, 2:] - s[:, :2]
+    rel = p - s[:, :2]
+    length = (d * d).sum(axis=1)
+    t = np.clip((rel * d).sum(axis=2) / np.where(length, length, 1.0), 0.0, 1.0)
+    return float(np.linalg.norm(rel - t[:, :, None] * d, axis=2).min())
+
+
+def _room(left: list[Segment], right: list[Segment]) -> tuple[float | None, float]:
+    """Gap.horizontal (at every whole unit of height + 1/2) and Gap.distance
+    of the outlines `left` and `right`."""
+    horizontal, meet = None, False
+    ys = [y for s in (*left, *right) for y in (s[1], s[3])]
+    for n in range(math.floor(min(ys)), math.ceil(max(ys))):
+        a, b = _ink(left, n + 0.5), _ink(right, n + 0.5)
+        if not a or not b:
+            continue
+        here = b[0][0] - a[-1][1]
+        horizontal = here if horizontal is None else min(horizontal, here)
+        meet = meet or any(min(q, s) >= max(p, r) for p, q in a for r, s in b)
+    if meet:
+        return horizontal, 0.0
+    # outlines that do not cross are nearest at an end of one of the segments
+    return horizontal, min(_ends_to_segments(left, right), _ends_to_segments(right, left))
+
+
+def pair_gap(ttf: Path, loc, word: str) -> Gap:
+    """The room at the first quote in `word` that follows an f, shaped by
+    HarfBuzz with its default features at `loc` (a static font: None)."""
+    import uharfbuzz as hb
+
+    font = hb.Font(hb.Face(hb.Blob.from_file_path(str(ttf))))
+    if loc is not None:
+        font.set_variations(vars(fvar_location(loc)))
+    buf = hb.Buffer()
+    buf.add_str(word)
+    buf.guess_segment_properties()
+    hb.shape(font, buf, {})
+    at = next(i for i in range(1, len(word)) if word[i] in QUOTES and word[i - 1] == "f")
+    q = next(i for i, info in enumerate(buf.glyph_infos) if info.cluster == at)
+    left, right = buf.glyph_infos[q - 1].codepoint, buf.glyph_infos[q].codepoint
+    before, after = buf.glyph_positions[q - 1], buf.glyph_positions[q]
+    dx = before.x_advance - before.x_offset + after.x_offset
+    horizontal, distance = _room(_segments(font, left, 0), _segments(font, right, dx))
+    return Gap(
+        (font.glyph_to_string(left), font.glyph_to_string(right)),
+        before.x_advance - font.get_glyph_h_advance(left),
+        None if horizontal is None else round(horizontal, 1),
+        round(distance, 1),
+    )
+
+
+def closeup_report(woff2: str, ttf: Path, hb_version: str, gaps: dict) -> str:
+    """The close-up's note: `gaps` is {(font, typed, as TeX sets it):
+    (Gap, Gap)}, typed's and curly's."""
+
+    def room(g: Gap) -> str:
+        horizontal = "none" if g.horizontal is None else f"{g.horizontal:+.1f}"
+        return f"{g.kern:+d} | {horizontal} | {g.distance:.1f}"
+
+    lines = [
+        f"`python -m tools.check.browser_text --closeup --woff2 {shlex.quote(woff2)}`",
+        "",
+        "# f and ff before typed straight quotes",
+        "",
+        f"Font: `{ttf.name}`, sha256 `{_sha256(ttf)}` (the picture uses the WOFF2",
+        f"beside it). uharfbuzz {hb_version}. Picture: `straight-quotes-after-f.png`, the",
+        f"browser's setting at {CLOSEUP_EM_PX} px per em (1 px = {UPM / CLOSEUP_EM_PX:.1f} units) with TeX's curly",
+        "setting beside each word. No kerning was changed for this note.",
+        "",
+        f"Font units ({UPM} per em), from the font's kerns and outlines as HarfBuzz sets",
+        "and draws them. `gap` is the least horizontal room, at any height both glyphs",
+        "ink, from the rightmost ink of f or ff to the leftmost ink of the quote",
+        "(negative: they overlap by that much side by side). `nearest` is the shortest",
+        "distance between the two inks in any direction (0: they touch or cross).",
+        "The curly columns are the same word with TeX's quotes.",
+        "",
+        "| font | word | pair | kern | gap | nearest | curly pair | kern | gap | nearest |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for (font, typed, _), (g, c) in gaps.items():
+        lines.append(
+            f"| {font} | `{typed}` | {' '.join(g.pair)} | {room(g)} | {' '.join(c.pair)} | {room(c)} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def closeup(woff2: Path, out: Path) -> int:
+    """Writes straight-quotes-after-f.png and .md into `out`, from the font at `woff2` and the TTF beside it."""
+    ttf = woff2.with_suffix(".ttf")
+    if not ttf.is_file():
+        print(f"no font at {ttf} (the gaps are measured on the TTF beside the WOFF2)", file=sys.stderr)
+        return 2
+    gaps = {
+        (font, typed, curly): tuple(pair_gap(ttf, ANCHORS[font], w) for w in (typed, curly))
+        for font in CLOSEUP_FONTS
+        for typed, curly in CLOSEUP_WORDS
+    }
+    png = out / "straight-quotes-after-f.png"
+    # the page and TeX's PNGs are only the picture's parts: not kept
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        page = work / "straight-quotes-after-f.html"
+        page.write_text(closeup_html(woff2.resolve().as_uri()), encoding="utf-8")
+        words = [(font, i, curly) for font in CLOSEUP_FONTS for i, (_, curly) in enumerate(CLOSEUP_WORDS)]
+        jobs = [
+            (tex_png, (f, work / f"tex-{f}-{i}.png"), {"lines": (w,), "em": CLOSEUP_EM_PX, "line_px": CLOSEUP_LINE_PX})
+            for f, i, w in words
+        ]
+        errors = [f"{f} {w}: {r.error}" for (f, _, w), r in zip(words, run_parallel(jobs)) if not r.ok]
+        if errors:
+            print("\n".join(errors), file=sys.stderr)
+            return 1
+        try:
+            if not screenshot(page, png, width=CLOSEUP_WIDTH):
+                return 1
+        except FontNotLoaded as e:
+            print(e, file=sys.stderr)
+            return 1
+    note = closeup_report(_shown(woff2), ttf, _hb_version(), gaps)
+    (out / "straight-quotes-after-f.md").write_text(note, encoding="utf-8")
+    print(f"wrote {png} and {out / 'straight-quotes-after-f.md'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--woff2", type=Path, help="the variable font (default: the committed font's, under build/place)")
     ap.add_argument("--out", type=Path, default=EVIDENCE, help="where to write (default: %(default)s)")
+    ap.add_argument("--closeup", action="store_true", help="f and ff before typed straight quotes, close up")
     args = ap.parse_args(argv)
     woff2 = args.woff2
     if woff2 is None:
@@ -230,6 +500,8 @@ def main(argv: list[str] | None = None) -> int:
 
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if args.closeup:
+        return closeup(woff2, out)
     page = out / "specimen.html"
     page.write_text(specimen_html(quote(os.path.relpath(woff2.resolve(), out))), encoding="utf-8")
     jobs = [(tex_png, (f, out / f"tex-{f}.png"), {}) for f in SPECIMEN_FONTS]
