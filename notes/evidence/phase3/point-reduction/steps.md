@@ -8,12 +8,15 @@ Points: the TTF's default master (glyf), on- and off-curve, `.notdef` left out (
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | baseline | 1,014,900 | 7,631 | — | — | 60,692 | 2,654,988 | 22,434 | 172.6 | 1,307* | 1,071* | 12,841* (130/0) | 0 | 0 | 0 of 21 | 0 of 112 |
 | refit | 963,020 | 7,241 | −5.1% | −5.1% | 53,416 | 2,421,246 | 19,963 | 153.6 | 1,251* | 95* | 12,473* (130/0) | 1,543 | 0 | 0 of 21 | 0 of 112 |
+| tolerance | 835,644 | 6,283 | −17.7% | −13.2% | 44,226 | 1,945,688 | 15,887 | 122.2 | 26 | 88 | 13,494 (0/130) | 1,543 | 0 | 0 of 21 | 0 of 112 |
 
 \* baseline: timings contended: the browser-text worktree's two-master tex tests ran during the build (~17:28–17:43) and its test_measure tex run during measure (~17:44–18:03); load up to ~49 on 14 cores; bytes, points and anchors unaffected
 
 \* refit: timings almost uncontended: one fast test run of the browser-text worktree (pytest -m 'not tex' -x) overlapped the build ~18:21:50-18:23 (about 1 min of its 21); measure ran alone
 
 **baseline → refit.** The largest rise of a glyph's worst tight distance over the 21 anchors is +0.50 units (quotedblleft); the largest fall −0.50 units (f_l); 6 glyphs rose; the worst tight after is 2.00 units (slash); points 22,434 → 19,963 (−11.0%) and WOFF2 1,014,900 → 963,020 bytes (−5.1%).
+
+**refit → tolerance.** The largest rise of a glyph's worst tight distance over the 21 anchors is +0.71 units (zero); the largest fall −0.88 units (quotedblleft); 42 glyphs rose; the worst tight after is 2.00 units (slash); points 19,963 → 15,887 (−20.4%) and WOFF2 963,020 → 835,644 bytes (−13.2%).
 
 - baseline: worst tight distance over the 21 anchors 2.00 units (slash); 73 masters; 130 glyphs with contours of 133.
   - accepted at wght=550 wdth=80 opsz=5 slnt=-12: percent: 81.51 units, accepted to 82 (ACCEPTED_INTERIOR)
@@ -25,25 +28,31 @@ Points: the TTF's default master (glyf), on- and off-curve, `.notdef` left out (
   - accepted at wght=550 wdth=80 opsz=5 slnt=0: percent: 82.01 units, accepted to 83 (ACCEPTED_INTERIOR)
   - accepted at wght=722.45 wdth=92.21 opsz=5.81 slnt=-3.33: two: 93.69 units, accepted to 94 (ACCEPTED_INTERIOR)
   - accepted at wght=800 wdth=80 opsz=5 slnt=-6: g: 99.77 units, accepted to 100 (ACCEPTED_INTERIOR)
+- tolerance: worst tight distance over the 21 anchors 2.00 units (slash); 73 masters; 130 glyphs with contours of 133.
+  - accepted at wght=550 wdth=80 opsz=5 slnt=-12: percent: 81.54 units, accepted to 82 (ACCEPTED_INTERIOR)
+  - accepted at wght=550 wdth=80 opsz=5 slnt=0: percent: 82.00 units, accepted to 83 (ACCEPTED_INTERIOR)
+  - accepted at wght=722.45 wdth=92.21 opsz=5.81 slnt=-3.33: two: 93.69 units, accepted to 94 (ACCEPTED_INTERIOR)
+  - accepted at wght=800 wdth=80 opsz=5 slnt=-6: g: 99.77 units, accepted to 100 (ACCEPTED_INTERIOR)
+  - cu2qu tolerances (units): 102 at 1, 11 at 0.5, 17 at 0.25
 
 ## The 15 glyphs whose points changed most
 
-| glyph | baseline | refit | baseline → refit |
-|---|---|---|---|
-| H | 268 | 184 | −84 (−31.3%) |
-| m | 427 | 345 | −82 (−19.2%) |
-| K | 266 | 186 | −80 (−30.1%) |
-| X | 250 | 172 | −78 (−31.2%) |
-| x | 311 | 239 | −72 (−23.2%) |
-| f_f_l | 523 | 460 | −63 (−12.0%) |
-| f_f_i | 512 | 450 | −62 (−12.1%) |
-| W | 240 | 181 | −59 (−24.6%) |
-| Y | 195 | 137 | −58 (−29.7%) |
-| k | 266 | 210 | −56 (−21.1%) |
-| w | 232 | 177 | −55 (−23.7%) |
-| Phi | 236 | 184 | −52 (−22.0%) |
-| Psi | 264 | 212 | −52 (−19.7%) |
-| h | 257 | 205 | −52 (−20.2%) |
-| n | 257 | 205 | −52 (−20.2%) |
+| glyph | baseline | refit | tolerance | baseline → tolerance |
+|---|---|---|---|---|
+| f_f | 413 | 368 | 270 | −143 (−34.6%) |
+| m | 427 | 345 | 286 | −141 (−33.0%) |
+| f_f_i | 512 | 450 | 372 | −140 (−27.3%) |
+| K | 266 | 186 | 141 | −125 (−47.0%) |
+| H | 268 | 184 | 144 | −124 (−46.3%) |
+| ae | 398 | 390 | 276 | −122 (−30.7%) |
+| X | 250 | 172 | 134 | −116 (−46.4%) |
+| nine | 460 | 420 | 348 | −112 (−24.3%) |
+| Psi | 264 | 212 | 153 | −111 (−42.0%) |
+| percent | 330 | 316 | 220 | −110 (−33.3%) |
+| ampersand | 313 | 283 | 204 | −109 (−34.8%) |
+| h | 257 | 205 | 148 | −109 (−42.4%) |
+| x | 311 | 239 | 204 | −107 (−34.4%) |
+| Phi | 236 | 184 | 136 | −100 (−42.4%) |
+| eight | 325 | 308 | 225 | −100 (−30.8%) |
 
 Figures: `steps.png` (points per glyph by step, every glyph), `glyphs.png` (H, o, s, g at the default master, one column per step).

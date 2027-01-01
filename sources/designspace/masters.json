@@ -683,8 +683,8 @@
     }
   ],
   "font": {
-    "ttf_sha256": "5423da00520d2cfae214b3af16670caf4e69c16c6787a9384c67adc670dabbc2",
-    "woff2_sha256": "6f5f8a47e6e3c04a4bf7557a8b9334c79a78ff20ec8ffe535c60627de1f13a5c",
+    "ttf_sha256": "a16354150ad4b8be8ad0be29b34344f64d698f78fb1b8df7db546c91c9653762",
+    "woff2_sha256": "b78c7d78cc388f37dec90d83da2fa78c0c77e1c627ea916213fce33ba1900be1",
     "toolchain": {
       "python": "3.14.4",
       "mf": "Metafont 2.71828182 (TeX Live 2026/Homebrew)",

@@ -47,7 +47,21 @@ Made when the font is built, after the engine drew the shipped design: the refer
 
 **Evidence.** [notes/phase3-point-reduction.md](phase3-point-reduction.md), [notes/evidence/phase3/point-reduction/steps.md](evidence/phase3/point-reduction/steps.md)
 
-**Measured effect.** From `baseline` to `refit`: The largest rise of a glyph's worst tight distance over the 21 anchors is +0.50 units (quotedblleft); the largest fall −0.50 units (f_l); 6 glyphs rose; the worst tight after is 2.00 units (slash); points 22,434 → 19,963 (−11.0%) and WOFF2 1,014,900 → 963,020 bytes (−5.1%).
+**Measured effect.** From `baseline` to `refit`: the largest rise of a glyph's worst tight distance over the 21 anchors is +0.50 units (quotedblleft); the largest fall −0.50 units (f_l); 6 glyphs rose; the worst tight after is 2.00 units (slash); points 22,434 → 19,963 (−11.0%) and WOFF2 1,014,900 → 963,020 bytes (−5.1%).
+
+### `cu2qu-per-glyph`: cu2qu tolerance per glyph
+
+**What changes.** Each glyph's cubics go to quadratics within its own tolerance, 1, 0.5 or 0.25 units (UPM 2000), the loosest at which it passes every check. It was 0.25 for every glyph.
+
+**Why.** The spike's idea 5, with "not above 1: at 2 the repair strains", from the spec.
+
+**Decided.** Jon, 2026-12-30, the approved spec
+
+**Code.** sources/designspace/cu2qu.json; tools/space/tolerance.py; tools/build/variable.py (committed_tolerances)
+
+**Evidence.** [notes/phase3-point-reduction.md](phase3-point-reduction.md), [notes/evidence/phase3/point-reduction/tolerance-search.md](evidence/phase3/point-reduction/tolerance-search.md), [notes/evidence/phase3/point-reduction/steps.md](evidence/phase3/point-reduction/steps.md)
+
+**Measured effect.** From `refit` to `tolerance`: the largest rise of a glyph's worst tight distance over the 21 anchors is +0.71 units (zero); the largest fall −0.88 units (quotedblleft); 42 glyphs rose; the worst tight after is 2.00 units (slash); points 19,963 → 15,887 (−20.4%) and WOFF2 963,020 → 835,644 bytes (−13.2%).
 
 ## How the effects are measured
 
