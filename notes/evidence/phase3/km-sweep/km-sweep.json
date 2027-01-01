@@ -17,7 +17,7 @@
   "ttf": 1998984,
   "woff2": 834912
  },
- "generated_by": "python -m tools.check.km_sweep",
+ "generated_by": "python -m tools.check.km_sweep --m 1",
  "m_not_run": [
   2
  ],

@@ -78,6 +78,11 @@ def settings_for(ms) -> list[tuple[int, int]]:
     return out
 
 
+def command(ms) -> str:
+    """The command that sweeps the m values `ms`: what the evidence cites."""
+    return f"{COMMAND} --m {' '.join(map(str, sorted(set(ms))))}"
+
+
 @contextmanager
 def with_k_max(k: int):
     """plan.K_MAX at `k` within the block (in this process only: a pool's
@@ -319,7 +324,7 @@ def summarize(by: dict, src: Path, source, workers, start: float, settings=SETTI
             "glyphs": glyphs,
         })
     return {
-        "generated_by": COMMAND,
+        "generated_by": command(m for m, _ in settings),
         "src": str(src.relative_to(ROOT) if src.is_relative_to(ROOT) else src),
         "sample": list(SAMPLE),
         "current": list(CURRENT),
@@ -561,6 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.report_only:
         data = json.loads((EVIDENCE / "km-sweep.json").read_text())
+        data["generated_by"] = command(r["m"] for r in data["settings"])
         for r in data["settings"]:
             if r["glyphs"]:
                 r.update(judged(r["glyphs"]))

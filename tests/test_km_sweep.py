@@ -1,6 +1,6 @@
 """The k/m sweep after the point reduction (tools/check/km_sweep.py)."""
 
-from tools.check.km_sweep import CURRENT, SETTINGS, best, judged, markdown, settings_for, with_k_max
+from tools.check.km_sweep import CURRENT, SETTINGS, best, command, judged, markdown, settings_for, with_k_max
 from tools.geom import plan
 from tools.geom.engine import EngineConfig
 
@@ -74,3 +74,8 @@ def test_defects_count_only_beyond_the_current_settings():
     data["settings"][1]["defects"] = {"e": 5}
     assert best(data) is None
     assert "e 5 (more)" in markdown(data)
+
+
+def test_the_cited_command_names_the_m_values_swept():
+    assert command(m for m, _ in settings_for([1])) == "python -m tools.check.km_sweep --m 1"
+    assert command([2, 1, 1]) == "python -m tools.check.km_sweep --m 1 2"
