@@ -7,10 +7,15 @@ Status: Phase 0 done; Phase 1 complete, 2026-12-24 (the outline engine at
 cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 complete,
 2026-12-30, on branch `phase-2`: the four-axis variable roman has 73 masters,
 every anchor is exact, and 133 of 133 test points pass, 4 of them accepted by
-Jon (`notes/phase2-data.md`). The Mac build is the source of truth: the hashes
-in `sources/designspace/masters.json` are recorded from it, and CI's Linux
-designspace jobs run only by hand (a cold build does not finish on a 4-core
-runner within 6 h). Last updated 2026-12-30.
+Jon (`notes/phase2-data.md`). Phase 3a (browser text) complete, 2027-01-01,
+on branch `phase3-browser-text`: Knuth's kerns and f-ligatures (`kern`,
+`liga`) and the straight quotes; 135 glyphs, 133 of 133 test points pass,
+and HarfBuzz sets English text as TeX does at the 21 anchors but for two
+one-unit normalization differences Jon accepted
+(`notes/evidence/phase3/browser-text/`). The Mac build is the source of
+truth: the hashes in `sources/designspace/masters.json` are recorded from it,
+and CI's Linux designspace jobs run only by hand (a cold build does not
+finish on a 4-core runner within 6 h). Last updated 2027-01-01.
 
 ---
 
@@ -408,12 +413,17 @@ since exact anchors win over the budget.
 
 ### Phase 3: a real font (L)
 
-- [ ] Metrics, kerns and ligatures from the `ligtable` data → `kern`, `liga`.
+- [x] Metrics, kerns and ligatures from the `ligtable` data → `kern`, `liga`.
+      Kern and liga from each master's TFM; no f-ligatures in the ligs=1
+      region (opsz < 5.5, wght < 550); exact at the 21 anchors (Phase 3a,
+      2027-01-01, `notes/evidence/phase3/browser-text/`).
 - [ ] Precomposed accented Latin with mark anchors placed by TeX's accent rule.
 - [ ] Missing glyphs as new CM-idiom programs. cmr10 has no
       `< > | \ { } _`, straight quotes, `€ ð þ Ð Þ`, guillemets, ogonek
       letters and more; some shapes exist in the symbol, math-italic and
       typewriter programs and can be run with roman parameters.
+      Done: the straight quotes `'` and `"`, Knuth's romsub/sym programs
+      with roman parameters (Phase 3a, 2027-01-01).
 - [ ] Reach the Google Fonts Latin Core glyph set.
 - [ ] Features: `onum` (old-style digits), `smcp`/`c2sc` (cmcsc10 parameters),
       stylistic sets for `variant_g` and square dots.
