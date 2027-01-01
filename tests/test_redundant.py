@@ -32,6 +32,12 @@ def rows_with_four_points_two_redundant():
     return np.stack([default, 2 * default]).astype(np.int64), [True] * 4, [3]
 
 
+def rows_with_three_collinear_points():
+    """A 3-point contour whose point 1 is collinear."""
+    default = np.array([(0, 0), (100, 0), (200, 0)])
+    return np.stack([default, 2 * default]).astype(np.int64), [True] * 3, [2]
+
+
 def test_redundant_points_rules():
     A, on, ends = contour_rows()
     assert redundant_points(A, on, ends) == {2: "implied", 5: "collinear"}
@@ -45,7 +51,8 @@ def test_redundant_points_guards():
     first = rows_with_first_point_implied()
     assert 0 not in redundant_points(*first)
     tri = rows_with_four_points_two_redundant()
-    assert len(redundant_points(*tri)) == 1  # never under 3, never two neighbours
+    assert len(redundant_points(*tri)) == 1  # never two neighbours
+    assert redundant_points(*rows_with_three_collinear_points()) == {}  # never under 3
 
 
 def test_redundant_points_coincident_rules():
