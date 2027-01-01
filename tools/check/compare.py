@@ -300,12 +300,16 @@ def reference_gf(font: str, tmp: Path) -> GFFont:
     return read_gf(run_mf(font, tmp, ppe=UPM).gf)
 
 
-def reference_widths(font: str, tmp: Path) -> dict[int, float]:
-    """METAFONT's TFM widths of `font` by code, in font units at UPM.
-
-    `reference/<font>/<font>.tfm` if it exists, else a METAFONT run in `tmp`.
-    """
+def reference_tfm(font: str, tmp: Path) -> Path:
+    """METAFONT's TFM of `font`: `reference/<font>/<font>.tfm` if it exists
+    (reference/ is generated, not committed), else a METAFONT run's in `tmp`."""
     stored = REFERENCE / font / f"{font}.tfm"
-    path = stored if stored.exists() else run_mf(font, tmp / f"tfm-{font}", ppe=UPM).tfm
+    return stored if stored.exists() else run_mf(font, tmp / f"tfm-{font}", ppe=UPM).tfm
+
+
+def reference_widths(font: str, tmp: Path) -> dict[int, float]:
+    """METAFONT's TFM widths of `font` by code, in font units at UPM, from
+    reference_tfm."""
+    path = reference_tfm(font, tmp)
     # fontTools gives TFM widths in em (one em = the design size)
     return {code: c["width"] * UPM for code, c in TFM(str(path)).chars.items()}

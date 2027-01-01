@@ -14,7 +14,7 @@ from fontTools.varLib.models import normalizeLocation
 
 from tests.shapes import squares_font
 from tools.space.axes import ANCHORS, AXES, DEFAULT, Location
-from tools.space.branches import BRANCHES, rule_side, switch_rule
+from tools.space.branches import BRANCHES, DEFAULT_SIDE, rule_side, switch_rule
 from tools.space.masters import Master, font_plan, master_glyphs, masters_at
 from tools.build.variable import (
     AXIS_NAMES,
@@ -24,6 +24,7 @@ from tools.build.variable import (
     check_glyph_sets,
     check_tolerances,
     committed_tolerances,
+    check_ligatures,
     compile_designspace,
     designspace_rules,
     head_created,
@@ -33,6 +34,10 @@ from tools.build.variable import (
     master_deviations,
     uncovered_axis_ends,
 )
+from tools.build.kerning import font_kerning
+from tools.check.shaper_rounding import committed_ttf
+from tools.check.shaping import hb_setting
+from tools.space.measure import instance
 
 needs_tex = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
 
@@ -255,7 +260,7 @@ def test_rules_reach_gsub(two_master_font):
     f = TTFont(two_master_font.ttf)
     gsub = f["GSUB"].table
     tags = {fr.FeatureTag for fr in gsub.FeatureList.FeatureRecord}
-    assert tags == {"rvrn"}
+    assert tags == {"rvrn", "liga"}
     for loc in (DEFAULT, *ANCHORS.values(), Location(600, 100, 8, 0), Location(800, 135, 5, -12)):  # a corner
         subs = _substitutions(f, loc)
         want = {g: f"{g}.alt" for g in BRANCHES if rule_side(g, loc)}
@@ -665,6 +670,74 @@ def test_hvar_is_the_phantom_points(tmp_path):
         assert shaped == _instance_glyph(ttf, loc)[1], loc
 
 
+def _kern_font(tmp_path, kerns):
+    """Two square glyphs `g` and `h` per HALF_LOCS master, the pair (g, h)
+    kerned `kerns` (by master), compiled without paint."""
+    from tools.build.variable import designspace
+
+    sources = []
+    for i, loc in enumerate(HALF_LOCS):
+        font = ufoLib2.Font()
+        font.info.unitsPerEm = 2000
+        for name, code in (("g", 0x67), ("h", 0x68)):
+            g = font.newGlyph(name)
+            g.unicodes = [code]
+            g.width = 200
+            pen = g.getPen()
+            pen.moveTo((10, 0))
+            for p in ((10, 100), (100, 100), (100, 0)):
+                pen.lineTo(p)
+            pen.closePath()
+        font.kerning[("g", "h")] = kerns[i]
+        path = tmp_path / f"m{i}.ufo"
+        font.save(path)
+        sources.append((Master(loc, {}, {}), path))
+    doc = designspace(sources)
+    doc.rules = []
+    doc.instances = []
+    ds = tmp_path / "t.designspace"
+    doc.write(ds)
+    ttf = tmp_path / "t.ttf"
+    compile_designspace(ds, ttf, tmp_path / "t.woff2", workers=1, chars=NO_PAINT)
+    return ttf, ds, doc
+
+
+def test_an_interior_master_kern_is_exact_on_a_half(tmp_path):
+    """At the interior master the base is -19.5 (the wght master's delta
+    of 1, weighed 0.5): varLib's delta there, round(-20 - -19.5) = 0, leaves
+    -19.5, which rounds (otRound) to -19. The delta is chosen in the font's
+    arithmetic instead (-1: -20.5, which rounds to -20)."""
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    from tools.build.kerning import font_kerning
+
+    ttf, _, _ = _kern_font(tmp_path, [-20, -19, -20, -20])
+    got = [font_kerning(instantiateVariableFont(TTFont(ttf), vars(loc)))[("g", "h")] for loc in HALF_LOCS]
+    assert got == [-20, -19, -20, -20]
+
+
+def test_without_exact_kerning_the_half_misses(tmp_path, monkeypatch):
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    from tools.build import variable
+    from tools.build.kerning import font_kerning
+
+    monkeypatch.setattr(variable, "exact_kerning", lambda *a, **k: None)
+    ttf, _, _ = _kern_font(tmp_path, [-20, -19, -20, -20])
+    assert font_kerning(instantiateVariableFont(TTFont(ttf), vars(HALF_LOCS[3])))[("g", "h")] != -20
+
+
+def test_exact_kerning_refuses_a_pair_it_has_no_kerns_for(tmp_path):
+    """A pair record that is in no master's kerning is an error, not a
+    kern left as varLib made it."""
+    from tools.build.variable import exact_kerning
+    from tools.build.quantize import master_model, variation_model
+
+    ttf, _, doc = _kern_font(tmp_path, [-20, -19, -20, -20])
+    with pytest.raises(ValueError, match="'g', 'h'"):
+        exact_kerning(TTFont(ttf), [{}] * 4, master_model(doc), variation_model(doc).supports)
+
+
 def test_build_packages_are_pinned():
     import tomllib
 
@@ -697,22 +770,6 @@ def test_varlib_deltas_are_read_by_support():
         varlib_by_support([tv, other], supports, 3)
     with pytest.raises(ValueError, match="coordinates"):
         varlib_by_support([tv], supports, 4)
-
-
-def committed_ttf():
-    """The built TTF whose sha256 is the one masters.json records, if one is
-    here (`python -m tools.space.place --build-only` or --from-committed
-    leaves it under build/place/), else None."""
-    import json
-
-    from tools.space.place import BUILD, MASTERS, file_sha256
-
-    want = json.loads(MASTERS.read_text())["font"]["ttf_sha256"]
-    for d in ("committed-font", "current"):
-        for ttf in sorted((BUILD / d).glob("*.ttf")):
-            if file_sha256(ttf) == want:
-                return ttf
-    return None
 
 
 @tex
@@ -749,3 +806,69 @@ def test_named_instance_advances_are_the_tfm_widths():
         assert not bad, f"{anchor}: " + ", ".join(bad)
         seen.add(anchor)
     assert seen == set(ANCHORS)
+
+
+# --- kerning and liga ------------------------------------------------------
+
+
+@tex
+def test_kerning_reaches_gpos(two_masters, two_master_font):
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    for m in two_masters:
+        inst = instantiateVariableFont(TTFont(two_master_font.ttf), vars(m.loc))
+        got = font_kerning(inst)
+        assert {p: v for p, v in got.items() if v} == {p: v for p, v in m.kerning.items() if v}
+
+
+@tex
+def test_office_forms_ffi(two_master_font):
+    pytest.importorskip("uharfbuzz")
+    s = hb_setting(two_master_font.ttf, DEFAULT, "office (off)")
+    assert [n for n, _ in s] == ["o", "f_f_i", "c", "e", "space", "parenleft", "o", "f_f", "parenright"]
+
+
+@tex
+@pytest.mark.parametrize("loc, formed", [
+    (Location(400, 100, 5, 0), False), (Location(400, 100, 5.6, 0), True),
+    (ANCHORS["cmbx5"], True), (Location(560, 100, 5, 0), True),
+    # the region's bounds themselves form them (ruling B7)
+    (Location(400, 100, 5.5, 0), True), (Location(550, 100, 5, 0), True)])
+def test_ligatures_off_only_in_the_ligs1_region(two_master_font, loc, formed):
+    pytest.importorskip("uharfbuzz")
+    names = [n for n, _ in hb_setting(two_master_font.ttf, loc, "office")]
+    assert ("f_f_i" in names) == formed and len(names) == (4 if formed else 6)
+
+
+@tex
+def test_alt_a_and_no_ligatures_together(two_master_font):
+    pytest.importorskip("uharfbuzz")
+    assert rule_side("a", Location(520, 100, 5, 0)) != DEFAULT_SIDE["a"]
+    names = [n for n, _ in hb_setting(two_master_font.ttf, Location(520, 100, 5, 0), "affable")]
+    assert names == ["a.alt", "f", "f", "a.alt", "b", "l", "e"]
+    names = [n for n, _ in hb_setting(two_master_font.ttf, Location(520, 100, 6, 0), "affable")]
+    assert names == ["a.alt", "f_f", "a.alt", "b", "l", "e"]
+
+
+@tex
+def test_k_a_is_texs_first_kern(two_master_font):
+    """TeX takes the first lig/kern instruction for a pair: k a is -u#
+    (-111 at cmr10, the default), not w's -56 after it in roman.mf:38."""
+    k = font_kerning(TTFont(two_master_font.ttf))
+    assert (k[("k", "a")], k[("v", "a")], k[("w", "a")]) == (-111, -111, -56)
+
+
+@tex
+def test_alt_a_keeps_the_kerns_of_a(two_masters, two_master_font):
+    pytest.importorskip("uharfbuzz")
+    cmb10 = two_masters[1]
+    (a, adv), _ = hb_setting(two_master_font.ttf, cmb10.loc, "av")
+    width = instance(two_master_font.ttf, cmb10.loc)["a"].advance   # a.alt's outline and advance
+    assert a == "a.alt" and adv == width + cmb10.kerning[("a", "v")] != width
+
+
+def test_check_ligatures_names_the_odd_master():
+    ms = [Master(DEFAULT, {}, {}, ligatures={("f", "i"): "f_i"}),
+          Master(ANCHORS["cmb10"], {}, {}, ligatures={})]
+    with pytest.raises(ValueError, match="wght=700"):
+        check_ligatures(ms)

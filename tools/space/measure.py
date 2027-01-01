@@ -15,6 +15,9 @@ directly at `loc` (tools.space.generate.chars_at), glyph by glyph by name:
 - at an anchor, against Knuth's own branch (chars_at(loc)) and METAFONT
   (reference_at(loc)): every check of tools.check.compare.check_glyph, and
   the advance width exact, round(TFM width) == the instance's advance;
+  and the text (text_failures): every kern of the instance equal to
+  Knuth's TFM kern in font units (absent = 0), and its `liga` the TFM's
+  f-ligatures (none in the ligs=1 region);
 - elsewhere, against the branch the font's rule picks (forced_for(loc)):
   the boundary distance to the logged paint (tight_distance, computed by
   interior_distance) may be no more than INTERP_UNITS.
@@ -60,6 +63,8 @@ from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
 from tools.build.glyphs import SPACES, glyph_identity
+from tools.build.kerning import font_kerning, font_names, knuth_kerning, knuth_tfm, with_alternates
+from tools.build.liga import font_ligatures, tfm_ligatures
 from tools.build.variable import ROOT, location_text
 from tools.check.compare import (
     LOOSE_RES,
@@ -222,6 +227,35 @@ def instance(ttf: Path, loc: Location) -> dict[str, InstanceOutline]:
         )
         for name in font.getGlyphOrder()
     }
+
+
+def text_failures(ttf: Path, loc: Location, anchor: str, chars: dict[int, Char]) -> list[str]:
+    """The instance at `loc` (its fvar rounding) against Knuth's `anchor`
+    TFM: a failure for each pair the font or Knuth kerns whose kerns differ
+    (absent = 0; `a.alt` and `seven.alt` take the kerns of `a` and `seven`),
+    and one if `liga` does not form exactly the TFM's f-ligatures. `chars`:
+    the characters at `loc`, which give the glyph names."""
+    at = fvar_location(loc)
+    font = instantiateVariableFont(
+        TTFont(str(ttf)), {t: getattr(at, t) for t in TAGS}, updateFontNames=False
+    )
+    names = font_names(chars)
+    want = with_alternates(knuth_kerning(anchor, names))
+    got = font_kerning(font)
+    failures = [
+        f"{a} {b}: kern {got.get((a, b), 0)} != {want.get((a, b), 0)} (TFM)"
+        for a, b in sorted({*got, *want})
+        if got.get((a, b), 0) != want.get((a, b), 0)
+    ]
+    ligatures = font_ligatures(font)
+    knuth = tfm_ligatures(knuth_tfm(anchor), names)
+    if ligatures != knuth:
+        failures.append(f"liga: {_ligature_text(ligatures)} != {_ligature_text(knuth)}")
+    return failures
+
+
+def _ligature_text(ligatures: dict[tuple[str, ...], str]) -> str:
+    return "{" + ", ".join(f"{' '.join(k)} -> {v}" for k, v in sorted(ligatures.items())) + "}"
 
 
 @dataclass
@@ -486,7 +520,9 @@ def point_key(loc: Location, anchor: str | None = None) -> str:
     if anchor is None:
         parts = ["interior", cache_key(params, "overlay", forced_for(loc))]
     else:
-        parts = ["anchor", anchor, cache_key(params, "overlay", {}), cache_key(params, "knuth", {})]
+        # reference_at reads the knuth run and the straight quotes' run
+        parts = ["anchor", anchor, cache_key(params, "overlay", {}), cache_key(params, "knuth", {}),
+                 cache_key(params, "quotes", {})]  # fmt: skip
     text = "\0".join([*parts, f"{INTERP_UNITS!r} {TIGHT_UNITS!r} {TIGHT_RES!r}", _code_digest()])  # accepted: applied after the cache
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -559,7 +595,9 @@ def measure_point(
     runs every comparison in this process. With `cache` a glyph whose
     instance outline was compared at this point before (by outline_digest,
     in PointCache) is not compared again, and the references' part of a
-    comparison (the logged paint, METAFONT's bitmap) is made once."""
+    comparison (the logged paint, METAFONT's bitmap) is made once. At an
+    anchor the failures also hold text_failures' (not cached: one more
+    instancing)."""
     if anchor is not None and ANCHORS[anchor] != loc:
         raise ValueError(f"{anchor} is at {ANCHORS[anchor]}, not at {loc}")
     glyphs = instance(ttf, loc)
@@ -614,6 +652,8 @@ def measure_point(
         distances[name] = d
         if d > worst or not worst_glyph:
             worst, worst_glyph = d, name
+    if anchor is not None:  # after the glyphs' (views show the first few)
+        failures += text_failures(ttf, loc, anchor, chars)
     return PointResult(loc, anchor, worst, worst_glyph, failures, distances, accepted)
 
 

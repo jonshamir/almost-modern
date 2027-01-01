@@ -13,7 +13,7 @@ from tools.check.pixel_variants import PATCHES
 from tools.geom.engine import build_outline
 from tools.mfrun.run import run_mp
 from tools.mfrun.spy import Char, parse_spy
-from tools.space.overlay import OVERLAY, OVERLAY_FILES, render_overlay
+from tools.space.overlay import OVERLAY, OVERLAY_FILES, QUOTES_FILE, render_overlay
 from tools.space.params import driver_text, read_params
 
 needs_mpost = pytest.mark.skipif(shutil.which("mpost") is None, reason="needs MetaPost")
@@ -85,6 +85,21 @@ def test_overlay_names_and_inputs():
     for text in files.values():  # no renamed part is still input under Knuth's name
         for knuth, ours in OVERLAY_FILES.items():
             assert not re.search(rf"\binput {knuth.removesuffix('.mf')}\b", text)
+
+
+def test_quote_file_is_knuths_two_programs():
+    text = render_overlay()[QUOTES_FILE].split("\n")
+    romsub = (KNUTH / "romsub.mf").read_text(encoding="latin-1").split("\n")[17:27]
+    sym = (KNUTH / "sym.mf").read_text(encoding="latin-1").split("\n")[405:422]
+    assert text[0].startswith("% cpmquote.mf: GENERATED") and len(text) >= 2 + 10 + 17
+    assert text[2:12] == [l.replace('beginchar(oct"015",', 'beginchar(oct"200",') for l in romsub]
+    assert 'beginchar(oct"201",' in text[13] and "iff known" not in "\n".join(text)
+    assert "x3-x1=spread+0;" in "\n".join(text) and "spread+2" not in "\n".join(text)
+
+
+def test_roman_inputs_the_quotes_only_with_the_f_ligatures():
+    line = render_overlay()["cpmroman.mf"].split("\n")[24]
+    assert line.startswith("if ligs<=1: input romsub; fi if ligs>1: input cpmquote; fi")
 
 
 def test_every_patch_is_zero_in_overlay():

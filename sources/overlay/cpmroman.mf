@@ -22,7 +22,7 @@ input cpmpunct;  % punctuation symbols common to roman and italic text
 input cpmaccent;  % accents common to roman and italic text
 if ligs>1: input cpmromlig; fi  % letter ligatures
 if ligs>0: input comlig; fi  % ligatures common with italic text
-if ligs<=1: input romsub; fi  % substitutes for ligatures
+if ligs<=1: input romsub; fi if ligs>1: input cpmquote; fi  % substitutes for ligatures
 
 ligtable "!": "`" =: spanish_shriek;
 ligtable "?": "`" =: spanish_query;

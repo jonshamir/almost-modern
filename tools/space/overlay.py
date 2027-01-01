@@ -29,6 +29,14 @@ tools/space/deviations.py (notes/deviations.md):
 `knuth_prelude(omit)` is the same `bulb` text for METAFONT, run after
 Knuth's own cmbase loads (tools.space.params.driver_text).
 
+The straight quotes are added: cpmquote.mf (`quote_text`) holds Knuth's
+two programs, "Straight single quote" (romsub.mf:18-27) and "Straight
+double quotes" (sym.mf:406-422), at codes 0o200 and 0o201. Knuth draws
+them only when ligs<=1 (at 0o15) and ligs=0 (at 0o42), in place of the
+ligatures; cpmroman.mf:25 inputs cpmquote when ligs>1, so the f-ligature
+fonts have them too. They are an addition (tools/space/deviations.py,
+`straight-quotes`), not a change to a shape of Knuth's.
+
 Each line stays at Knuth's line number (hooks go on the line they hook, the
 header replaces Knuth's two-line notice), so a site named as `romanl.mf:38`
 is line 38 of cpmromanl.mf. The files are generated; rewrite them with
@@ -58,6 +66,21 @@ OVERLAY_FILES: dict[str, str] = {
     **{name: f"cpm{name}" for name in _PARTS},
 }
 
+# The straight quotes: Knuth's two programs, copied into a file of their own.
+QUOTES_FILE = "cpmquote.mf"
+# Knuth's codes in a ligs=0 run (romsub.mf:18, sym.mf:406 with
+# straight_quotes=oct"042", romsub.mf:12) -> ours
+KNUTH_QUOTE_CODES: dict[int, int] = {0o15: 0o200, 0o42: 0o201}
+_QUOTE_PROGRAMS = [  # (Knuth file, first line, last line, [(old, new)])
+    ("romsub.mf", 18, 27, [('beginchar(oct"015",', 'beginchar(oct"200",')]),
+    ("sym.mf", 406, 422, [
+        ("iff known straight_quotes: ", ""),
+        ("beginchar(straight_quotes,", 'beginchar(oct"201",'),
+        # a pixel constant: zero, as in every PATCHES row (Ruling 26)
+        ("x3-x1=spread+2;", "x3-x1=spread+0;"),
+    ]),
+]  # fmt: skip
+
 # (Knuth file, line, old, new): the branch hooks.
 _A_TEST = "if hair#+.5stem#>1.5u#:"  # the drawing (:38) and the advance (:16)
 _A_HOOK = ("if if known cpm_a_foot: cpm_a_foot>0 else: "
@@ -75,6 +98,9 @@ HOOKS: list[tuple[str, int, str, str]] = [
      "if if (known cpm_arm_flip) and (cpm_seven_=1): cpm_arm_flip>0 else: "
      + _ARM_TEST.removeprefix("if ").removesuffix(":") + " fi:"),
     ("romand.mf", 230, _SEVEN_ARM, "cpm_seven_:=1; " + _SEVEN_ARM + " cpm_seven_:=0;"),
+    # the straight quotes (QUOTES_FILE) where Knuth has the f-ligatures
+    ("roman.mf", 25, "if ligs<=1: input romsub; fi",
+     "if ligs<=1: input romsub; fi if ligs>1: input cpmquote; fi"),
 ]  # fmt: skip
 
 # cpmspy.mp loads cmbase and then hooks its cmchar and font_setup; cpmbase,
@@ -167,6 +193,27 @@ def _header(knuth: str, ours: str, omit: frozenset[str]) -> list[str]:
     ]
 
 
+def quote_text() -> str:
+    """cpmquote.mf: a two-line header, then Knuth's "Straight single quote"
+    (romsub.mf:18-27) at oct"200" and his "Straight double quotes"
+    (sym.mf:406-422) at oct"201", unconditional, with `spread+2` (a pixel
+    constant) at zero. ValueError if a replacement does not match once."""
+    lines = [
+        f"% {QUOTES_FILE}: GENERATED from Knuth's romsub.mf:18-27 and sym.mf:406-422 "
+        f"by `{COMMAND}`; do not edit.",
+        "% Computer Postmodern overlay: the straight quotes at codes 128 and 129 "
+        "(input by cpmroman.mf:25 when ligs>1), pixel constants at zero.",
+    ]
+    for name, lo, hi, replacements in _QUOTE_PROGRAMS:
+        text = "\n".join((KNUTH / name).read_text(encoding="latin-1").split("\n")[lo - 1 : hi])
+        for old, new in replacements:
+            if text.count(old) != 1:
+                raise ValueError(f"{name}:{lo}-{hi}: {old!r} not once")
+            text = text.replace(old, new)
+        lines += text.split("\n")
+    return "\n".join(lines) + "\n"
+
+
 def _rename(text: str) -> str:
     for knuth, ours in OVERLAY_FILES.items():
         text = re.sub(rf"\binput {knuth.removesuffix('.mf')}\b",
@@ -201,6 +248,7 @@ def render_overlay(omit: frozenset[str] = frozenset()) -> dict[str, str]:
         if ours == "cpmbase.mf":
             body = body[:-1] + _BASE_TAIL if body[-1] == "" else body + _BASE_TAIL
         out[ours] = "\n".join(body)
+    out[QUOTES_FILE] = quote_text()  # a file of its own, not a copy of one
     return out
 
 

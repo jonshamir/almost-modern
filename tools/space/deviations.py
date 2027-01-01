@@ -240,6 +240,26 @@ ADDITIONS: list[Addition] = [
         "Jon, 2026-12-28",
         ("tools/build/glyphs.py (SPACES)", "tools/build/ufo.py (SPACE_ADVANCE, write_ufo)"),
     ),
+    Addition(
+        "straight-quotes",
+        "Straight single and double quotes",
+        "`quotesingle` (U+0027) and `quotedbl` (U+0022): Knuth's own programs "
+        "\"Straight single quote\" (romsub.mf:18-27) and \"Straight double "
+        "quotes\" (sym.mf:406-422), with the roman parameters, copied into "
+        "sources/overlay/cpmquote.mf at codes 128 and 129 and input by "
+        "cpmroman.mf:25 when ligs>1. The double quote's `x3-x1=spread+2` is a "
+        "pixel constant and is zeroed to `spread+0`, as every one is under "
+        f"`{PIXEL_ZERO}`. Their METAFONT reference is Knuth's romsub.mf at "
+        "ligs=0 with the same parameters, and they are held to the same "
+        "tolerances as every other glyph.",
+        "Knuth draws the straight quotes only in his fonts without "
+        "f-ligatures (ligs<=1 at code 0o15; ligs=0 at 0o42), in the slots the "
+        "ligatures take otherwise; the text fonts have none, and TeX never "
+        "needed them. A font for browser text needs U+0027 and U+0022, drawn "
+        "by Knuth rather than mapped to the curly quotes.",
+        "Jon, 2026-12-30 (draw real straight quotes)",
+        ("tools/space/overlay.py (quote_text)", "tools/build/glyphs.py"),
+    ),
 ]
 
 

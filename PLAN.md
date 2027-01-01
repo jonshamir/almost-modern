@@ -7,10 +7,20 @@ Status: Phase 0 done; Phase 1 complete, 2026-12-24 (the outline engine at
 cmr10, cmb10, cmr5 and cmr17; findings in `notes/`). Phase 2 complete,
 2026-12-30, on branch `phase-2`: the four-axis variable roman has 73 masters,
 every anchor is exact, and 133 of 133 test points pass, 4 of them accepted by
-Jon (`notes/phase2-data.md`). The Mac build is the source of truth: the hashes
-in `sources/designspace/masters.json` are recorded from it, and CI's Linux
-designspace jobs run only by hand (a cold build does not finish on a 4-core
-runner within 6 h). Last updated 2026-12-30.
+Jon (`notes/phase2-data.md`). Phase 3a (browser text) complete, 2027-01-01,
+merged into `main`: Knuth's kerns and f-ligatures (`kern`,
+`liga`) and the straight quotes; 135 glyphs, 133 of 133 test points pass,
+and HarfBuzz sets English text as TeX does at the 21 anchors but for
+one-unit normalization differences Jon accepted: HarfBuzz is a unit off on 6
+advances at cmbx8 (`shaper-rounding.md`), 2 of which the test text reaches
+(`shaping.md`, both in `notes/evidence/phase3/browser-text/`). Phase 3b
+(point reduction) complete, 2027-01-01, on branch `phase3-point-reduction`:
+points −29.2% and WOFF2 −17.7% with every anchor and interior point
+passing (`notes/evidence/phase3/point-reduction/steps.md`, measured before
+the browser-text merge). The Mac build is the source of
+truth: the hashes in `sources/designspace/masters.json` are recorded from it,
+and CI's Linux designspace jobs run only by hand (a cold build does not
+finish on a 4-core runner within 6 h). Last updated 2027-01-01.
 
 ---
 
@@ -408,12 +418,19 @@ since exact anchors win over the budget.
 
 ### Phase 3: a real font (L)
 
-- [ ] Metrics, kerns and ligatures from the `ligtable` data → `kern`, `liga`.
+- [x] Metrics, kerns and ligatures from the `ligtable` data → `kern`, `liga`.
+      Kern and liga from each master's TFM; no f-ligatures in the ligs=1
+      region (opsz < 5.5, wght < 550); exact at the 21 anchors (Phase 3a,
+      2027-01-01, `notes/evidence/phase3/browser-text/`).
+      No kern after f or ff before the straight quotes, as in Knuth (Jon,
+      2027-01-01); rulings in `notes/phase3-browser-text-rulings.md`.
 - [ ] Precomposed accented Latin with mark anchors placed by TeX's accent rule.
 - [ ] Missing glyphs as new CM-idiom programs. cmr10 has no
       `< > | \ { } _`, straight quotes, `€ ð þ Ð Þ`, guillemets, ogonek
       letters and more; some shapes exist in the symbol, math-italic and
       typewriter programs and can be run with roman parameters.
+      Done: the straight quotes `'` and `"`, Knuth's romsub/sym programs
+      with roman parameters (Phase 3a, 2027-01-01).
 - [ ] Reach the Google Fonts Latin Core glyph set.
 - [ ] Features: `onum` (old-style digits), `smcp`/`c2sc` (cmcsc10 parameters),
       stylistic sets for `variant_g` and square dots.
@@ -432,8 +449,8 @@ since exact anchors win over the budget.
       1,014,900 → 834,912 B (−17.7%), 0 of 21 anchors and 0 of 112 interior
       points failing (`notes/evidence/phase3/point-reduction/steps.md`).
       The k/m sweep (m = 1 only, Jon's call) is reported and awaits Jon:
-      K_MAX 3 saves 0.04% of the sample's points, 2 fails an anchor, 5 adds
-      points (`notes/evidence/phase3/km-sweep/km-sweep.md`).
+      K_MAX 3 saves 0.04% of the sample's points, 2 leaves more rounding
+      defects (ampersand, 61 px; no anchor check fails), 5 adds points (`notes/evidence/phase3/km-sweep/km-sweep.md`).
 - [ ] Overlap removal for static instances (carried over from Phase 2; the
       variable font keeps its overlaps and flags).
 - [ ] Look again at two hidden-master items from Phase 2: the 7 at wght 800,

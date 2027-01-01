@@ -63,6 +63,12 @@ ANCHORS: dict[str, Location] = {
     "cmbxsl10": Location(700, 115, 10, SLNT_SL),
 }
 
+# Knuth's cmr5 is ligs=1 (no f-ligatures, no kerns after f); cmr6 up and cmbx5
+# are ligs=2. The font has no ligatures below both bounds (`ligs_at`); its
+# glyph set is the same everywhere.
+LIGS1_OPSZ = 5.5
+LIGS1_WGHT = 550.0
+
 # the parameters in which cmbx10 is wider than cmb10
 WIDTH_PARAMS = ("u#", "width_adj#", "cap_serif_fit#", "cap_jut#")
 
@@ -151,6 +157,11 @@ def params_at(loc: Location, omit: frozenset[str] = frozenset()) -> Params:
     # booleans are the same in every font of the family
     values = {k: numbers.get(k, v) for k, v in _template().values.items()}
     return Params(values, loc.opsz)
+
+
+def ligs_at(loc: Location) -> int:
+    """Knuth's `ligs` at `loc`: 1 (no f-ligatures) or 2."""
+    return 1 if loc.opsz < LIGS1_OPSZ and loc.wght < LIGS1_WGHT else 2
 
 
 def apex_zero_wght(opsz: float) -> float | None:

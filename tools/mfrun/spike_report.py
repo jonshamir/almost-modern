@@ -63,10 +63,10 @@ def pen_signature(ch: Char) -> tuple:
 def tfm_equal(a: Path, b: Path) -> bool:
     from fontTools.tfmLib import TFM
 
+    from tools.build.kerning import lig_kern
+
     ta, tb = TFM(str(a)), TFM(str(b))
-    return (ta.chars, ta.kerning, ta.ligatures, ta.fontdimens) == (
-        tb.chars, tb.kerning, tb.ligatures, tb.fontdimens,
-    )  # fmt: skip
+    return (ta.chars, ta.fontdimens, lig_kern(a)) == (tb.chars, tb.fontdimens, lig_kern(b))
 
 
 def analyse_font(font: str, tmp: Path) -> dict:

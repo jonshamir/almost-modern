@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Computer Postmodern beside TeX</title>
+<style>
+@font-face { font-family: "cpm-specimen"; src: url("../../../../build/place/committed-font/ComputerPostmodern%5Bwght%2Cwdth%2Copsz%2Cslnt%5D.woff2") format("woff2"); }
+body { margin: 24px; background: white; color: black; font-family: Helvetica, Arial, sans-serif; }
+h2 { font-size: 16px; margin: 28px 0 8px; border-top: 1px solid #ccc; padding-top: 8px; }
+p { font-size: 14px; max-width: 70em; }
+.pair { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 48px; row-gap: 12px; }
+.pair span { display: block; font-size: 11px; color: #888; }
+.set {
+  font-family: "cpm-specimen"; font-size: 32px; line-height: 40px; white-space: nowrap;
+  font-optical-sizing: none; font-kerning: normal; font-synthesis: none;
+}
+img { display: block; }
+</style>
+</head>
+<body>
+<p>In each block: the variable font set by the browser, and TeX's own setting of the same
+text in Knuth's font (beside it, or under it in a narrow window). One em is 32 px in both.
+Word spaces differ by design: the font's is 1/4 em (500 units), TeX's about 1/3 em (wider
+after a sentence). The last line of the browser's setting, with straight quotes, has no TeX
+counterpart: TeX's text fonts have none.</p>
+<h2>cmr5: Regular 5 (wght=400 wdth=100 opsz=5 slnt=0)</h2>
+<div class="pair">
+<div><span>browser</span>
+<div class="set" style="font-variation-settings: 'wght' 400, 'wdth' 100, 'opsz' 5, 'slnt' 0">
+<div>The office staff fled; fifty affluent firms shuffled off the cliff.</div>
+<div>AWAY TO VALLEY: Tokyo, Wavy Yachts, Paris. Toy boats? Fly!</div>
+<div>“Chief’s” offer (off) [if] was half-baked—pages 12–19.</div>
+<div>Chief's office: don't say "off" or "if."</div>
+</div></div>
+<div><span>TeX</span><img src="tex-cmr5.png" alt="TeX's setting in cmr5"></div>
+</div>
+<h2>cmr10: Regular 10 (wght=400 wdth=100 opsz=10 slnt=0)</h2>
+<div class="pair">
+<div><span>browser</span>
+<div class="set" style="font-variation-settings: 'wght' 400, 'wdth' 100, 'opsz' 10, 'slnt' 0">
+<div>The office staff fled; fifty affluent firms shuffled off the cliff.</div>
+<div>AWAY TO VALLEY: Tokyo, Wavy Yachts, Paris. Toy boats? Fly!</div>
+<div>“Chief’s” offer (off) [if] was half-baked—pages 12–19.</div>
+<div>Chief's office: don't say "off" or "if."</div>
+</div></div>
+<div><span>TeX</span><img src="tex-cmr10.png" alt="TeX's setting in cmr10"></div>
+</div>
+<h2>cmr17: Regular 17 (wght=400 wdth=100 opsz=17.28 slnt=0)</h2>
+<div class="pair">
+<div><span>browser</span>
+<div class="set" style="font-variation-settings: 'wght' 400, 'wdth' 100, 'opsz' 17.2799987793, 'slnt' 0">
+<div>The office staff fled; fifty affluent firms shuffled off the cliff.</div>
+<div>AWAY TO VALLEY: Tokyo, Wavy Yachts, Paris. Toy boats? Fly!</div>
+<div>“Chief’s” offer (off) [if] was half-baked—pages 12–19.</div>
+<div>Chief's office: don't say "off" or "if."</div>
+</div></div>
+<div><span>TeX</span><img src="tex-cmr17.png" alt="TeX's setting in cmr17"></div>
+</div>
+<h2>cmbx5: Bold Extended 5 (wght=700 wdth=115 opsz=5 slnt=0)</h2>
+<div class="pair">
+<div><span>browser</span>
+<div class="set" style="font-variation-settings: 'wght' 700, 'wdth' 115, 'opsz' 5, 'slnt' 0">
+<div>The office staff fled; fifty affluent firms shuffled off the cliff.</div>
+<div>AWAY TO VALLEY: Tokyo, Wavy Yachts, Paris. Toy boats? Fly!</div>
+<div>“Chief’s” offer (off) [if] was half-baked—pages 12–19.</div>
+<div>Chief's office: don't say "off" or "if."</div>
+</div></div>
+<div><span>TeX</span><img src="tex-cmbx5.png" alt="TeX's setting in cmbx5"></div>
+</div>
+<h2>cmbx12: Bold Extended 12 (wght=700 wdth=115 opsz=12 slnt=0)</h2>
+<div class="pair">
+<div><span>browser</span>
+<div class="set" style="font-variation-settings: 'wght' 700, 'wdth' 115, 'opsz' 12, 'slnt' 0">
+<div>The office staff fled; fifty affluent firms shuffled off the cliff.</div>
+<div>AWAY TO VALLEY: Tokyo, Wavy Yachts, Paris. Toy boats? Fly!</div>
+<div>“Chief’s” offer (off) [if] was half-baked—pages 12–19.</div>
+<div>Chief's office: don't say "off" or "if."</div>
+</div></div>
+<div><span>TeX</span><img src="tex-cmbx12.png" alt="TeX's setting in cmbx12"></div>
+</div>
+<h2>cmsl10: Slanted 10 (wght=400 wdth=100 opsz=10 slnt=-9.46232)</h2>
+<div class="pair">
+<div><span>browser</span>
+<div class="set" style="font-variation-settings: 'wght' 400, 'wdth' 100, 'opsz' 10, 'slnt' -9.4623260498">
+<div>The office staff fled; fifty affluent firms shuffled off the cliff.</div>
+<div>AWAY TO VALLEY: Tokyo, Wavy Yachts, Paris. Toy boats? Fly!</div>
+<div>“Chief’s” offer (off) [if] was half-baked—pages 12–19.</div>
+<div>Chief's office: don't say "off" or "if."</div>
+</div></div>
+<div><span>TeX</span><img src="tex-cmsl10.png" alt="TeX's setting in cmsl10"></div>
+</div>
+</body>
+</html>
