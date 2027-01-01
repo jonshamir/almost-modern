@@ -422,12 +422,18 @@ since exact anchors win over the budget.
       the 2.5 KB budget; accepted until then. Every anchor stays exact, and
       the four interior points in `measure.ACCEPTED_INTERIOR` should come
       back under 80 units.
-- [ ] Point reduction (`notes/phase3-point-reduction.md`, measured
+- [x] Point reduction (`notes/phase3-point-reduction.md`, measured
       2026-12-29): refit runs of cubics, cu2qu tolerance per glyph (at most
       1 unit) in the real build, then drop implied, collinear and coincident
       points; about −27% points and −19% WOFF2 with every anchor passing.
       Keep TrueType (CFF2 fails the anchors). Register the shape changes as
       deviations. Then re-run the k/m sweep (carried over from Phase 2).
+      Done (Phase 3b, 2027-01-01): points 22,434 → 15,874 (−29.2%), WOFF2
+      1,014,900 → 834,912 B (−17.7%), 0 of 21 anchors and 0 of 112 interior
+      points failing (`notes/evidence/phase3/point-reduction/steps.md`).
+      The k/m sweep (m = 1 only, Jon's call) is reported and awaits Jon:
+      K_MAX 3 saves 0.04% of the sample's points, 2 fails an anchor, 5 adds
+      points (`notes/evidence/phase3/km-sweep/km-sweep.md`).
 - [ ] Overlap removal for static instances (carried over from Phase 2; the
       variable font keeps its overlaps and flags).
 - [ ] Look again at two hidden-master items from Phase 2: the 7 at wght 800,
