@@ -21,6 +21,7 @@ Not compared: tables that are not per glyph (fvar's axis ranges, avar).
 from __future__ import annotations
 
 import argparse
+import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,13 @@ ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / "notes" / "evidence" / "phase3" / "browser-text" / "same-glyphs.md"
 COMMAND = "python -m tools.check.same_glyphs"
 NO_VARIATION = 0xFFFFFFFF  # an AdvWidthMap entry without deltas
+# sha256 to what that font is, said in the note (build/ is not committed)
+KNOWN_FONTS = {
+    "bd1d2ce1289c6da214cef043593df43ef700ca78519519a49e0a298e8b3687ad": (
+        "`before.ttf` is main 38b57cb's committed font (sha256 `bd1d2ce1…`), copied from\n"
+        "the main checkout's `build/place/committed-font/`."
+    ),
+}
 
 
 @dataclass
@@ -116,13 +124,14 @@ def report(old: Path, new: Path, changes: GlyphChanges) -> str:
     count = {p: len(TTFont(p).getGlyphOrder()) for p in (old, new)}
     failed = bool(changes.changed or changes.removed)
     lines = [
-        f"`{COMMAND} {_shown(old)} {_shown(new)}`",
+        f"`{COMMAND} {shlex.quote(_shown(old))} {shlex.quote(_shown(new))}`",
         "",
         "# Existing glyphs' outline and variation data",
         "",
         f"Old: `{_shown(old)}`, {count[old]} glyphs, sha256 `{_sha256(old)}`.",
         f"New: `{_shown(new)}`, {count[new]} glyphs, sha256 `{_sha256(new)}`.",
         "",
+        *(x for p in (old, new) if (note := KNOWN_FONTS.get(_sha256(p))) for x in (note, "")),
         "Compared by glyph name: glyf (contour end points, coordinates, flags),",
         "gvar (each variation's axes and coordinates), hmtx (advance, left side",
         "bearing) and HVAR (advance deltas by region, zeros left out).",

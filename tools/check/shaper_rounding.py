@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import shlex
 import sys
 from dataclasses import dataclass
 from fractions import Fraction
@@ -352,7 +353,7 @@ def report(ttf: Path, results: dict) -> str:
     tags = [a.axisTag for a in ttfont["fvar"].axes]
     mismatches = [m for r in results.values() for m in r[0]]
     lines = [
-        f"`{COMMAND} --ttf {_shown(ttf)}`",
+        f"`{COMMAND} --ttf {shlex.quote(_shown(ttf))}`",
         "",
         "# HarfBuzz against fontTools: advances at the 21 anchors",
         "",
