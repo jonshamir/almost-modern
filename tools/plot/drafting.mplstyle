@@ -1,0 +1,36 @@
+# Three inks: black 2B2A28, gray B9B08F, red D63A26 (red is used by drafting.py)
+font.family: B612 Mono, DejaVu Sans Mono
+font.size: 7.5
+figure.facecolor: F4F1EA
+axes.facecolor: F4F1EA
+savefig.facecolor: F4F1EA
+savefig.dpi: 200
+text.color: 2B2A28
+axes.labelcolor: B9B08F
+axes.edgecolor: B9B08F
+xtick.color: B9B08F
+ytick.color: B9B08F
+xtick.labelcolor: B9B08F
+ytick.labelcolor: B9B08F
+axes.linewidth: 0.7
+axes.labelsize: 7
+axes.titlesize: 9
+axes.titlelocation: left
+axes.grid: True
+axes.grid.which: both
+axes.axisbelow: True
+grid.color: B9B08F
+grid.linewidth: 0.3
+lines.linewidth: 1.3
+lines.solid_capstyle: round
+patch.linewidth: 0.8
+hatch.linewidth: 0.5
+xtick.direction: in
+ytick.direction: in
+xtick.minor.visible: True
+ytick.minor.visible: True
+xtick.minor.size: 0
+ytick.minor.size: 0
+legend.frameon: False
+axes.prop_cycle: cycler('color', ['2B2A28', 'B9B08F', '2B2A28', 'B9B08F']) + cycler('linestyle', ['-', '-', '--', '--'])
+svg.fonttype: none
